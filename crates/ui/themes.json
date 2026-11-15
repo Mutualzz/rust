@@ -1,0 +1,2012 @@
+[
+  {
+    "id": "baseDark",
+    "name": "Velvet Nocturne",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#88449a",
+      "neutral": "#6c5a6d",
+      "background": "#0D0710",
+      "surface": "#241927",
+      "danger": "#B63B44",
+      "warning": "#A0652A",
+      "success": "#2F7A54",
+      "info": "#4EDFD3"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#FFF7FB",
+      "secondary": "#D9CFE0",
+      "accent": "#00D1C1",
+      "muted": "#8B8088"
+    }
+  },
+  {
+    "id": "crimsonLament",
+    "name": "Crimson Lament",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#D94A5A",
+      "neutral": "#B89CA9",
+      "background": "#181014",
+      "surface": "#2C1620",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#F47B94"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#E8B7C1",
+      "accent": "#D94A5A",
+      "muted": "#A88B97"
+    }
+  },
+  {
+    "id": "eternalMourning",
+    "name": "Eternal Mourning",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#18101C",
+      "surface": "#241C3A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#B884F0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#CFC3E6",
+      "accent": "#A06DDF",
+      "muted": "#8B7CA8"
+    }
+  },
+  {
+    "id": "fogOfDespair",
+    "name": "Fog of Despair",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#3CA9C8",
+      "neutral": "#8CA3B7",
+      "background": "#14181B",
+      "surface": "#1B2A32",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#5CB8E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#3CA9C8",
+      "muted": "#7C8B9C"
+    }
+  },
+  {
+    "id": "forestNight",
+    "name": "Forest Night",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#6BCB8A",
+      "neutral": "#8FAE9A",
+      "background": "#0C1410",
+      "surface": "#16241C",
+      "danger": "#FF6B6B",
+      "warning": "#E8C06A",
+      "success": "#6BCB8A",
+      "info": "#5AB8A0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#EAF5EE",
+      "secondary": "#B8D4C4",
+      "accent": "#6BCB8A",
+      "muted": "#7A9A88"
+    }
+  },
+  {
+    "id": "graveyardWhispers",
+    "name": "Graveyard Whispers",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#AEB6CF",
+      "neutral": "#8C9BAA",
+      "background": "#181A1F",
+      "surface": "#23262E",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#7CA7E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#C3C9D1",
+      "accent": "#AEB6CF",
+      "muted": "#7C8B9C"
+    }
+  },
+  {
+    "id": "grungeIndustrial",
+    "name": "Grunge & Industrial",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#FF9B5A",
+      "neutral": "#B8A47A",
+      "background": "#18140F",
+      "surface": "#2C2114",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#FFB37A"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#D8C6B0",
+      "accent": "#FF9B5A",
+      "muted": "#A88B67"
+    }
+  },
+  {
+    "id": "hauntedAesthetic",
+    "name": "Haunted Aesthetic",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#5A8FE6",
+      "neutral": "#8CA3B7",
+      "background": "#14181E",
+      "surface": "#1B2636",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#5CB8E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#5A8FE6",
+      "muted": "#7C8B9C"
+    }
+  },
+  {
+    "id": "melancholyRomance",
+    "name": "Melancholy Romance",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#F48CA7",
+      "neutral": "#CDAFB9",
+      "background": "#181014",
+      "surface": "#2C1720",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#FF95AB"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#E1B7C8",
+      "accent": "#F48CA7",
+      "muted": "#A88B97"
+    }
+  },
+  {
+    "id": "nocturnalAbyss",
+    "name": "Nocturnal Abyss",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#3CA9C8",
+      "neutral": "#8CA3B7",
+      "background": "#14181B",
+      "surface": "#1B2A32",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#5CB8E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#3CA9C8",
+      "muted": "#7C8B9C"
+    }
+  },
+  {
+    "id": "shadowheart",
+    "name": "Shadowheart",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#7C8B9C",
+      "neutral": "#A0A0AA",
+      "background": "#181B1F",
+      "surface": "#232A36",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#7CA7E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#7C8B9C",
+      "muted": "#A0A0AA"
+    }
+  },
+  {
+    "id": "witchingHour",
+    "name": "Witching Hour",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#18101C",
+      "surface": "#241C3A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#B884F0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#CFC3E6",
+      "accent": "#A06DDF",
+      "muted": "#8B7CA8"
+    }
+  },
+  {
+    "id": "midnightElegance",
+    "name": "Midnight Elegance",
+    "type": "dark",
+    "style": "normal",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#18101C",
+      "surface": "#241C3A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#B884F0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#CFC3E6",
+      "accent": "#A06DDF",
+      "muted": "#8B7CA8"
+    }
+  },
+  {
+    "id": "abyssalNocturne",
+    "name": "Abyssal Nocturne",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#2491c5",
+      "neutral": "#8CA3B7",
+      "background": "#07080A",
+      "surface": "#15171A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#4A9DFF"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#2491c5",
+      "muted": "#7C8B9C"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#07080A",
+          "percent": 0
+        },
+        {
+          "color": "#10141A",
+          "percent": 40
+        },
+        {
+          "color": "#14293A",
+          "percent": 70
+        },
+        {
+          "color": "#1B4A5F",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#15171A",
+          "percent": 0
+        },
+        {
+          "color": "#23232A",
+          "percent": 40
+        },
+        {
+          "color": "#26405A",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "arcaneMidnight",
+    "name": "Arcane Midnight",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#070608",
+      "surface": "#19162A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#6C8CFF"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#CFC3E6",
+      "accent": "#A06DDF",
+      "muted": "#8B7CA8"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070608",
+          "percent": 0
+        },
+        {
+          "color": "#14101C",
+          "percent": 40
+        },
+        {
+          "color": "#241C3A",
+          "percent": 70
+        },
+        {
+          "color": "#3C2B5C",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#19162A",
+          "percent": 0
+        },
+        {
+          "color": "#23203A",
+          "percent": 40
+        },
+        {
+          "color": "#3A2C5A",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "bloodMoonSerenade",
+    "name": "Blood Moon Serenade",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#F45A6A",
+      "neutral": "#B89CA9",
+      "background": "#070608",
+      "surface": "#140F12",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#F47B94"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#E8B7C1",
+      "accent": "#F45A6A",
+      "muted": "#A88B97"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070608",
+          "percent": 0
+        },
+        {
+          "color": "#181014",
+          "percent": 40
+        },
+        {
+          "color": "#2C1620",
+          "percent": 70
+        },
+        {
+          "color": "#7A2B3A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#140F12",
+          "percent": 0
+        },
+        {
+          "color": "#24171C",
+          "percent": 40
+        },
+        {
+          "color": "#3A1E2A",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "forestNightGradient",
+    "name": "Forest Night",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#6BCB8A",
+      "neutral": "#8FAE9A",
+      "background": "#070C09",
+      "surface": "#122018",
+      "danger": "#FF6B6B",
+      "warning": "#E8C06A",
+      "success": "#6BCB8A",
+      "info": "#5AB8A0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#EAF5EE",
+      "secondary": "#B8D4C4",
+      "accent": "#6BCB8A",
+      "muted": "#7A9A88"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070C09",
+          "percent": 0
+        },
+        {
+          "color": "#0C1410",
+          "percent": 35
+        },
+        {
+          "color": "#16241C",
+          "percent": 70
+        },
+        {
+          "color": "#1E3A2A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#122018",
+          "percent": 0
+        },
+        {
+          "color": "#1A2E22",
+          "percent": 40
+        },
+        {
+          "color": "#244A34",
+          "percent": 75
+        }
+      ]
+    }
+  },
+  {
+    "id": "gravestoneChill",
+    "name": "Gravestone Chill",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#AEB6CF",
+      "neutral": "#8C9BAA",
+      "background": "#070708",
+      "surface": "#15161A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#7CA7E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#C3C9D1",
+      "accent": "#AEB6CF",
+      "muted": "#7C8B9C"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070708",
+          "percent": 0
+        },
+        {
+          "color": "#181A1F",
+          "percent": 40
+        },
+        {
+          "color": "#23262E",
+          "percent": 70
+        },
+        {
+          "color": "#49505E",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#15161A",
+          "percent": 0
+        },
+        {
+          "color": "#23243A",
+          "percent": 40
+        },
+        {
+          "color": "#384052",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "noirElegy",
+    "name": "Noir Elegy",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#070609",
+      "surface": "#16141B",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#B884F0"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#CFC3E6",
+      "accent": "#A06DDF",
+      "muted": "#8B7CA8"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070609",
+          "percent": 0
+        },
+        {
+          "color": "#18101C",
+          "percent": 40
+        },
+        {
+          "color": "#241C3A",
+          "percent": 70
+        },
+        {
+          "color": "#6B3F7A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#16141B",
+          "percent": 0
+        },
+        {
+          "color": "#23232A",
+          "percent": 40
+        },
+        {
+          "color": "#2E2738",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "phantomMist",
+    "name": "Phantom Mist",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#3CA9C8",
+      "neutral": "#8CA3B7",
+      "background": "#070709",
+      "surface": "#15181B",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#5CB8E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#3CA9C8",
+      "muted": "#7C8B9C"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070709",
+          "percent": 0
+        },
+        {
+          "color": "#14181B",
+          "percent": 40
+        },
+        {
+          "color": "#1B2A32",
+          "percent": 70
+        },
+        {
+          "color": "#3A6B82",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#15181B",
+          "percent": 0
+        },
+        {
+          "color": "#20272A",
+          "percent": 40
+        },
+        {
+          "color": "#2B3638",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "rustRequiem",
+    "name": "Rust Requiem",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#FF9B5A",
+      "neutral": "#B8A47A",
+      "background": "#070605",
+      "surface": "#15140F",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#FFB37A"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#D8C6B0",
+      "accent": "#FF9B5A",
+      "muted": "#A88B67"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070605",
+          "percent": 0
+        },
+        {
+          "color": "#18140F",
+          "percent": 40
+        },
+        {
+          "color": "#2C2114",
+          "percent": 70
+        },
+        {
+          "color": "#7A4E2B",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#15140F",
+          "percent": 0
+        },
+        {
+          "color": "#201E18",
+          "percent": 40
+        },
+        {
+          "color": "#3A2A1E",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "spectralVeil",
+    "name": "Spectral Veil",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#5A8FE6",
+      "neutral": "#8CA3B7",
+      "background": "#07080A",
+      "surface": "#161822",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#5CB8E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#5A8FE6",
+      "muted": "#7C8B9C"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#07080A",
+          "percent": 0
+        },
+        {
+          "color": "#14181E",
+          "percent": 40
+        },
+        {
+          "color": "#1B2636",
+          "percent": 70
+        },
+        {
+          "color": "#3A4F7A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#161822",
+          "percent": 0
+        },
+        {
+          "color": "#202633",
+          "percent": 40
+        },
+        {
+          "color": "#2A3A4B",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "steelShadow",
+    "name": "Steel Shadow",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#7C8B9C",
+      "neutral": "#A0A0AA",
+      "background": "#07080A",
+      "surface": "#1C2232",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#7CA7E6"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6C3D1",
+      "accent": "#7C8B9C",
+      "muted": "#A0A0AA"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#07080A",
+          "percent": 0
+        },
+        {
+          "color": "#181B1F",
+          "percent": 40
+        },
+        {
+          "color": "#232A36",
+          "percent": 70
+        },
+        {
+          "color": "#4A5A6B",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#1C2232",
+          "percent": 0
+        },
+        {
+          "color": "#23283A",
+          "percent": 40
+        },
+        {
+          "color": "#2E3350",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "obsidianRequiem",
+    "name": "Obsidian Requiem",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#6D5AE2",
+      "neutral": "#8B8CA8",
+      "background": "#070608",
+      "surface": "#16141A",
+      "danger": "#E04B5A",
+      "warning": "#D1A24A",
+      "success": "#4FAF7A",
+      "info": "#6C8CFF"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#B6B8C8",
+      "accent": "#6D5AE2",
+      "muted": "#8B8CA8"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070608",
+          "percent": 0
+        },
+        {
+          "color": "#18141F",
+          "percent": 40
+        },
+        {
+          "color": "#241C3A",
+          "percent": 70
+        },
+        {
+          "color": "#3C2B5C",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#16141A",
+          "percent": 0
+        },
+        {
+          "color": "#23232C",
+          "percent": 40
+        },
+        {
+          "color": "#2C2A38",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "vintageSorrow",
+    "name": "Vintage Sorrow",
+    "type": "dark",
+    "style": "gradient",
+    "colors": {
+      "primary": "#F48CA7",
+      "neutral": "#CDAFB9",
+      "background": "#070609",
+      "surface": "#19161A",
+      "danger": "#FF5A6B",
+      "warning": "#F2C572",
+      "success": "#4DBE9A",
+      "info": "#FF95AB"
+    },
+    "onPrimary": "#F9F6F9",
+    "typography": {
+      "primary": "#F3F6FA",
+      "secondary": "#E1B7C8",
+      "accent": "#F48CA7",
+      "muted": "#A88B97"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#070609",
+          "percent": 0
+        },
+        {
+          "color": "#181014",
+          "percent": 40
+        },
+        {
+          "color": "#2C1720",
+          "percent": 70
+        },
+        {
+          "color": "#7A3A4B",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#19161A",
+          "percent": 0
+        },
+        {
+          "color": "#20161A",
+          "percent": 40
+        },
+        {
+          "color": "#3C2430",
+          "percent": 80
+        }
+      ]
+    }
+  },
+  {
+    "id": "etherealWhisper",
+    "name": "Ethereal Whisper",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#3CB8B3",
+      "neutral": "#7CA7A7",
+      "background": "#F0FBFA",
+      "surface": "#E9F9F8",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#3FB8AD"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#2AA8A3",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F0FBFA",
+          "percent": 0
+        },
+        {
+          "color": "#E6F7F5",
+          "percent": 45
+        },
+        {
+          "color": "#BEEBE7",
+          "percent": 75
+        },
+        {
+          "color": "#5AC2BD",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#E9F9F8",
+          "percent": 0
+        },
+        {
+          "color": "#D3F3F1",
+          "percent": 45
+        },
+        {
+          "color": "#A3E6E2",
+          "percent": 75
+        },
+        {
+          "color": "#5AC2BD",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "floralRadiance",
+    "name": "Floral Radiance",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#D6A23A",
+      "neutral": "#A89A62",
+      "background": "#FBFCF9",
+      "surface": "#F6F7EE",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#F0D27A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#D6A23A",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#FBFCF9",
+          "percent": 0
+        },
+        {
+          "color": "#F4F7F2",
+          "percent": 45
+        },
+        {
+          "color": "#F6E5B8",
+          "percent": 75
+        },
+        {
+          "color": "#F0D27A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F6F7EE",
+          "percent": 0
+        },
+        {
+          "color": "#EAEFD9",
+          "percent": 45
+        },
+        {
+          "color": "#E0D8B4",
+          "percent": 75
+        },
+        {
+          "color": "#D6B56A",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "forestDayGradient",
+    "name": "Forest Day",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#2F8F5B",
+      "neutral": "#6B8F7A",
+      "background": "#F7FBF8",
+      "surface": "#EEF6F0",
+      "danger": "#B3261E",
+      "warning": "#A66A12",
+      "success": "#2F8F5B",
+      "info": "#3A9B7A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#142018",
+      "secondary": "#2E4036",
+      "accent": "#2F8F5B",
+      "muted": "#5A7264"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F7FBF8",
+          "percent": 0
+        },
+        {
+          "color": "#EEF6F0",
+          "percent": 40
+        },
+        {
+          "color": "#D8ECDF",
+          "percent": 75
+        },
+        {
+          "color": "#8FCBAA",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#EEF6F0",
+          "percent": 0
+        },
+        {
+          "color": "#D8ECDF",
+          "percent": 40
+        },
+        {
+          "color": "#B5DCC4",
+          "percent": 75
+        }
+      ]
+    }
+  },
+  {
+    "id": "mourningMist",
+    "name": "Mourning Mist",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#A88082",
+      "neutral": "#A89A9A",
+      "background": "#FBFBFC",
+      "surface": "#F4F2F4",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#B37E80"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#7A4A4A",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#FBFBFC",
+          "percent": 0
+        },
+        {
+          "color": "#F5F5F7",
+          "percent": 45
+        },
+        {
+          "color": "#ECE9EE",
+          "percent": 75
+        },
+        {
+          "color": "#B37E80",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F4F2F4",
+          "percent": 0
+        },
+        {
+          "color": "#ECE7EA",
+          "percent": 45
+        },
+        {
+          "color": "#D9C8CA",
+          "percent": 75
+        },
+        {
+          "color": "#B37E80",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "mysticAurora",
+    "name": "Mystic Aurora",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#4DBE9A",
+      "neutral": "#7CA88A",
+      "background": "#FBF8F6",
+      "surface": "#F2EEE9",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#A7E1C9"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#4DBE9A",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#FBF8F6",
+          "percent": 0
+        },
+        {
+          "color": "#F5F2EE",
+          "percent": 45
+        },
+        {
+          "color": "#E9F4EA",
+          "percent": 75
+        },
+        {
+          "color": "#A7E1C9",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F2EEE9",
+          "percent": 0
+        },
+        {
+          "color": "#E6EFE9",
+          "percent": 45
+        },
+        {
+          "color": "#CFEAE0",
+          "percent": 75
+        },
+        {
+          "color": "#85CDB6",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "roseDusk",
+    "name": "Rose Dusk",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#F48CA7",
+      "neutral": "#CDAFB9",
+      "background": "#F9F6F7",
+      "surface": "#F2EBEE",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#F48CA7"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#F48CA7",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F9F6F7",
+          "percent": 0
+        },
+        {
+          "color": "#F3EDF0",
+          "percent": 45
+        },
+        {
+          "color": "#F0D6DE",
+          "percent": 75
+        },
+        {
+          "color": "#E37586",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F2EBEE",
+          "percent": 0
+        },
+        {
+          "color": "#EAD7DB",
+          "percent": 45
+        },
+        {
+          "color": "#DFB7C2",
+          "percent": 75
+        },
+        {
+          "color": "#D36A7D",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "rustAurora",
+    "name": "Rust Aurora",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#FF9B5A",
+      "neutral": "#B8A47A",
+      "background": "#FBF7F5",
+      "surface": "#F1E9E5",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#FFB37A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#A76B3C",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#FBF7F5",
+          "percent": 0
+        },
+        {
+          "color": "#F5EEE9",
+          "percent": 38
+        },
+        {
+          "color": "#ECD7C8",
+          "percent": 65
+        },
+        {
+          "color": "#C6744A",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F1E9E5",
+          "percent": 0
+        },
+        {
+          "color": "#E6D9D1",
+          "percent": 45
+        },
+        {
+          "color": "#D2B9A8",
+          "percent": 75
+        },
+        {
+          "color": "#C07752",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "sereneHorizon",
+    "name": "Serene Horizon",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#5A8FE6",
+      "neutral": "#7CA7B7",
+      "background": "#F6FAFB",
+      "surface": "#EEF6F9",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#5A8FE6"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#4A90B0",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F6FAFB",
+          "percent": 0
+        },
+        {
+          "color": "#EEF5F8",
+          "percent": 45
+        },
+        {
+          "color": "#DDEFF4",
+          "percent": 75
+        },
+        {
+          "color": "#8CC0DA",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#EEF6F9",
+          "percent": 0
+        },
+        {
+          "color": "#DDEFF4",
+          "percent": 45
+        },
+        {
+          "color": "#B7DFEE",
+          "percent": 75
+        },
+        {
+          "color": "#8CC0DA",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "silverDawn",
+    "name": "Silver Dawn",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#AEB6CF",
+      "neutral": "#8C9BAA",
+      "background": "#F4F7F8",
+      "surface": "#EEF3F3",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#AEB6CF"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#AEB6CF",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F4F7F8",
+          "percent": 0
+        },
+        {
+          "color": "#EAF0F2",
+          "percent": 45
+        },
+        {
+          "color": "#D8E6E6",
+          "percent": 75
+        },
+        {
+          "color": "#86B39E",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#EEF3F3",
+          "percent": 0
+        },
+        {
+          "color": "#DCE9E7",
+          "percent": 45
+        },
+        {
+          "color": "#B6D6CB",
+          "percent": 75
+        },
+        {
+          "color": "#86B39E",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "tranquilDepths",
+    "name": "Tranquil Depths",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#3CA9C8",
+      "neutral": "#8CA3B7",
+      "background": "#F5FAF9",
+      "surface": "#E9F4F1",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#3CA9C8"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#3CA9C8",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F5FAF9",
+          "percent": 0
+        },
+        {
+          "color": "#EAF4F2",
+          "percent": 45
+        },
+        {
+          "color": "#CFE9E5",
+          "percent": 75
+        },
+        {
+          "color": "#67B49B",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#E9F4F1",
+          "percent": 0
+        },
+        {
+          "color": "#D3ECE7",
+          "percent": 45
+        },
+        {
+          "color": "#B2E0D6",
+          "percent": 75
+        },
+        {
+          "color": "#6FB99F",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "velvetDream",
+    "name": "Velvet Dream",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#F7F5F7",
+      "surface": "#F0E9EE",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#A06DDF"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#A06DDF",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F7F5F7",
+          "percent": 0
+        },
+        {
+          "color": "#F1EDF3",
+          "percent": 38
+        },
+        {
+          "color": "#E3D2E2",
+          "percent": 65
+        },
+        {
+          "color": "#C26B89",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#F0E9EE",
+          "percent": 0
+        },
+        {
+          "color": "#E6DAE4",
+          "percent": 45
+        },
+        {
+          "color": "#D0B2C5",
+          "percent": 75
+        },
+        {
+          "color": "#B86F88",
+          "percent": 92
+        }
+      ]
+    }
+  },
+  {
+    "id": "violetNocturne",
+    "name": "Violet Nocturne",
+    "type": "light",
+    "style": "gradient",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#F2F4FB",
+      "surface": "#E9EAF7",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#A06DDF"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#5C6FE6",
+      "muted": "#5A5A5F"
+    },
+    "gradients": {
+      "background": [
+        {
+          "color": "#F2F4FB",
+          "percent": 0
+        },
+        {
+          "color": "#E9ECFB",
+          "percent": 45
+        },
+        {
+          "color": "#D0D5F8",
+          "percent": 75
+        },
+        {
+          "color": "#827BEF",
+          "percent": 100
+        }
+      ],
+      "surface": [
+        {
+          "color": "#E9EAF7",
+          "percent": 0
+        },
+        {
+          "color": "#D6D9F6",
+          "percent": 45
+        },
+        {
+          "color": "#B7BFF3",
+          "percent": 75
+        },
+        {
+          "color": "#7E78F0",
+          "percent": 100
+        }
+      ]
+    }
+  },
+  {
+    "id": "baseLight",
+    "name": "Moonlit Ash",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#8A2E6C",
+      "neutral": "#a891a6",
+      "background": "#FBF7FB",
+      "surface": "#F4EAF2",
+      "danger": "#B21F3D",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#3FB8AD"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#22161F",
+      "secondary": "#6C5D69",
+      "accent": "#00D1C1",
+      "muted": "#8A7283"
+    }
+  },
+  {
+    "id": "arcaneSunrise",
+    "name": "Arcane Sunrise",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#4DBE9A",
+      "neutral": "#7CA88A",
+      "background": "#F5F9F6",
+      "surface": "#E9F4EA",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#A7E1C9"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#3A7C6A",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "cemeteryDawn",
+    "name": "Cemetery Dawn",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#A88082",
+      "neutral": "#A89A9A",
+      "background": "#FBFBFC",
+      "surface": "#ECE9EE",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#B37E80"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#664444",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "chromeVeil",
+    "name": "Chrome Veil",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#AEB6CF",
+      "neutral": "#8C9BAA",
+      "background": "#F4F7F8",
+      "surface": "#EAF0F2",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#AEB6CF"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#4A6A5A",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "forestDay",
+    "name": "Forest Day",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#2F8F5B",
+      "neutral": "#6B8F7A",
+      "background": "#F3F8F4",
+      "surface": "#E6F0E9",
+      "danger": "#B3261E",
+      "warning": "#A66A12",
+      "success": "#2F8F5B",
+      "info": "#3A9B7A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#142018",
+      "secondary": "#2E4036",
+      "accent": "#2F8F5B",
+      "muted": "#5A7264"
+    }
+  },
+  {
+    "id": "mistOfHope",
+    "name": "Mist of Hope",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#5A8FE6",
+      "neutral": "#7CA7B7",
+      "background": "#F6FAFB",
+      "surface": "#EEF5F8",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#5A8FE6"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#3F6070",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "oceanReverie",
+    "name": "Ocean Reverie",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#3CA9C8",
+      "neutral": "#8CA3B7",
+      "background": "#F5FAF9",
+      "surface": "#EAF4F2",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#3CA9C8"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#3A5A4A",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "phantomGrace",
+    "name": "Phantom Grace",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#3CB8B3",
+      "neutral": "#7CA7A7",
+      "background": "#F0FBFA",
+      "surface": "#E6F7F5",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#3FB8AD"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#4A7D79",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "roseRequiem",
+    "name": "Rose Requiem",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#F48CA7",
+      "neutral": "#CDAFB9",
+      "background": "#F9F6F7",
+      "surface": "#F3EDF0",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#F48CA7"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#F48CA7",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "rustRevival",
+    "name": "Rust Revival",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#FF9B5A",
+      "neutral": "#B8A47A",
+      "background": "#FBF7F5",
+      "surface": "#F5EEE9",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#FFB37A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#8A5F36",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "twilightElegy",
+    "name": "Twilight Elegy",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#A06DDF",
+      "neutral": "#B3A3D6",
+      "background": "#F2F4FB",
+      "surface": "#E9ECFB",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#A06DDF"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#4A5FA0",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "velvetLullaby",
+    "name": "Velvet Lullaby",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#F48CA7",
+      "neutral": "#CDAFB9",
+      "background": "#F9F6F7",
+      "surface": "#F3EDF0",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#F48CA7"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#F48CA7",
+      "muted": "#5A5A5F"
+    }
+  },
+  {
+    "id": "victorianBloom",
+    "name": "Victorian Bloom",
+    "type": "light",
+    "style": "normal",
+    "colors": {
+      "primary": "#D6A23A",
+      "neutral": "#A89A62",
+      "background": "#FBFCF9",
+      "surface": "#F4F7F2",
+      "danger": "#B3261E",
+      "warning": "#B15A14",
+      "success": "#2F7A54",
+      "info": "#F0D27A"
+    },
+    "onPrimary": "#FFFFFF",
+    "typography": {
+      "primary": "#1A1A1A",
+      "secondary": "#3A3A3A",
+      "accent": "#D6A23A",
+      "muted": "#5A5A5F"
+    }
+  }
+]

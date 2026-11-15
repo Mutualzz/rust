@@ -1,6 +1,8 @@
 use anyhow::{Result, bail};
 use mutualzz_protocol::Message;
+use reqwest::Response;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 const USER_AGENT: &str = "MutualzzDesktop/0.1";
@@ -9,6 +11,11 @@ const USER_AGENT: &str = "MutualzzDesktop/0.1";
 pub struct RestClient {
     http: reqwest::Client,
     base_url: String,
+}
+
+#[derive(Serialize)]
+struct SendMessageRequest<'a> {
+    content: &'a str,
 }
 
 impl RestClient {
@@ -28,19 +35,36 @@ impl RestClient {
     }
 
     pub async fn channel_messages(&self, channel_id: &str) -> Result<Vec<Message>> {
-        let mut messages: Vec<Message> = self
+        let response = self
             .http
             .get(format!(
                 "{}/channels/{channel_id}/messages?limit=50",
                 self.base_url
             ))
             .send()
-            .await?
-            .error_for_status()?
-            .json()
             .await?;
+        let mut messages: Vec<Message> = read_json(response).await?;
         messages.reverse();
         Ok(messages)
+    }
+
+    pub async fn send_message(&self, channel_id: &str, content: &str) -> Result<Message> {
+        let response = self
+            .http
+            .post(format!("{}/channels/{channel_id}/messages", self.base_url))
+            .json(&SendMessageRequest { content })
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn logout(&self) -> Result<()> {
+        self.http
+            .post(format!("{}/auth/logout", self.base_url))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
     }
 }
 
@@ -79,6 +103,11 @@ pub async fn login(base_url: &str, username_or_email: &str, password: &str) -> R
         .send()
         .await?;
 
+    let login_response: LoginResponse = read_json(response).await?;
+    Ok(login_response.token)
+}
+
+async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T> {
     let status = response.status();
     if !status.is_success() {
         let message = response
@@ -88,6 +117,5 @@ pub async fn login(base_url: &str, username_or_email: &str, password: &str) -> R
             .unwrap_or_else(|_| status.to_string());
         bail!(message);
     }
-
-    Ok(response.json::<LoginResponse>().await?.token)
+    Ok(response.json::<T>().await?)
 }

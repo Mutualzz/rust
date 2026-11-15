@@ -1,123 +1,29 @@
-use gpui::{Context, Entity, SharedString, Task, Window, div, prelude::*, px, rgb};
+use gpui::{Context, Entity, EventEmitter, SharedString, Task, Window, div, prelude::*, px};
 use gpui_tokio::Tokio;
-use mutualzz_client::{ClientState, GatewayEvent, RestClient, run_gateway};
-use mutualzz_protocol::Message;
+use mutualzz_client::{
+    ClientState, ConnectionStatus, GatewayEvent, MessageEvent, RestClient, run_gateway,
+};
+use mutualzz_ui::ActiveTheme;
 
-enum LoadState {
-    Loading,
-    Loaded,
-    Failed(SharedString),
-}
+use crate::message_pane::MessagePane;
 
-struct MessagePane {
-    channel_name: SharedString,
-    messages: Vec<Message>,
-    load_state: LoadState,
-    _load_task: Task<()>,
-}
-
-impl MessagePane {
-    fn new(
-        channel_id: String,
-        channel_name: SharedString,
-        rest: RestClient,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let fetch =
-            Tokio::spawn_result(cx, async move { rest.channel_messages(&channel_id).await });
-
-        let load_task = cx.spawn(async move |pane, cx| {
-            let result = fetch.await;
-            let _ = pane.update(cx, |pane, cx| {
-                match result {
-                    Ok(messages) => {
-                        pane.messages = messages;
-                        pane.load_state = LoadState::Loaded;
-                    }
-                    Err(error) => pane.load_state = LoadState::Failed(format!("{error:#}").into()),
-                }
-                cx.notify();
-            });
-        });
-
-        Self {
-            channel_name,
-            messages: Vec::new(),
-            load_state: LoadState::Loading,
-            _load_task: load_task,
-        }
-    }
-}
-
-impl Render for MessagePane {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match &self.load_state {
-            LoadState::Loading => div().p_4().child("Loading messages…"),
-            LoadState::Failed(error) => div().p_4().text_color(rgb(0xf23f43)).child(error.clone()),
-            LoadState::Loaded => {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .p_4()
-                    .children(self.messages.iter().map(|message| {
-                        let author_name = message
-                            .author
-                            .as_ref()
-                            .map(|author| {
-                                author
-                                    .global_name
-                                    .clone()
-                                    .unwrap_or_else(|| author.username.clone())
-                            })
-                            .unwrap_or_else(|| "Unknown".to_owned());
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_sm().text_color(rgb(0xf2f3f5)).child(author_name))
-                            .child(
-                                div()
-                                    .text_color(rgb(0xdbdee1))
-                                    .child(message.content.clone().unwrap_or_default()),
-                            )
-                    }))
-            }
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .h_full()
-            .bg(rgb(0x313338))
-            .child(
-                div()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(rgb(0x26272b))
-                    .child(format!("# {}", self.channel_name)),
-            )
-            .child(
-                div()
-                    .id("messages")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
-    }
+pub enum ChatEvent {
+    LoggedOut,
+    SessionExpired,
 }
 
 pub struct ChatView {
     state: Entity<ClientState>,
     rest: RestClient,
-    connection_status: SharedString,
+    connection_status: ConnectionStatus,
     selected_space_id: Option<String>,
     selected_channel_id: Option<String>,
     message_pane: Option<Entity<MessagePane>>,
     _gateway_task: Task<anyhow::Result<()>>,
     _event_task: Task<anyhow::Result<()>>,
 }
+
+impl EventEmitter<ChatEvent> for ChatView {}
 
 impl ChatView {
     pub fn new(
@@ -134,32 +40,49 @@ impl ChatView {
         let event_state = state.clone();
         let event_task = cx.spawn(async move |chat, cx| {
             while let Some(event) = event_receiver.recv().await {
-                let is_ready =
-                    matches!(&event, GatewayEvent::Dispatch { name, .. } if name == "READY");
-                event_state.update(cx, |state, cx| {
-                    if let Err(error) = state.apply(event) {
-                        eprintln!("failed to apply gateway event: {error:#}");
+                match event {
+                    GatewayEvent::Status(status) => {
+                        chat.update(cx, |chat, cx| {
+                            chat.connection_status = status;
+                            cx.notify();
+                        })?;
                     }
-                    cx.notify();
-                });
-                if is_ready {
-                    chat.update(cx, |chat, cx| {
-                        chat.connection_status = "Connected".into();
-                        cx.notify();
-                    })?;
+                    GatewayEvent::AuthenticationFailed => {
+                        chat.update(cx, |_chat, cx| cx.emit(ChatEvent::SessionExpired))?;
+                    }
+                    GatewayEvent::Dispatch {
+                        ref name, ref data, ..
+                    } => {
+                        let is_ready = name == "READY";
+                        match MessageEvent::parse(name, data) {
+                            Ok(Some(message_event)) => {
+                                chat.update(cx, |chat, cx| {
+                                    chat.apply_message_event(message_event, cx)
+                                })?;
+                            }
+                            Ok(None) => {}
+                            Err(error) => eprintln!("failed to parse {name}: {error:#}"),
+                        }
+                        event_state.update(cx, |state, cx| {
+                            if let Err(error) = state.apply(event) {
+                                eprintln!("failed to apply gateway event: {error:#}");
+                            }
+                            mutualzz_ui::set_theme(state.current_theme_id.as_deref(), cx);
+                            cx.notify();
+                        });
+                        if is_ready {
+                            chat.update(cx, |chat, cx| chat.reload_open_channel(cx))?;
+                        }
+                    }
                 }
             }
-            chat.update(cx, |chat, cx| {
-                chat.connection_status = "Disconnected".into();
-                cx.notify();
-            })?;
             Ok(())
         });
 
         Self {
             state,
             rest,
-            connection_status: "Connecting…".into(),
+            connection_status: ConnectionStatus::Connecting,
             selected_space_id: None,
             selected_channel_id: None,
             message_pane: None,
@@ -168,10 +91,25 @@ impl ChatView {
         }
     }
 
+    fn apply_message_event(&mut self, event: MessageEvent, cx: &mut Context<Self>) {
+        let Some(pane) = &self.message_pane else {
+            return;
+        };
+        pane.update(cx, |pane, cx| pane.apply_event(event, cx));
+    }
+
+    fn reload_open_channel(&mut self, cx: &mut Context<Self>) {
+        let Some(pane) = &self.message_pane else {
+            return;
+        };
+        pane.update(cx, |pane, cx| pane.reload(cx));
+    }
+
     fn open_channel(
         &mut self,
         channel_id: String,
         channel_name: SharedString,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.selected_channel_id.as_deref() == Some(channel_id.as_str()) {
@@ -179,13 +117,21 @@ impl ChatView {
         }
         let rest = self.rest.clone();
         self.selected_channel_id = Some(channel_id.clone());
-        self.message_pane = Some(cx.new(|cx| MessagePane::new(channel_id, channel_name, rest, cx)));
+        self.message_pane =
+            Some(cx.new(|cx| MessagePane::new(channel_id, channel_name, rest, window, cx)));
         cx.notify();
+    }
+
+    fn log_out(&mut self, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        Tokio::spawn_result(cx, async move { rest.logout().await }).detach();
+        cx.emit(ChatEvent::LoggedOut);
     }
 }
 
 impl Render for ChatView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = cx.theme().colors;
         let state = self.state.read(cx);
 
         let display_name = state
@@ -198,6 +144,12 @@ impl Render for ChatView {
             })
             .unwrap_or_default();
 
+        let (status_label, status_color) = match self.connection_status {
+            ConnectionStatus::Connecting => ("Connecting…", colors.text_muted),
+            ConnectionStatus::Connected => ("Connected", colors.success),
+            ConnectionStatus::Reconnecting => ("Reconnecting…", colors.warning),
+        };
+
         let space_sidebar = div()
             .id("space-sidebar")
             .flex()
@@ -207,7 +159,7 @@ impl Render for ChatView {
             .overflow_y_scroll()
             .p_2()
             .gap_1()
-            .bg(rgb(0x1a1b1e))
+            .bg(colors.background)
             .children(state.spaces.iter().map(|space| {
                 let space_id = space.id.clone();
                 let is_selected = self.selected_space_id.as_deref() == Some(space.id.as_str());
@@ -217,8 +169,11 @@ impl Render for ChatView {
                     .py_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .hover(|style| style.bg(rgb(0x2b2d31)))
-                    .when(is_selected, |row| row.bg(rgb(0x35373c)))
+                    .text_color(colors.text_secondary)
+                    .hover(|style| style.bg(colors.hover))
+                    .when(is_selected, |row| {
+                        row.bg(colors.selected).text_color(colors.text_primary)
+                    })
                     .child(space.name.clone())
                     .on_click(cx.listener(move |chat, _event, _window, cx| {
                         chat.selected_space_id = Some(space_id.clone());
@@ -240,6 +195,7 @@ impl Render for ChatView {
             .overflow_y_scroll()
             .p_2()
             .gap_1()
+            .bg(colors.surface)
             .children(channels.into_iter().map(|channel| {
                 let channel_id = channel.id.clone();
                 let channel_name = SharedString::from(channel.name.clone().unwrap_or_default());
@@ -250,29 +206,53 @@ impl Render for ChatView {
                     .py_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .text_color(rgb(0xb5bac1))
-                    .hover(|style| style.bg(rgb(0x2b2d31)))
+                    .text_color(colors.text_muted)
+                    .hover(|style| style.bg(colors.hover))
                     .when(is_selected, |row| {
-                        row.bg(rgb(0x35373c)).text_color(rgb(0xffffff))
+                        row.bg(colors.selected).text_color(colors.text_primary)
                     })
                     .child(format!("# {channel_name}"))
-                    .on_click(cx.listener(move |chat, _event, _window, cx| {
-                        chat.open_channel(channel_id.clone(), channel_name.clone(), cx);
+                    .on_click(cx.listener(move |chat, _event, window, cx| {
+                        chat.open_channel(channel_id.clone(), channel_name.clone(), window, cx);
                     }))
             }));
+
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .border_b_1()
+            .border_color(colors.border)
+            .child(div().text_color(status_color).child(status_label))
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(colors.text_secondary)
+                    .child(display_name),
+            )
+            .child(
+                div()
+                    .id("logout-button")
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(colors.text_secondary)
+                    .hover(|style| style.bg(colors.hover).text_color(colors.danger))
+                    .child("Log out")
+                    .on_click(cx.listener(|chat, _event, _window, cx| chat.log_out(cx))),
+            );
 
         div()
             .flex()
             .flex_col()
             .size_full()
-            .bg(rgb(0x1e1f22))
-            .text_color(rgb(0xffffff))
-            .child(
-                div()
-                    .px_4()
-                    .py_2()
-                    .child(format!("{} · {}", self.connection_status, display_name)),
-            )
+            .bg(colors.background)
+            .text_color(colors.text_primary)
+            .child(header)
             .child(
                 div()
                     .flex()

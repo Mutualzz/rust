@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use mutualzz_protocol::{Channel, ChannelType, ReadyPayload, Space, User};
+use mutualzz_protocol::{Channel, ChannelType, ReadyPayload, Space, User, UserSettings};
 
 use crate::GatewayEvent;
 
@@ -10,6 +10,7 @@ pub struct ClientState {
     pub current_user: Option<User>,
     pub spaces: Vec<Space>,
     pub channels: HashMap<String, Channel>,
+    pub current_theme_id: Option<String>,
 }
 
 impl ClientState {
@@ -17,8 +18,10 @@ impl ClientState {
         let GatewayEvent::Dispatch { name, data, .. } = event else {
             return Ok(());
         };
-        if name == "READY" {
-            self.apply_ready(serde_json::from_value(data)?);
+        match name.as_str() {
+            "READY" => self.apply_ready(serde_json::from_value(data)?),
+            "USER_SETTINGS_UPDATE" => self.apply_settings(serde_json::from_value(data)?),
+            _ => {}
         }
         Ok(())
     }
@@ -36,6 +39,13 @@ impl ClientState {
             self.channels.insert(channel.id.clone(), channel);
         }
         self.current_user = Some(ready.user);
+        self.current_theme_id = ready.settings.and_then(|settings| settings.current_theme);
+    }
+
+    fn apply_settings(&mut self, settings: UserSettings) {
+        if let Some(theme_id) = settings.current_theme {
+            self.current_theme_id = Some(theme_id);
+        }
     }
 
     pub fn channels_in_space(&self, space_id: &str) -> Vec<&Channel> {

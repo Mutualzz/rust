@@ -1,11 +1,11 @@
 use gpui::{
     App, Context, Entity, EventEmitter, Focusable, KeyBinding, SharedString, Task, Window, actions,
-    div, prelude::*, px, rgb,
+    div, prelude::*, px,
 };
 use gpui_tokio::Tokio;
 use mutualzz_client::login;
 
-use mutualzz_ui::TextInput;
+use mutualzz_ui::{ActiveTheme, TextInput};
 
 actions!(login_view, [Submit, FocusNextField]);
 
@@ -35,7 +35,12 @@ pub struct LoginView {
 impl EventEmitter<LoggedIn> for LoginView {}
 
 impl LoginView {
-    pub fn new(api_url: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        api_url: String,
+        notice: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let identifier_input = cx.new(|cx| TextInput::new("Username or email", false, cx));
         let password_input = cx.new(|cx| TextInput::new("Password", true, cx));
         window.focus(&identifier_input.focus_handle(cx), cx);
@@ -44,7 +49,7 @@ impl LoginView {
             api_url,
             identifier_input,
             password_input,
-            error: None,
+            error: notice,
             is_submitting: false,
             _login_task: None,
         }
@@ -104,11 +109,12 @@ impl LoginView {
 
 impl Render for LoginView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = cx.theme().colors;
         let field_label = |text: &'static str| {
             div()
                 .text_xs()
                 .font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgb(0xb5bac1))
+                .text_color(colors.text_muted)
                 .child(text)
         };
 
@@ -126,8 +132,8 @@ impl Render for LoginView {
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(0x1e1f22))
-            .text_color(rgb(0xf2f3f5))
+            .bg(colors.background)
+            .text_color(colors.text_primary)
             .child(
                 div()
                     .w(px(400.0))
@@ -136,7 +142,7 @@ impl Render for LoginView {
                     .gap_2()
                     .p_8()
                     .rounded_lg()
-                    .bg(rgb(0x2b2d31))
+                    .bg(colors.surface)
                     .child(
                         div()
                             .text_2xl()
@@ -147,7 +153,7 @@ impl Render for LoginView {
                         div()
                             .pb_4()
                             .text_sm()
-                            .text_color(rgb(0xb5bac1))
+                            .text_color(colors.text_muted)
                             .child("Log in to Mutualzz"),
                     )
                     .child(field_label("USERNAME OR EMAIL"))
@@ -158,7 +164,7 @@ impl Render for LoginView {
                         div()
                             .pt_1()
                             .text_sm()
-                            .text_color(rgb(0xf23f43))
+                            .text_color(colors.danger)
                             .child(error)
                     }))
                     .child(
@@ -169,11 +175,12 @@ impl Render for LoginView {
                             .flex()
                             .justify_center()
                             .rounded_md()
-                            .bg(rgb(0x5865f2))
+                            .bg(colors.primary)
+                            .text_color(colors.on_primary)
                             .when(!self.is_submitting, |button| {
                                 button
                                     .cursor_pointer()
-                                    .hover(|style| style.bg(rgb(0x4752c4)))
+                                    .hover(|style| style.bg(colors.primary_hover))
                             })
                             .when(self.is_submitting, |button| button.opacity(0.6))
                             .child(button_label)

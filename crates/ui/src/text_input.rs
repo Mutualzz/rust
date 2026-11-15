@@ -5,9 +5,11 @@ use gpui::{
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
     SharedString, Style, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div,
-    fill, hsla, point, prelude::*, px, relative, rgb, rgba, size,
+    fill, point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
+
+use crate::theme::ActiveTheme;
 
 actions!(
     text_input,
@@ -94,6 +96,15 @@ impl TextInput {
 
     pub fn text(&self) -> &str {
         &self.content
+    }
+
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.content = SharedString::default();
+        self.selected_range = 0..0;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        window.notify_text_input_changed(&self.focus_handle);
+        cx.notify();
     }
 
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
@@ -554,9 +565,10 @@ impl Element for TextElement {
         let selected_range = input.selected_range.clone();
         let cursor = input.cursor_offset();
         let style = window.text_style();
+        let colors = cx.theme().colors;
 
         let (display_text, text_color) = if input.content.is_empty() {
-            (input.placeholder.clone(), hsla(0., 0., 1., 0.35))
+            (input.placeholder.clone(), colors.text_muted)
         } else {
             (input.display_text(), style.color)
         };
@@ -609,7 +621,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_position, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    rgb(0xdbdee1),
+                    colors.text_primary,
                 )),
             )
         } else {
@@ -627,7 +639,7 @@ impl Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    rgba(0x5865f266),
+                    colors.primary.opacity(0.4),
                 )),
                 None,
             )
@@ -687,6 +699,7 @@ impl Element for TextElement {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_focused = self.focus_handle.is_focused(window);
+        let colors = cx.theme().colors;
         div()
             .flex()
             .w_full()
@@ -712,16 +725,16 @@ impl Render for TextInput {
             .px_3()
             .py_2()
             .rounded_md()
-            .bg(rgb(0x1e1f22))
+            .bg(colors.background)
             .border_1()
             .border_color(if is_focused {
-                rgb(0x5865f2)
+                colors.primary
             } else {
-                rgb(0x3f4147)
+                colors.border
             })
             .line_height(px(24.))
             .text_size(px(16.))
-            .text_color(rgb(0xf2f3f5))
+            .text_color(colors.text_primary)
             .child(TextElement { input: cx.entity() })
     }
 }

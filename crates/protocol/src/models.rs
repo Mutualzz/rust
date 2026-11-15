@@ -7,6 +7,13 @@ pub struct ReadyPayload {
     pub user: User,
     pub spaces: Vec<Space>,
     pub channels: Vec<Channel>,
+    pub settings: Option<UserSettings>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserSettings {
+    pub current_theme: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -73,4 +80,11 @@ pub struct Message {
     pub author_id: String,
     pub author: Option<User>,
     pub edited: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageDeletePayload {
+    pub id: String,
+    pub channel_id: String,
 }

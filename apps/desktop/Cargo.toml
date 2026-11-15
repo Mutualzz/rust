@@ -13,3 +13,4 @@ tokio.workspace = true
 anyhow.workspace = true
 mutualzz-protocol.workspace = true
 mutualzz-ui.workspace = true
+keyring.workspace = true
