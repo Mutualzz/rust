@@ -16,8 +16,32 @@ struct MessageReference {
     id: String,
     channel_id: String,
     author_id: Option<String>,
+    author: Option<User>,
+    content: Option<String>,
     #[serde(default)]
     mentions: Vec<MessageMention>,
+}
+
+const NOTIFICATION_PREVIEW_LENGTH: usize = 140;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageNotification {
+    pub channel_id: String,
+    pub message_id: String,
+    pub author_name: String,
+    pub preview: String,
+}
+
+fn notification_preview(content: Option<&str>) -> String {
+    let content = content.map(str::trim).unwrap_or_default();
+    if content.is_empty() {
+        return "Sent a message".to_owned();
+    }
+    let mut preview: String = content.chars().take(NOTIFICATION_PREVIEW_LENGTH).collect();
+    if content.chars().count() > NOTIFICATION_PREVIEW_LENGTH {
+        preview.push('…');
+    }
+    preview
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -39,6 +63,7 @@ pub struct ClientState {
     pub channels: HashMap<String, Channel>,
     pub read_states: HashMap<String, ReadState>,
     pub current_theme_id: Option<String>,
+    pending_notifications: Vec<MessageNotification>,
 }
 
 impl ClientState {
@@ -118,7 +143,10 @@ impl ClientState {
         channel.last_message_id = Some(message.id.clone());
         let is_direct_message = channel.is_direct_message();
 
-        let read_state = self.read_states.entry(message.channel_id).or_default();
+        let read_state = self
+            .read_states
+            .entry(message.channel_id.clone())
+            .or_default();
         let is_own_message =
             current_user_id.is_some() && message.author_id.as_deref() == current_user_id.as_deref();
         if is_own_message {
@@ -141,7 +169,22 @@ impl ClientState {
                 });
         if is_direct_message || mentions_current_user {
             read_state.mention_count += 1;
+            let author_name = message
+                .author
+                .as_ref()
+                .map(|author| author.display_name().to_owned())
+                .unwrap_or_else(|| "Someone".to_owned());
+            self.pending_notifications.push(MessageNotification {
+                preview: notification_preview(message.content.as_deref()),
+                channel_id: message.channel_id,
+                message_id: message.id,
+                author_name,
+            });
         }
+    }
+
+    pub fn take_notifications(&mut self) -> Vec<MessageNotification> {
+        std::mem::take(&mut self.pending_notifications)
     }
 
     fn apply_ack(&mut self, ack: MessageAckPayload) {
@@ -401,6 +444,48 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(mention_count(&state), 2);
+    }
+
+    #[test]
+    fn mentions_and_direct_messages_queue_notifications() {
+        let mut state = state_with_dms();
+        state
+            .apply(dispatch(
+                "MESSAGE_CREATE",
+                json!({
+                    "id": "800", "channelId": "100", "authorId": "2",
+                    "author": { "id": "2", "username": "alice", "globalName": "Alice" },
+                    "content": "  hey there  "
+                }),
+            ))
+            .unwrap();
+        state
+            .apply(dispatch(
+                "MESSAGE_CREATE",
+                json!({ "id": "801", "channelId": "100", "authorId": "1", "content": "mine" }),
+            ))
+            .unwrap();
+
+        let notifications = state.take_notifications();
+        assert_eq!(
+            notifications,
+            [MessageNotification {
+                channel_id: "100".to_owned(),
+                message_id: "800".to_owned(),
+                author_name: "Alice".to_owned(),
+                preview: "hey there".to_owned(),
+            }]
+        );
+        assert!(state.take_notifications().is_empty());
+    }
+
+    #[test]
+    fn long_previews_are_cut_on_a_character_boundary() {
+        let long_text = "é".repeat(NOTIFICATION_PREVIEW_LENGTH + 10);
+        let preview = notification_preview(Some(&long_text));
+        assert_eq!(preview.chars().count(), NOTIFICATION_PREVIEW_LENGTH + 1);
+        assert!(preview.ends_with('…'));
+        assert_eq!(notification_preview(None), "Sent a message");
     }
 
     #[test]

@@ -77,7 +77,7 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Screen, Subscription) {
-        let chat_view = cx.new(|cx| ChatView::new(gateway_url.to_owned(), token, rest, cx));
+        let chat_view = cx.new(|cx| ChatView::new(gateway_url.to_owned(), token, rest, window, cx));
         let subscription = cx.subscribe_in(
             &chat_view,
             window,

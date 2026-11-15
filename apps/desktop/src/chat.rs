@@ -1,13 +1,15 @@
+use std::collections::HashMap;
+
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, FontWeight, SharedString, Task, Window, div,
-    prelude::*, px,
+    AnyElement, Context, Entity, EventEmitter, FontWeight, SharedString, Subscription, Task,
+    Window, div, prelude::*, px,
 };
 use gpui_tokio::Tokio;
 use mutualzz_client::{
-    ClientState, ConnectionStatus, GatewayEvent, MessageEvent, RestClient, UnreadSummary,
-    run_gateway,
+    ClientState, ConnectionStatus, GatewayEvent, MessageEvent, MessageNotification, RestClient,
+    UnreadSummary, run_gateway,
 };
-use mutualzz_ui::{ActiveTheme, ThemeColors};
+use mutualzz_ui::{ActiveTheme, NotificationClicked, NotificationStack, ThemeColors};
 
 use crate::message_pane::MessagePane;
 
@@ -29,6 +31,9 @@ pub struct ChatView {
     selected_section: Section,
     selected_channel_id: Option<String>,
     message_pane: Option<Entity<MessagePane>>,
+    notifications: Entity<NotificationStack>,
+    notification_channels: HashMap<u64, String>,
+    _notification_subscription: Subscription,
     _gateway_task: Task<anyhow::Result<()>>,
     _event_task: Task<anyhow::Result<()>>,
 }
@@ -40,9 +45,20 @@ impl ChatView {
         gateway_url: String,
         token: String,
         rest: RestClient,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let state = cx.new(|_cx| ClientState::default());
+        let notifications = cx.new(|_cx| NotificationStack::default());
+        let notification_subscription = cx.subscribe_in(
+            &notifications,
+            window,
+            |chat, _stack, event: &NotificationClicked, window, cx| {
+                if let Some(channel_id) = chat.notification_channels.remove(&event.id) {
+                    chat.open_channel_by_id(&channel_id, window, cx);
+                }
+            },
+        );
         let (event_sender, mut event_receiver) = tokio::sync::mpsc::unbounded_channel();
 
         let gateway_task = Tokio::spawn_result(cx, run_gateway(gateway_url, token, event_sender));
@@ -74,13 +90,19 @@ impl ChatView {
                             Ok(None) => {}
                             Err(error) => eprintln!("failed to parse {name}: {error:#}"),
                         }
-                        event_state.update(cx, |state, cx| {
+                        let new_notifications = event_state.update(cx, |state, cx| {
                             if let Err(error) = state.apply(event) {
                                 eprintln!("failed to apply gateway event: {error:#}");
                             }
                             mutualzz_ui::set_theme(state.current_theme_id.as_deref(), cx);
                             cx.notify();
+                            state.take_notifications()
                         });
+                        if !new_notifications.is_empty() {
+                            chat.update(cx, |chat, cx| {
+                                chat.show_notifications(new_notifications, cx)
+                            })?;
+                        }
                         if is_ready {
                             chat.update(cx, |chat, cx| chat.reload_open_channel(cx))?;
                         }
@@ -100,6 +122,9 @@ impl ChatView {
             selected_section: Section::DirectMessages,
             selected_channel_id: None,
             message_pane: None,
+            notifications,
+            notification_channels: HashMap::new(),
+            _notification_subscription: notification_subscription,
             _gateway_task: gateway_task,
             _event_task: event_task,
         }
@@ -135,6 +160,58 @@ impl ChatView {
             Some(cx.new(|cx| MessagePane::new(channel_id, channel_label, rest, window, cx)));
         self.mark_open_channel_read(cx);
         cx.notify();
+    }
+
+    fn open_channel_by_id(
+        &mut self,
+        channel_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.state.read(cx);
+        let Some(channel) = state.channels.get(channel_id) else {
+            return;
+        };
+        let section = match &channel.space_id {
+            Some(space_id) => Section::Space(space_id.clone()),
+            None => Section::DirectMessages,
+        };
+        let channel_label = SharedString::from(state.channel_label(channel));
+        self.selected_section = section;
+        self.open_channel(channel_id.to_owned(), channel_label, window, cx);
+    }
+
+    fn show_notifications(
+        &mut self,
+        new_notifications: Vec<MessageNotification>,
+        cx: &mut Context<Self>,
+    ) {
+        for notification in new_notifications {
+            if self.selected_channel_id.as_deref() == Some(notification.channel_id.as_str()) {
+                continue;
+            }
+            let state = self.state.read(cx);
+            let Some(channel) = state.channels.get(&notification.channel_id) else {
+                continue;
+            };
+            let title = if channel.is_direct_message() {
+                notification.author_name.clone()
+            } else {
+                format!(
+                    "{} in {}",
+                    notification.author_name,
+                    state.channel_label(channel)
+                )
+            };
+            let notification_id = self.notifications.update(cx, |stack, cx| {
+                stack.push(title, notification.preview.clone(), cx)
+            });
+            self.notification_channels
+                .insert(notification_id, notification.channel_id);
+        }
+        let notifications = self.notifications.read(cx);
+        self.notification_channels
+            .retain(|notification_id, _| notifications.is_visible(*notification_id));
     }
 
     fn mark_open_channel_read(&mut self, cx: &mut Context<Self>) {
@@ -333,6 +410,7 @@ impl Render for ChatView {
             );
 
         div()
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -348,6 +426,7 @@ impl Render for ChatView {
                     .child(channel_list)
                     .children(self.message_pane.clone()),
             )
+            .child(self.notifications.clone())
     }
 }
 
