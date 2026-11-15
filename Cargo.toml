@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/*"]
+members = ["apps/*", "crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,25 @@ publish = false
 [workspace.dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
+gpui_tokio = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_repr = "0.1"
+tokio = { version = "1", features = [
+  "rt-multi-thread",
+  "macros",
+  "net",
+  "time",
+  "sync",
+] }
+tokio-tungstenite = "0.30"
+futures-util = { version = "0.3", default-features = false, features = [
+  "sink",
+  "std",
+] }
+anyhow = "1"
+mutualzz-protocol = { path = "crates/protocol" }
+
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }

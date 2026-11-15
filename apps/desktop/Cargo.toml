@@ -7,3 +7,7 @@ publish.workspace = true
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
+gpui_tokio.workspace = true
+mutualzz-client = { path = "../../crates/client" }
+tokio.workspace = true
+anyhow.workspace = true

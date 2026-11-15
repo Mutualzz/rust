@@ -1,0 +1,64 @@
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadyPayload {
+    pub session_id: String,
+    pub user: User,
+    pub spaces: Vec<Space>,
+    pub channels: Vec<Channel>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub global_name: Option<String>,
+    pub avatar: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Space {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<String>,
+    pub channels: Option<Vec<Channel>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub channel_type: ChannelType,
+    pub space_id: Option<String>,
+    pub name: Option<String>,
+    pub position: i32,
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(from = "u8")]
+pub enum ChannelType {
+    Text,
+    Voice,
+    Category,
+    Dm,
+    GroupDm,
+    Unknown(u8),
+}
+
+impl From<u8> for ChannelType {
+    fn from(value: u8) -> Self {
+        match value {
+            0 => Self::Text,
+            1 => Self::Voice,
+            2 => Self::Category,
+            3 => Self::Dm,
+            4 => Self::GroupDm,
+            other => Self::Unknown(other),
+        }
+    }
+}
