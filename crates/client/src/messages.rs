@@ -35,9 +35,12 @@ pub enum MessageChange {
     Removed(usize),
 }
 
+pub const HISTORY_PAGE_SIZE: usize = 50;
+
 pub struct ChannelMessages {
     channel_id: String,
     messages: Vec<Message>,
+    has_more_history: bool,
 }
 
 impl ChannelMessages {
@@ -45,7 +48,16 @@ impl ChannelMessages {
         Self {
             channel_id,
             messages: Vec::new(),
+            has_more_history: false,
         }
+    }
+
+    pub fn has_more_history(&self) -> bool {
+        self.has_more_history
+    }
+
+    pub fn oldest_message_id(&self) -> Option<&str> {
+        self.messages.first().map(|message| message.id.as_str())
     }
 
     pub fn messages(&self) -> &[Message] {
@@ -53,6 +65,7 @@ impl ChannelMessages {
     }
 
     pub fn load_history(&mut self, history: Vec<Message>) {
+        self.has_more_history = history.len() >= HISTORY_PAGE_SIZE;
         let live_messages = std::mem::take(&mut self.messages);
         self.messages = history;
         for message in live_messages {
@@ -60,6 +73,17 @@ impl ChannelMessages {
                 self.messages.push(message);
             }
         }
+    }
+
+    pub fn prepend_history(&mut self, older: Vec<Message>) -> usize {
+        self.has_more_history = older.len() >= HISTORY_PAGE_SIZE;
+        let new_messages: Vec<Message> = older
+            .into_iter()
+            .filter(|message| !self.contains(&message.id))
+            .collect();
+        let inserted_count = new_messages.len();
+        self.messages.splice(0..0, new_messages);
+        inserted_count
     }
 
     pub fn apply(&mut self, event: MessageEvent) -> Option<MessageChange> {
@@ -192,6 +216,27 @@ mod tests {
             Some(MessageChange::Removed(0))
         );
         assert!(channel.messages().is_empty());
+    }
+
+    #[test]
+    fn prepending_older_history_skips_duplicates_and_tracks_more() {
+        let mut channel = ChannelMessages::new("10".to_owned());
+        let full_page: Vec<Message> = (100..100 + HISTORY_PAGE_SIZE)
+            .map(|id| message(&id.to_string(), "10", "page"))
+            .collect();
+        channel.load_history(full_page);
+        assert!(channel.has_more_history());
+        assert_eq!(channel.oldest_message_id(), Some("100"));
+
+        let inserted = channel.prepend_history(vec![
+            message("98", "10", "older"),
+            message("99", "10", "old"),
+            message("100", "10", "duplicate"),
+        ]);
+        assert_eq!(inserted, 2);
+        assert!(!channel.has_more_history());
+        assert_eq!(channel.oldest_message_id(), Some("98"));
+        assert_eq!(channel.messages().len(), HISTORY_PAGE_SIZE + 2);
     }
 
     #[test]

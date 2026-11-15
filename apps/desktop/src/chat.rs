@@ -7,6 +7,12 @@ use mutualzz_ui::ActiveTheme;
 
 use crate::message_pane::MessagePane;
 
+#[derive(Clone, PartialEq, Eq)]
+enum Section {
+    DirectMessages,
+    Space(String),
+}
+
 pub enum ChatEvent {
     LoggedOut,
     SessionExpired,
@@ -16,7 +22,7 @@ pub struct ChatView {
     state: Entity<ClientState>,
     rest: RestClient,
     connection_status: ConnectionStatus,
-    selected_space_id: Option<String>,
+    selected_section: Section,
     selected_channel_id: Option<String>,
     message_pane: Option<Entity<MessagePane>>,
     _gateway_task: Task<anyhow::Result<()>>,
@@ -83,7 +89,7 @@ impl ChatView {
             state,
             rest,
             connection_status: ConnectionStatus::Connecting,
-            selected_space_id: None,
+            selected_section: Section::DirectMessages,
             selected_channel_id: None,
             message_pane: None,
             _gateway_task: gateway_task,
@@ -108,7 +114,7 @@ impl ChatView {
     fn open_channel(
         &mut self,
         channel_id: String,
-        channel_name: SharedString,
+        channel_label: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -118,7 +124,7 @@ impl ChatView {
         let rest = self.rest.clone();
         self.selected_channel_id = Some(channel_id.clone());
         self.message_pane =
-            Some(cx.new(|cx| MessagePane::new(channel_id, channel_name, rest, window, cx)));
+            Some(cx.new(|cx| MessagePane::new(channel_id, channel_label, rest, window, cx)));
         cx.notify();
     }
 
@@ -137,11 +143,7 @@ impl Render for ChatView {
         let display_name = state
             .current_user
             .as_ref()
-            .map(|user| {
-                user.global_name
-                    .clone()
-                    .unwrap_or_else(|| user.username.clone())
-            })
+            .map(|user| user.display_name().to_owned())
             .unwrap_or_default();
 
         let (status_label, status_color) = match self.connection_status {
@@ -160,9 +162,30 @@ impl Render for ChatView {
             .p_2()
             .gap_1()
             .bg(colors.background)
+            .child({
+                let is_selected = self.selected_section == Section::DirectMessages;
+                div()
+                    .id("direct-messages")
+                    .px_2()
+                    .py_1()
+                    .mb_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(colors.text_secondary)
+                    .hover(|style| style.bg(colors.hover))
+                    .when(is_selected, |row| {
+                        row.bg(colors.selected).text_color(colors.text_primary)
+                    })
+                    .child("Direct Messages")
+                    .on_click(cx.listener(|chat, _event, _window, cx| {
+                        chat.selected_section = Section::DirectMessages;
+                        cx.notify();
+                    }))
+            })
             .children(state.spaces.iter().map(|space| {
                 let space_id = space.id.clone();
-                let is_selected = self.selected_space_id.as_deref() == Some(space.id.as_str());
+                let is_selected =
+                    matches!(&self.selected_section, Section::Space(selected) if *selected == space.id);
                 div()
                     .id(SharedString::from(format!("space-{}", space.id)))
                     .px_2()
@@ -176,14 +199,14 @@ impl Render for ChatView {
                     })
                     .child(space.name.clone())
                     .on_click(cx.listener(move |chat, _event, _window, cx| {
-                        chat.selected_space_id = Some(space_id.clone());
+                        chat.selected_section = Section::Space(space_id.clone());
                         cx.notify();
                     }))
             }));
 
-        let channels = match &self.selected_space_id {
-            Some(space_id) => state.channels_in_space(space_id),
-            None => Vec::new(),
+        let channels = match &self.selected_section {
+            Section::DirectMessages => state.direct_message_channels(),
+            Section::Space(space_id) => state.channels_in_space(space_id),
         };
 
         let channel_list = div()
@@ -198,7 +221,7 @@ impl Render for ChatView {
             .bg(colors.surface)
             .children(channels.into_iter().map(|channel| {
                 let channel_id = channel.id.clone();
-                let channel_name = SharedString::from(channel.name.clone().unwrap_or_default());
+                let channel_label = SharedString::from(state.channel_label(channel));
                 let is_selected = self.selected_channel_id.as_deref() == Some(channel.id.as_str());
                 div()
                     .id(SharedString::from(format!("channel-{}", channel.id)))
@@ -211,9 +234,9 @@ impl Render for ChatView {
                     .when(is_selected, |row| {
                         row.bg(colors.selected).text_color(colors.text_primary)
                     })
-                    .child(format!("# {channel_name}"))
+                    .child(channel_label.clone())
                     .on_click(cx.listener(move |chat, _event, window, cx| {
-                        chat.open_channel(channel_id.clone(), channel_name.clone(), window, cx);
+                        chat.open_channel(channel_id.clone(), channel_label.clone(), window, cx);
                     }))
             }));
 

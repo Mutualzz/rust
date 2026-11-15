@@ -1,5 +1,7 @@
 use anyhow::{Result, bail};
 use mutualzz_protocol::Message;
+
+use crate::messages::HISTORY_PAGE_SIZE;
 use reqwest::Response;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
@@ -34,15 +36,19 @@ impl RestClient {
         Ok(Self { http, base_url })
     }
 
-    pub async fn channel_messages(&self, channel_id: &str) -> Result<Vec<Message>> {
-        let response = self
-            .http
-            .get(format!(
-                "{}/channels/{channel_id}/messages?limit=50",
-                self.base_url
-            ))
-            .send()
-            .await?;
+    pub async fn channel_messages(
+        &self,
+        channel_id: &str,
+        before_message_id: Option<&str>,
+    ) -> Result<Vec<Message>> {
+        let mut url = format!(
+            "{}/channels/{channel_id}/messages?limit={HISTORY_PAGE_SIZE}",
+            self.base_url
+        );
+        if let Some(before_message_id) = before_message_id {
+            url.push_str(&format!("&before={before_message_id}"));
+        }
+        let response = self.http.get(url).send().await?;
         let mut messages: Vec<Message> = read_json(response).await?;
         messages.reverse();
         Ok(messages)

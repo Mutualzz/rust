@@ -25,6 +25,15 @@ pub struct User {
     pub avatar: Option<String>,
 }
 
+impl User {
+    pub fn display_name(&self) -> &str {
+        self.global_name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&self.username)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Space {
@@ -44,6 +53,20 @@ pub struct Channel {
     pub name: Option<String>,
     pub position: i32,
     pub parent_id: Option<String>,
+    pub last_message_id: Option<String>,
+    pub recipients: Option<Vec<User>>,
+}
+
+impl Channel {
+    pub fn is_direct_message(&self) -> bool {
+        matches!(self.channel_type, ChannelType::Dm | ChannelType::GroupDm)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelDeletePayload {
+    pub id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
