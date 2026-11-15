@@ -1,6 +1,5 @@
 mod chat;
 mod login;
-mod text_input;
 
 use gpui::{
     App, Bounds, Context, Entity, Subscription, Window, WindowBounds, WindowOptions, prelude::*,
@@ -77,7 +76,7 @@ fn main() {
 
     application().run(move |cx: &mut App| {
         gpui_tokio::init(cx);
-        text_input::bind_text_input_keys(cx);
+        mutualzz_ui::init(cx);
         login::bind_login_keys(cx);
 
         let bounds = Bounds::centered(None, size(px(1100.0), px(700.0)), cx);

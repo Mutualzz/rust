@@ -46,7 +46,7 @@ mod shortcut_keys {
     pub const CUT: &str = "ctrl-x";
 }
 
-pub fn bind_text_input_keys(cx: &mut App) {
+pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("backspace", Backspace, Some(KEY_CONTEXT)),
         KeyBinding::new("delete", Delete, Some(KEY_CONTEXT)),

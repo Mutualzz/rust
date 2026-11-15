@@ -5,7 +5,7 @@ use gpui::{
 use gpui_tokio::Tokio;
 use mutualzz_client::login;
 
-use crate::text_input::TextInput;
+use mutualzz_ui::TextInput;
 
 actions!(login_view, [Submit, FocusNextField]);
 

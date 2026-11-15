@@ -31,6 +31,7 @@ reqwest = { version = "0.13", features = ["json"] }
 unicode-segmentation = "1"
 mutualzz-protocol = { path = "crates/protocol" }
 mutualzz-client = { path = "crates/client" }
+mutualzz-ui = { path = "crates/ui" }
 
 
 [patch.crates-io]

@@ -2959,8 +2959,8 @@ dependencies = [
  "gpui_tokio",
  "mutualzz-client",
  "mutualzz-protocol",
+ "mutualzz-ui",
  "tokio",
- "unicode-segmentation",
 ]
 
 [[package]]
@@ -2970,6 +2970,14 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_repr",
+]
+
+[[package]]
+name = "mutualzz-ui"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "unicode-segmentation",
 ]
 
 [[package]]
