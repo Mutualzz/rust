@@ -8,6 +8,38 @@ pub struct ReadyPayload {
     pub spaces: Vec<Space>,
     pub channels: Vec<Channel>,
     pub settings: Option<UserSettings>,
+    pub read_states: Option<Vec<ReadStatePayload>>,
+}
+
+pub const READ_STATE_TYPE_MESSAGES: u8 = 0;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadStatePayload {
+    pub id: String,
+    pub last_acked_id: Option<String>,
+    #[serde(default)]
+    pub mention_count: u32,
+    #[serde(rename = "type", default)]
+    pub state_type: u8,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageAckPayload {
+    pub channel_id: String,
+    pub last_acked_id: Option<String>,
+    #[serde(default)]
+    pub mention_count: u32,
+    #[serde(rename = "type", default)]
+    pub state_type: u8,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MessageMention {
+    #[serde(rename = "type")]
+    pub mention_type: String,
+    pub id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

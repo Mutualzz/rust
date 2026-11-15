@@ -1,9 +1,13 @@
-use gpui::{Context, Entity, EventEmitter, SharedString, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, EventEmitter, FontWeight, SharedString, Task, Window, div,
+    prelude::*, px,
+};
 use gpui_tokio::Tokio;
 use mutualzz_client::{
-    ClientState, ConnectionStatus, GatewayEvent, MessageEvent, RestClient, run_gateway,
+    ClientState, ConnectionStatus, GatewayEvent, MessageEvent, RestClient, UnreadSummary,
+    run_gateway,
 };
-use mutualzz_ui::ActiveTheme;
+use mutualzz_ui::{ActiveTheme, ThemeColors};
 
 use crate::message_pane::MessagePane;
 
@@ -60,6 +64,7 @@ impl ChatView {
                         ref name, ref data, ..
                     } => {
                         let is_ready = name == "READY";
+                        let is_message_create = name == "MESSAGE_CREATE";
                         match MessageEvent::parse(name, data) {
                             Ok(Some(message_event)) => {
                                 chat.update(cx, |chat, cx| {
@@ -78,6 +83,9 @@ impl ChatView {
                         });
                         if is_ready {
                             chat.update(cx, |chat, cx| chat.reload_open_channel(cx))?;
+                        }
+                        if is_ready || is_message_create {
+                            chat.update(cx, |chat, cx| chat.mark_open_channel_read(cx))?;
                         }
                     }
                 }
@@ -125,7 +133,31 @@ impl ChatView {
         self.selected_channel_id = Some(channel_id.clone());
         self.message_pane =
             Some(cx.new(|cx| MessagePane::new(channel_id, channel_label, rest, window, cx)));
+        self.mark_open_channel_read(cx);
         cx.notify();
+    }
+
+    fn mark_open_channel_read(&mut self, cx: &mut Context<Self>) {
+        let Some(channel_id) = self.selected_channel_id.clone() else {
+            return;
+        };
+        let acked_message_id = self.state.update(cx, |state, cx| {
+            let acked_message_id = state.mark_read(&channel_id);
+            if acked_message_id.is_some() {
+                cx.notify();
+            }
+            acked_message_id
+        });
+        let Some(message_id) = acked_message_id else {
+            return;
+        };
+        let rest = self.rest.clone();
+        Tokio::spawn(cx, async move {
+            if let Err(error) = rest.ack_message(&channel_id, &message_id).await {
+                eprintln!("failed to mark {channel_id} as read: {error:#}");
+            }
+        })
+        .detach();
     }
 
     fn log_out(&mut self, cx: &mut Context<Self>) {
@@ -164,6 +196,7 @@ impl Render for ChatView {
             .bg(colors.background)
             .child({
                 let is_selected = self.selected_section == Section::DirectMessages;
+                let unread = state.combined_unread(state.direct_message_channels());
                 div()
                     .id("direct-messages")
                     .px_2()
@@ -173,10 +206,18 @@ impl Render for ChatView {
                     .cursor_pointer()
                     .text_color(colors.text_secondary)
                     .hover(|style| style.bg(colors.hover))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(unread.is_unread, |row| {
+                        row.font_weight(FontWeight::BOLD)
+                            .text_color(colors.text_primary)
+                    })
                     .when(is_selected, |row| {
                         row.bg(colors.selected).text_color(colors.text_primary)
                     })
                     .child("Direct Messages")
+                    .children(mention_badge(unread, &colors))
                     .on_click(cx.listener(|chat, _event, _window, cx| {
                         chat.selected_section = Section::DirectMessages;
                         cx.notify();
@@ -186,6 +227,7 @@ impl Render for ChatView {
                 let space_id = space.id.clone();
                 let is_selected =
                     matches!(&self.selected_section, Section::Space(selected) if *selected == space.id);
+                let unread = state.combined_unread(state.channels_in_space(&space.id));
                 div()
                     .id(SharedString::from(format!("space-{}", space.id)))
                     .px_2()
@@ -194,10 +236,18 @@ impl Render for ChatView {
                     .cursor_pointer()
                     .text_color(colors.text_secondary)
                     .hover(|style| style.bg(colors.hover))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(unread.is_unread, |row| {
+                        row.font_weight(FontWeight::BOLD)
+                            .text_color(colors.text_primary)
+                    })
                     .when(is_selected, |row| {
                         row.bg(colors.selected).text_color(colors.text_primary)
                     })
                     .child(space.name.clone())
+                    .children(mention_badge(unread, &colors))
                     .on_click(cx.listener(move |chat, _event, _window, cx| {
                         chat.selected_section = Section::Space(space_id.clone());
                         cx.notify();
@@ -223,6 +273,11 @@ impl Render for ChatView {
                 let channel_id = channel.id.clone();
                 let channel_label = SharedString::from(state.channel_label(channel));
                 let is_selected = self.selected_channel_id.as_deref() == Some(channel.id.as_str());
+                let unread = if is_selected {
+                    UnreadSummary::default()
+                } else {
+                    state.channel_unread(channel)
+                };
                 div()
                     .id(SharedString::from(format!("channel-{}", channel.id)))
                     .px_2()
@@ -231,10 +286,18 @@ impl Render for ChatView {
                     .cursor_pointer()
                     .text_color(colors.text_muted)
                     .hover(|style| style.bg(colors.hover))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(unread.is_unread, |row| {
+                        row.font_weight(FontWeight::BOLD)
+                            .text_color(colors.text_primary)
+                    })
                     .when(is_selected, |row| {
                         row.bg(colors.selected).text_color(colors.text_primary)
                     })
                     .child(channel_label.clone())
+                    .children(mention_badge(unread, &colors))
                     .on_click(cx.listener(move |chat, _event, window, cx| {
                         chat.open_channel(channel_id.clone(), channel_label.clone(), window, cx);
                     }))
@@ -286,4 +349,29 @@ impl Render for ChatView {
                     .children(self.message_pane.clone()),
             )
     }
+}
+
+fn mention_badge(unread: UnreadSummary, colors: &ThemeColors) -> Option<AnyElement> {
+    if unread.mention_count == 0 {
+        return None;
+    }
+    let label = if unread.mention_count > 99 {
+        "99+".to_owned()
+    } else {
+        unread.mention_count.to_string()
+    };
+    Some(
+        div()
+            .flex()
+            .justify_center()
+            .min_w(px(18.0))
+            .px(px(5.0))
+            .rounded_full()
+            .bg(colors.danger)
+            .text_color(colors.on_primary)
+            .text_xs()
+            .font_weight(FontWeight::BOLD)
+            .child(label)
+            .into_any_element(),
+    )
 }

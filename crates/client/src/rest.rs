@@ -64,6 +64,18 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn ack_message(&self, channel_id: &str, message_id: &str) -> Result<()> {
+        self.http
+            .post(format!(
+                "{}/channels/{channel_id}/messages/{message_id}/ack",
+                self.base_url
+            ))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     pub async fn logout(&self) -> Result<()> {
         self.http
             .post(format!("{}/auth/logout", self.base_url))
