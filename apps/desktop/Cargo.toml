@@ -8,6 +8,8 @@ publish.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui_tokio.workspace = true
-mutualzz-client = { path = "../../crates/client" }
+mutualzz-client.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
+mutualzz-protocol.workspace = true
+unicode-segmentation.workspace = true

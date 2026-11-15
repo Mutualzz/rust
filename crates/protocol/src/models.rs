@@ -62,3 +62,15 @@ impl From<u8> for ChannelType {
         }
     }
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub channel_id: String,
+    pub content: Option<String>,
+    pub created_at: String,
+    pub author_id: String,
+    pub author: Option<User>,
+    pub edited: bool,
+}
