@@ -3,23 +3,32 @@ resolver = "3"
 members = ["apps/*", "crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "7.0.0"
 edition = "2024"
 publish = false
 
 [workspace.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
-gpui_tokio = { git = "https://github.com/zed-industries/zed", rev = "e2f00a41ac6789f0ae52b229567ad5715266e400" }
+flate2 = "1.1"
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-default-fancy"] }
+accesskit = "0.24"
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
+gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_path_to_error = "0.1"
 serde_repr = "0.1"
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",
   "net",
+  "fs",
   "time",
   "sync",
+  "io-util",
 ] }
 tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false, features = [
@@ -27,13 +36,93 @@ futures-util = { version = "0.3", default-features = false, features = [
   "std",
 ] }
 anyhow = "1"
-reqwest = { version = "0.13", features = ["json"] }
+reqwest = { version = "0.13", features = ["json", "multipart", "stream"] }
 keyring = "4"
+keyring-core = "1"
 unicode-segmentation = "1"
 mutualzz-protocol = { path = "crates/protocol" }
 mutualzz-client = { path = "crates/client" }
+mutualzz-ui-core = { path = "crates/ui-core" }
+mutualzz-themes = { path = "crates/themes" }
 mutualzz-ui = { path = "crates/ui" }
+mutualzz-i18n = { path = "crates/i18n" }
+mime_guess = "2"
+dotenvy = "0.15"
+dirs = "6"
+rodio = { version = "0.23", default-features = false, features = [
+  "playback",
+  "vorbis",
+  "mp3",
+  "mp4",
+] }
+user-idle = "0.6"
+wry = "0.57"
+uuid = { version = "1", features = ["v4"] }
+raw-window-handle = "0.6"
+tauri-winrt-notification = "0.8"
+notify-rust = "4"
+tray-icon = "0.26"
+interprocess = "2.4"
+url = "2"
+resvg = { version = "0.46.0", default-features = false }
+image = { version = "0.25", default-features = false, features = [
+  "png",
+  "bmp",
+  "jpeg",
+  "gif",
+  "webp",
+] }
+ab_glyph = "0.2"
+ttf-parser = "0.25"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
+base64 = "0.22"
+embed-resource = "3.0"
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Media_Control",
+  "Networking",
+  "Networking_Connectivity",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Registry",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_System_RemoteDesktop",
+  "Win32_UI_WindowsAndMessaging",
+] }
+chrono = { version = "0.4", default-features = false, features = [
+  "clock",
+  "std",
+] }
+markdown-it = { version = "0.6.1", default-features = false }
+regex = "1"
 
+
+[profile.dev.package]
+resvg = { opt-level = 3 }
+usvg = { opt-level = 3 }
+tiny-skia = { opt-level = 3 }
+tiny-skia-path = { opt-level = 3 }
+gpui = { opt-level = 3 }
+image = { opt-level = 3 }
+gif = { opt-level = 3 }
+weezl = { opt-level = 3 }
+image-webp = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+zune-core = { opt-level = 3 }
+zune-inflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff", version = "=0.2.2" }
