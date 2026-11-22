@@ -1,0 +1,155 @@
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, ElementId, FocusHandle, FontWeight, KeyDownEvent, MouseButton, Window,
+    anchored, deferred, div, point, prelude::*, px, relative,
+};
+use mutualzz_ui_core::{Color, Variant};
+
+use crate::button::{ButtonColor, resolve_button_container_styles};
+use crate::use_theme::ActiveTheme;
+
+const BACKDROP_BLUR: f32 = 8.0;
+const PADDING_BLOCK: f32 = 32.0;
+const CLOSE_BUTTON_SIZE: f32 = 32.0;
+const CLOSE_BUTTON_OFFSET: f32 = 10.0;
+const CLOSE_BUTTON_RADIUS: f32 = 10.0;
+const CLOSE_GLYPH_SIZE: f32 = 13.0;
+const MODAL_PRIORITY: usize = 2;
+
+pub type ModalCloseHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+struct ModalFocus {
+    handle: FocusHandle,
+    focused_once: bool,
+}
+
+#[derive(IntoElement)]
+pub struct Modal {
+    id: ElementId,
+    on_close: ModalCloseHandler,
+    show_close_button: bool,
+    content: AnyElement,
+}
+
+impl Modal {
+    pub fn new(
+        id: impl Into<ElementId>,
+        on_close: ModalCloseHandler,
+        content: impl IntoElement,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            on_close,
+            show_close_button: true,
+            content: content.into_any_element(),
+        }
+    }
+
+    pub fn show_close_button(mut self, show: bool) -> Self {
+        self.show_close_button = show;
+        self
+    }
+}
+
+impl RenderOnce for Modal {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focus = window.use_keyed_state(self.id.clone(), cx, |_window, cx| ModalFocus {
+            handle: cx.focus_handle(),
+            focused_once: false,
+        });
+        let focus_handle = focus.read(cx).handle.clone();
+        if !focus.read(cx).focused_once {
+            window.focus(&focus_handle, cx);
+            focus.update(cx, |focus, _cx| focus.focused_once = true);
+        }
+
+        let close_styles = resolve_button_container_styles(
+            cx.theme(),
+            ButtonColor::from(Color::Neutral),
+            None,
+            Variant::Plain,
+            false,
+            false,
+        );
+        let viewport = window.viewport_size();
+        let escape_close = self.on_close.clone();
+        let backdrop_close = self.on_close.clone();
+        let button_close = self.on_close;
+
+        deferred(
+            anchored().position(point(px(0.0), px(0.0))).child(
+                div()
+                    .id(self.id)
+                    .track_focus(&focus_handle)
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            escape_close(window, cx);
+                        }
+                    })
+                    .relative()
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .child(crate::occluder::occluder())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .py(px(PADDING_BLOCK))
+                    .child(
+                        div()
+                            .id("modal-backdrop")
+                            .absolute()
+                            .inset_0()
+                            .backdrop_blur(px(BACKDROP_BLUR))
+                            .occlude()
+                            .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
+                                backdrop_close(window, cx);
+                            }),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .max_h(relative(1.0))
+                            .overflow_hidden()
+                            .occlude()
+                            .child(self.content)
+                            .when(self.show_close_button, |container| {
+                                container.child(
+                                    div()
+                                        .id("modal-close")
+                                        .absolute()
+                                        .top(px(CLOSE_BUTTON_OFFSET))
+                                        .right(px(CLOSE_BUTTON_OFFSET))
+                                        .size(px(CLOSE_BUTTON_SIZE))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(px(CLOSE_BUTTON_RADIUS))
+                                        .text_size(px(CLOSE_GLYPH_SIZE))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(close_styles.text_color)
+                                        .cursor_pointer()
+                                        .hover(move |style| match close_styles.hover_background {
+                                            Some(background) => style.bg(background),
+                                            None => style,
+                                        })
+                                        .active(move |style| match close_styles.active_background {
+                                            Some(background) => style.bg(background),
+                                            None => style,
+                                        })
+                                        .child("✕")
+                                        .on_click(move |_event, window, cx| {
+                                            button_close(window, cx)
+                                        }),
+                                )
+                            }),
+                    ),
+            ),
+        )
+        .with_priority(MODAL_PRIORITY)
+    }
+}

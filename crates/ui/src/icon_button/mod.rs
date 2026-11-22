@@ -1,0 +1,149 @@
+mod helpers;
+mod types;
+
+use gpui::{
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, Window, div, prelude::*, px, relative,
+};
+use gpui_phosphor::Icon;
+use mutualzz_ui_core::{resolve_shape_value, resolve_size};
+
+pub use helpers::{IconButtonContainerStyles, resolve_icon_button_container_styles};
+pub use types::IconButtonProps;
+
+use crate::use_theme::ActiveTheme;
+
+const SMALL_ICON_SIZE: f32 = 16.0;
+const MEDIUM_ICON_SIZE: f32 = 20.0;
+const LARGE_ICON_SIZE: f32 = 24.0;
+const LINE_HEIGHT: f32 = 1.2;
+const DISABLED_OPACITY: f32 = 0.5;
+
+type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+enum IconButtonContent {
+    Icon(Icon),
+    Element(AnyElement),
+}
+
+#[derive(IntoElement)]
+pub struct IconButton {
+    id: ElementId,
+    content: IconButtonContent,
+    props: IconButtonProps,
+    on_click: Option<ClickHandler>,
+}
+
+impl IconButton {
+    pub fn new(id: impl Into<ElementId>, icon: Icon, props: IconButtonProps) -> Self {
+        Self {
+            id: id.into(),
+            content: IconButtonContent::Icon(icon),
+            props,
+            on_click: None,
+        }
+    }
+
+    pub fn with_content(
+        id: impl Into<ElementId>,
+        content: impl IntoElement,
+        props: IconButtonProps,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            content: IconButtonContent::Element(content.into_any_element()),
+            props,
+            on_click: None,
+        }
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Box::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for IconButton {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let props = self.props;
+        let styles = resolve_icon_button_container_styles(
+            cx.theme(),
+            props.color,
+            props.text_color,
+            props.variant,
+            props.disabled,
+            props.selected,
+        );
+        let icon_size = resolve_size(
+            props.size,
+            SMALL_ICON_SIZE,
+            MEDIUM_ICON_SIZE,
+            LARGE_ICON_SIZE,
+        );
+        let radius = resolve_shape_value(props.shape);
+        let disabled = props.disabled;
+
+        div()
+            .id(self.id)
+            .transition(crate::CONTROL_TRANSITION, gpui::css_ease)
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .p(props.padding)
+            .rounded(px(radius))
+            .when_some(
+                crate::accessibility::high_contrast_outline(cx.theme()),
+                |button, outline| button.shadow(vec![outline]),
+            )
+            .text_size(px(icon_size))
+            .line_height(relative(LINE_HEIGHT))
+            .text_color(styles.text_color)
+            .cursor(if disabled {
+                CursorStyle::OperationNotAllowed
+            } else {
+                CursorStyle::PointingHand
+            })
+            .when_some(styles.background, |button, background| {
+                button.bg(background)
+            })
+            .when_some(styles.border_color, |button, border_color| {
+                button.border_1().border_color(border_color)
+            })
+            .when(disabled, |button| {
+                button
+                    .opacity(DISABLED_OPACITY)
+                    .when_some(styles.disabled_background, |button, background| {
+                        button.bg(background)
+                    })
+                    .when_some(styles.disabled_border_color, |button, border_color| {
+                        button.border_color(border_color)
+                    })
+            })
+            .when(!disabled, |button| {
+                button
+                    .hover(|style| {
+                        let style = match styles.hover_background {
+                            Some(background) => style.bg(background),
+                            None => style,
+                        };
+                        match styles.hover_border_color {
+                            Some(border_color) => style.border_color(border_color),
+                            None => style,
+                        }
+                    })
+                    .active(|style| match styles.active_background {
+                        Some(background) => style.bg(background),
+                        None => style,
+                    })
+                    .when_some(self.on_click, |button, handler| button.on_click(handler))
+            })
+            .child(match self.content {
+                IconButtonContent::Icon(icon) => icon.size(px(icon_size)).into_any_element(),
+                IconButtonContent::Element(element) => element,
+            })
+    }
+}
