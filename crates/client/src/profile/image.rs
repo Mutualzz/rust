@@ -1,0 +1,141 @@
+pub fn is_profile_image_cdn_hash(source: &str) -> bool {
+    !source.is_empty()
+        && source
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || character == '_')
+}
+
+pub fn is_profile_image_external_url(source: &str) -> bool {
+    let lowered = source.to_ascii_lowercase();
+    lowered.starts_with("http://") || lowered.starts_with("https://")
+}
+
+pub fn is_profile_image_video_url(url: &str) -> bool {
+    let lowered = url.to_ascii_lowercase();
+    lowered.ends_with(".mp4") || lowered.contains(".mp4?")
+}
+
+pub fn resolve_gif_image_block_src(url: &str, preview: &str) -> String {
+    let url = url.trim();
+    let preview = preview.trim();
+    if is_profile_image_video_url(url) {
+        return url.to_owned();
+    }
+    if !preview.is_empty() {
+        let lowered = url.to_ascii_lowercase();
+        let has_media_extension = [".gif", ".mp4", ".webp"]
+            .iter()
+            .any(|extension| lowered.contains(extension));
+        if url.contains("klipy.com/gifs/") && !has_media_extension {
+            return preview.to_owned();
+        }
+        if !is_profile_image_video_url(preview) {
+            return preview.to_owned();
+        }
+    }
+    url.to_owned()
+}
+
+pub fn resolve_profile_image_block_url(
+    source: &str,
+    construct_cdn_url: impl Fn(&str, bool) -> String,
+) -> Option<String> {
+    if source.is_empty() {
+        return None;
+    }
+    if is_profile_image_external_url(source) {
+        return Some(source.to_owned());
+    }
+    if is_profile_image_cdn_hash(source) {
+        return Some(construct_cdn_url(source, source.starts_with("a_")));
+    }
+    Some(construct_cdn_url(source, false))
+}
+
+pub struct BlurredBackdrop {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+pub fn blurred_backdrop(bytes: &[u8], target_width: u32, sigma: f32) -> Option<BlurredBackdrop> {
+    let decoded = image::load_from_memory(bytes).ok()?;
+    let target_width = target_width.max(1);
+    let target_height = ((decoded.height() as f32 / decoded.width().max(1) as f32)
+        * target_width as f32)
+        .round()
+        .max(1.0) as u32;
+    let small = decoded
+        .resize_exact(
+            target_width,
+            target_height,
+            image::imageops::FilterType::Triangle,
+        )
+        .to_rgba8();
+    let blurred = image::imageops::blur(&small, sigma);
+    let (width, height) = blurred.dimensions();
+    let mut bgra = blurred.into_raw();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some(BlurredBackdrop {
+        width,
+        height,
+        bgra,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gif_sources_prefer_a_playable_preview() {
+        assert_eq!(
+            resolve_gif_image_block_src("https://klipy.com/gifs/cat", "https://p/cat.webp"),
+            "https://p/cat.webp"
+        );
+        assert_eq!(
+            resolve_gif_image_block_src("https://m/cat.mp4", "https://p/cat.webp"),
+            "https://m/cat.mp4"
+        );
+        assert_eq!(
+            resolve_gif_image_block_src("https://m/cat.gif", "https://p/cat.mp4"),
+            "https://m/cat.gif"
+        );
+    }
+
+    #[test]
+    fn blurred_backdrop_keeps_the_aspect_ratio() {
+        let mut encoded = Vec::new();
+        image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut encoded),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let backdrop = blurred_backdrop(&encoded, 16, 2.0).unwrap();
+        assert_eq!((backdrop.width, backdrop.height), (16, 8));
+        assert_eq!(&backdrop.bgra[..4], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn sources_resolve_like_the_ui_core_helper() {
+        let cdn = |hash: &str, animated: bool| format!("cdn/{hash}/{animated}");
+        assert_eq!(
+            resolve_profile_image_block_url("https://x.test/a.png", cdn).as_deref(),
+            Some("https://x.test/a.png")
+        );
+        assert_eq!(
+            resolve_profile_image_block_url("a_beef", cdn).as_deref(),
+            Some("cdn/a_beef/true")
+        );
+        assert_eq!(
+            resolve_profile_image_block_url("other-thing", cdn).as_deref(),
+            Some("cdn/other-thing/false")
+        );
+        assert_eq!(resolve_profile_image_block_url("", cdn), None);
+        assert!(is_profile_image_video_url("https://x.test/clip.MP4?x=1"));
+        assert!(!is_profile_image_video_url("https://x.test/clip.mp4x"));
+    }
+}

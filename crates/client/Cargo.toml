@@ -5,11 +5,24 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+flate2.workspace = true
 mutualzz-protocol.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 anyhow.workspace = true
 reqwest.workspace = true
+url.workspace = true
+chrono.workspace = true
+mutualzz-i18n.workspace = true
+ttf-parser.workspace = true
+mime_guess.workspace = true
+markdown-it.workspace = true
+regex.workspace = true
+syntect.workspace = true
+two-face.workspace = true
+image.workspace = true
+resvg.workspace = true

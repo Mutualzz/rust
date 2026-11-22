@@ -1,9 +1,80 @@
+pub mod account;
+pub mod applications;
+pub mod auth;
+pub mod avatar;
+pub mod channel_order;
+pub mod channel_overwrites;
+pub mod chat_attachments;
+pub mod custom_status;
+pub mod date_format;
+pub mod datetime_local;
+pub mod discord_import;
+pub mod download;
+pub mod emoji_autocomplete;
+pub mod expressions;
+pub mod fonts;
+pub mod games;
 mod gateway;
+pub mod inbox;
+pub mod inbox_mentions;
+pub mod keyboard_shortcuts;
+pub mod links;
+pub mod lyrics;
+pub mod markdown;
+mod member_list;
+pub mod mentions;
+pub mod message_search;
 mod messages;
+mod mode;
+pub mod navigation;
+pub mod permission_groups;
+pub mod permissions;
+pub mod post_comments;
+pub mod posts;
+mod preferences;
+pub mod presence;
+pub mod profile;
+pub mod query;
+pub mod recent_activity;
+pub mod reminders;
 mod rest;
+pub mod roles;
+pub mod settings;
+mod snowflake;
 mod state;
+pub mod theme_adaptation;
+pub mod theme_creator;
 
-pub use gateway::{ConnectionStatus, GatewayEvent, run_gateway};
-pub use messages::{ChannelMessages, HISTORY_PAGE_SIZE, MessageChange, MessageEvent};
-pub use rest::{RestClient, login};
-pub use state::{ClientState, MessageNotification, ReadState, UnreadSummary};
+pub use gateway::{ConnectionStatus, GatewayCommand, GatewayEvent, run_gateway};
+pub use member_list::{
+    MemberListRow, MemberListSegment, MemberListSegments, SpaceMemberWindow, VisibleMemberRow,
+    build_member_list_segments, member_list_group_name,
+};
+pub use messages::{
+    ChannelMessages, HISTORY_PAGE_SIZE, MAX_MESSAGE_LENGTH, MessageChange, MessageEvent,
+    PendingAttachment, QueuedMessageStatus,
+};
+pub use mode::ModeKey;
+pub use preferences::{
+    CHAT_FONT_SCALE_MAX, CHAT_FONT_SCALE_MIN, CHAT_FONT_SCALE_STEP, IDLE_THRESHOLD_OPTIONS,
+    MESSAGE_DISPLAY_OPTIONS, MessagePreferences, NotificationPreferences, PRIVACY_OPTIONS,
+    PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS, favorite_emoji_key,
+    parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
+};
+pub use rest::{
+    AvatarFile, Changelog, CreateChannelRequest, DefaultAvatarVersion, FriendRequestError,
+    GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, MeSession, ProfileFetch,
+    ProfileVersion, RestClient, RestError, RestFieldError, ScheduledMessageRequest,
+    SpaceIconChange, UpdateSpaceProfileRequest, UploadProgress, UploadedFont, login, rest_error,
+    rest_message,
+};
+pub use roles::{
+    ManageCheck, RoleHierarchy, can_manage_member, compare_role_hierarchy, highest_role,
+    message_author_color, roles_by_hierarchy,
+};
+pub use snowflake::generate_snowflake;
+pub use state::{
+    ClientState, DEFAULT_NOTIFICATION_LEVEL, KnownSpaceMember, MessageNotification,
+    NOTIFICATION_LEVEL_ALL, NOTIFICATION_LEVEL_MENTIONS, NOTIFICATION_LEVEL_NOTHING, ReadState,
+    SpaceRemovalNotice, UnreadSummary, is_notification_mute_active,
+};
