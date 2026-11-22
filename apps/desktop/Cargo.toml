@@ -8,9 +8,47 @@ publish.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui_tokio.workspace = true
+reqwest_client.workspace = true
+dotenvy.workspace = true
+dirs.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+gpui-phosphor.workspace = true
 mutualzz-client.workspace = true
 tokio.workspace = true
 anyhow.workspace = true
 mutualzz-protocol.workspace = true
 mutualzz-ui.workspace = true
+mutualzz-i18n.workspace = true
+mutualzz-ui-core.workspace = true
+mutualzz-themes.workspace = true
 keyring.workspace = true
+keyring-core.workspace = true
+rodio.workspace = true
+user-idle.workspace = true
+wry.workspace = true
+uuid.workspace = true
+raw-window-handle.workspace = true
+tray-icon.workspace = true
+interprocess.workspace = true
+url.workspace = true
+ab_glyph.workspace = true
+sysinfo.workspace = true
+base64.workspace = true
+image.workspace = true
+futures-util = { workspace = true, features = ["io"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification.workspace = true
+windows-sys.workspace = true
+windows.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+notify-rust.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

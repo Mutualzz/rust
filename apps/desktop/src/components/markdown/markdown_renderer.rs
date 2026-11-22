@@ -1,0 +1,836 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+use gpui::{
+    AnyElement, App, Div, FontWeight, Hsla, ObjectFit, SharedString, Stateful, Window, div, img,
+    prelude::*, px, relative,
+};
+use mutualzz_client::RestClient;
+use mutualzz_client::markdown::{MarkdownBlock, MarkdownInline, MentionKind};
+use mutualzz_protocol::User;
+use mutualzz_ui::{ActiveTheme, StyledTypography};
+use mutualzz_ui_core::{TypographyLevel, hex};
+
+use crate::components::markdown::blockquote::blockquote;
+use crate::components::markdown::code_block::code_block;
+use crate::components::markdown::emoji_preview::{EmojiPreview, emoji_with_preview};
+use crate::components::markdown::line_clamp::{
+    ClampMeasure, ClampRun, ClampState, ELLIPSIS, decide_cut,
+};
+use crate::components::markdown::mention::{default_mention, role_mention, user_mention};
+use crate::components::markdown::spoiler::spoiler;
+use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
+use crate::stores::expression_store::{self, ExpressionLookup};
+
+pub const PROFILE_MARKDOWN_LINE_HEIGHT: f32 = 1.45;
+
+pub const MONOSPACE_FONT: &str = if cfg!(target_os = "windows") {
+    "Consolas"
+} else if cfg!(target_os = "macos") {
+    "Menlo"
+} else {
+    "DejaVu Sans Mono"
+};
+
+const LIST_MARGIN_EM: f32 = 0.5;
+const LIST_INDENT_EM: f32 = 1.5;
+const LIST_ITEM_GAP_EM: f32 = 0.35;
+const LIST_MARKER_GAP_EM: f32 = 0.4;
+const ZERO_WIDTH_SPACE: &str = "\u{200b}";
+const EMOJI_SIZE_EM: f32 = 1.2;
+const EMOJI_ONLY_SIZE_EM: f32 = 2.25;
+const EMOJI_BASELINE_DROP: f32 = 4.0;
+
+pub struct MarkdownContext<'a> {
+    pub key: &'a str,
+    pub rest: &'a RestClient,
+    pub users: &'a HashMap<String, User>,
+    pub member_names: Option<&'a HashMap<String, String>>,
+    pub roles: &'a [mutualzz_protocol::Role],
+    pub text_color: Hsla,
+    pub level: Option<TypographyLevel>,
+    pub emoji_only: bool,
+    pub font_scale: f32,
+    pub on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
+    pub block_effect: Option<EffectPaint>,
+    pub line_clamp: Option<usize>,
+    pub line_height: Option<f32>,
+}
+
+impl MarkdownContext<'_> {
+    fn base_font_size(&self) -> f32 {
+        match self.level {
+            Some(level) => level.style().font_size,
+            None => TypographyLevel::BodyMd.style().font_size * self.font_scale,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct InlineStyle {
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+    monospace: bool,
+    color: Option<Hsla>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct EffectHover {
+    hovered_pieces: usize,
+    since: Option<Instant>,
+}
+
+#[derive(Clone)]
+struct ActiveEffect {
+    paint: EffectPaint,
+    total_characters: usize,
+    consumed: usize,
+    hover: Option<gpui::Entity<EffectHover>>,
+}
+
+struct FlowLine {
+    pieces: Vec<AnyElement>,
+    indices: Vec<Option<usize>>,
+}
+
+struct Flow<'a, 'b> {
+    context: &'b MarkdownContext<'a>,
+    clamp: Option<&'b ClampRun>,
+    lines: Vec<FlowLine>,
+    pieces: Vec<AnyElement>,
+    piece_indices: Vec<Option<usize>>,
+    line_has_content: bool,
+    next_id: usize,
+    effect: Option<ActiveEffect>,
+}
+
+fn count_characters(inlines: &[MarkdownInline]) -> usize {
+    inlines
+        .iter()
+        .map(|inline| match inline {
+            MarkdownInline::Text(text)
+            | MarkdownInline::Strong(text)
+            | MarkdownInline::Emphasis(text)
+            | MarkdownInline::Underline(text)
+            | MarkdownInline::Strikethrough(text)
+            | MarkdownInline::Code(text) => text.chars().count(),
+            MarkdownInline::Link { children, .. }
+            | MarkdownInline::Color { children, .. }
+            | MarkdownInline::Effect { children, .. }
+            | MarkdownInline::Spoiler(children) => count_characters(children),
+            _ => 0,
+        })
+        .sum()
+}
+
+impl<'a, 'b> Flow<'a, 'b> {
+    fn new(context: &'b MarkdownContext<'a>, clamp: Option<&'b ClampRun>) -> Self {
+        Self {
+            context,
+            clamp,
+            lines: Vec::new(),
+            pieces: Vec::new(),
+            piece_indices: Vec::new(),
+            line_has_content: false,
+            next_id: 0,
+            effect: context.block_effect.map(|paint| ActiveEffect {
+                paint,
+                total_characters: 0,
+                consumed: 0,
+                hover: None,
+            }),
+        }
+    }
+
+    fn element_id(&mut self, prefix: &str) -> SharedString {
+        self.next_id += 1;
+        SharedString::from(format!("md-{prefix}-{}-{}", self.context.key, self.next_id))
+    }
+
+    fn next_index(&self) -> Option<usize> {
+        self.clamp.map(ClampRun::allocate)
+    }
+
+    fn is_cut(&self, index: Option<usize>) -> bool {
+        self.clamp
+            .zip(index)
+            .is_some_and(|(clamp, index)| clamp.is_cut(index))
+    }
+
+    fn place(&mut self, element: AnyElement, index: Option<usize>) {
+        let hidden = self
+            .clamp
+            .zip(index)
+            .is_some_and(|(clamp, index)| clamp.is_hidden(index));
+        let element = if hidden {
+            div()
+                .flex_none()
+                .invisible()
+                .child(element)
+                .into_any_element()
+        } else {
+            element
+        };
+        self.pieces.push(element);
+        self.piece_indices.push(index);
+        if self.is_cut(index) {
+            self.pieces.push(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .child(ELLIPSIS)
+                    .into_any_element(),
+            );
+            self.piece_indices.push(None);
+        }
+        self.line_has_content = true;
+    }
+
+    fn take_line(&mut self) -> FlowLine {
+        FlowLine {
+            pieces: std::mem::take(&mut self.pieces),
+            indices: std::mem::take(&mut self.piece_indices),
+        }
+    }
+
+    fn push_text(&mut self, text: &str, style: InlineStyle, link: Option<&str>, cx: &App) {
+        let info = cx.theme().colors.info;
+        let mut piece_start = 0;
+        let mut seen_space = false;
+        for (index, character) in text.char_indices() {
+            if character.is_whitespace() {
+                seen_space = true;
+                continue;
+            }
+            if seen_space {
+                self.push_piece(&text[piece_start..index], style, link, info);
+                piece_start = index;
+                seen_space = false;
+            }
+        }
+        if piece_start < text.len() {
+            self.push_piece(&text[piece_start..], style, link, info);
+        }
+    }
+
+    fn push_piece(&mut self, piece: &str, style: InlineStyle, link: Option<&str>, info: Hsla) {
+        let index = self.next_index();
+        let piece = if self.is_cut(index) {
+            piece.trim_end()
+        } else {
+            piece
+        };
+        let color = if link.is_some() {
+            Some(info)
+        } else {
+            style.color
+        };
+        let styled = move || {
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .when(style.bold, |piece| piece.font_weight(FontWeight::BOLD))
+                .when(style.italic, |piece| piece.italic())
+                .when(style.underline, |piece| piece.underline())
+                .when(style.strikethrough, |piece| piece.line_through())
+                .when(style.monospace, |piece| piece.font_family(MONOSPACE_FONT))
+                .when_some(color, |piece, color| piece.text_color(color))
+        };
+        let element = match self.effect.as_mut() {
+            Some(effect) => {
+                let first_character = effect.consumed;
+                effect.consumed += piece.chars().count();
+                let painted = effect.paint.paint_piece(
+                    styled,
+                    piece,
+                    first_character,
+                    effect.total_characters,
+                );
+                let hover = effect.hover.clone();
+                let piece_id = self.element_id("effect-piece");
+                let Some(hover) = hover else {
+                    return self.finish_piece(
+                        div().id(piece_id).flex_none().child(painted),
+                        link,
+                        index,
+                    );
+                };
+                div()
+                    .id(piece_id)
+                    .flex_none()
+                    .on_hover(move |hovered, _window, cx| {
+                        let hovered = *hovered;
+                        hover.update(cx, |state, cx| {
+                            if hovered {
+                                state.hovered_pieces += 1;
+                                state.since.get_or_insert_with(Instant::now);
+                            } else {
+                                state.hovered_pieces = state.hovered_pieces.saturating_sub(1);
+                                if state.hovered_pieces == 0 {
+                                    state.since = None;
+                                }
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .child(painted)
+            }
+            None => styled()
+                .child(piece.to_owned())
+                .id(self.element_id("piece")),
+        };
+        self.finish_piece(element, link, index);
+    }
+
+    fn finish_piece(&mut self, element: Stateful<Div>, link: Option<&str>, index: Option<usize>) {
+        let element = match link {
+            Some(href) => {
+                let href = href.to_owned();
+                element
+                    .id(self.element_id("link"))
+                    .cursor_pointer()
+                    .when(mutualzz_ui::high_contrast(), |piece| piece.underline())
+                    .hover(|piece| piece.underline())
+                    .on_click(move |_event, window, cx| {
+                        crate::components::open_link::open_link(&href, window, cx)
+                    })
+                    .into_any_element()
+            }
+            None => element.into_any_element(),
+        };
+        self.place(element, index);
+    }
+
+    fn push_element(&mut self, element: AnyElement) {
+        let index = self.next_index();
+        self.place(element, index);
+    }
+
+    fn emoji_image(&self, url: String) -> AnyElement {
+        let font_size = self.context.base_font_size();
+        let emoji_only = self.context.emoji_only;
+        let size = font_size
+            * if emoji_only {
+                EMOJI_ONLY_SIZE_EM
+            } else {
+                EMOJI_SIZE_EM
+            };
+        div()
+            .flex()
+            .flex_none()
+            .size(px(size))
+            .when(!emoji_only, |emoji| {
+                emoji.relative().top(px(EMOJI_BASELINE_DROP))
+            })
+            .child(img(url).size_full().object_fit(ObjectFit::Contain))
+            .into_any_element()
+    }
+
+    fn line_break(&mut self) {
+        if !self.line_has_content {
+            let index = self.next_index();
+            self.place(div().child(ZERO_WIDTH_SPACE).into_any_element(), index);
+        }
+        let line = self.take_line();
+        self.lines.push(line);
+        self.line_has_content = false;
+    }
+
+    fn measure(&self) -> Option<Rc<RefCell<ClampMeasure>>> {
+        self.clamp.map(|clamp| clamp.measure.clone())
+    }
+
+    fn into_lines(mut self) -> Vec<FlowLine> {
+        if !self.pieces.is_empty() || self.lines.is_empty() {
+            let line = self.take_line();
+            self.lines.push(line);
+        }
+        self.lines
+    }
+
+    fn push_inlines(
+        &mut self,
+        inlines: &[MarkdownInline],
+        style: InlineStyle,
+        link: Option<&str>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for inline in inlines {
+            match inline {
+                MarkdownInline::Text(text) => self.push_text(text, style, link, cx),
+                MarkdownInline::Strong(text) => self.push_text(
+                    text,
+                    InlineStyle {
+                        bold: true,
+                        ..style
+                    },
+                    link,
+                    cx,
+                ),
+                MarkdownInline::Emphasis(text) => self.push_text(
+                    text,
+                    InlineStyle {
+                        italic: true,
+                        ..style
+                    },
+                    link,
+                    cx,
+                ),
+                MarkdownInline::Underline(text) => self.push_text(
+                    text,
+                    InlineStyle {
+                        underline: true,
+                        ..style
+                    },
+                    link,
+                    cx,
+                ),
+                MarkdownInline::Strikethrough(text) => self.push_text(
+                    text,
+                    InlineStyle {
+                        strikethrough: true,
+                        ..style
+                    },
+                    link,
+                    cx,
+                ),
+                MarkdownInline::Code(text) => self.push_text(
+                    text,
+                    InlineStyle {
+                        monospace: true,
+                        ..style
+                    },
+                    link,
+                    cx,
+                ),
+                MarkdownInline::Link { href, children } => {
+                    self.push_inlines(children, style, Some(href), window, cx)
+                }
+                MarkdownInline::Emoji { url, name, .. } => {
+                    let image = self.emoji_image(url.clone());
+                    let element = emoji_with_preview(
+                        self.element_id("emoji"),
+                        image,
+                        Some(EmojiPreview::Default {
+                            name: name.clone(),
+                            url: url.clone(),
+                        }),
+                        self.context.rest,
+                        window,
+                        cx,
+                    );
+                    self.push_element(element);
+                }
+                MarkdownInline::CustomEmoji { raw } => {
+                    let Some(expression_id) = custom_emoji_id(raw) else {
+                        self.push_text(raw, style, link, cx);
+                        continue;
+                    };
+                    match expression_store::lookup(expression_id, self.context.rest, cx) {
+                        ExpressionLookup::Found(expression) => {
+                            let url = self.context.rest.expression_url(&expression);
+                            let image = self.emoji_image(url);
+                            let element = emoji_with_preview(
+                                self.element_id("custom-emoji"),
+                                image,
+                                Some(EmojiPreview::Custom(expression)),
+                                self.context.rest,
+                                window,
+                                cx,
+                            );
+                            self.push_element(element);
+                        }
+                        ExpressionLookup::Pending => {}
+                        ExpressionLookup::Missing => self.push_text(raw, style, link, cx),
+                    }
+                }
+                MarkdownInline::Color { color, children } => {
+                    let color = hex(color);
+                    self.push_inlines(
+                        children,
+                        InlineStyle {
+                            color: Some(color),
+                            ..style
+                        },
+                        link,
+                        window,
+                        cx,
+                    )
+                }
+                MarkdownInline::Effect { effect, children } => {
+                    let Some(kind) = TextEffectKind::from_name(effect) else {
+                        self.push_inlines(children, style, link, window, cx);
+                        continue;
+                    };
+                    let hover =
+                        window.use_keyed_state(self.element_id("effect"), cx, |_window, _cx| {
+                            EffectHover::default()
+                        });
+                    let theme = cx.theme();
+                    let paint = EffectPaint {
+                        kind,
+                        effect_color: theme.colors.primary,
+                        base_text_color: theme.typography.colors.primary,
+                        reduced_motion: mutualzz_ui::reduced_motion(),
+                        hovered_since: hover.read(cx).since,
+                    };
+                    if paint.needs_frames() {
+                        window.request_animation_frame();
+                    }
+                    let previous = self.effect.replace(ActiveEffect {
+                        paint,
+                        total_characters: count_characters(children),
+                        consumed: 0,
+                        hover: Some(hover),
+                    });
+                    self.push_inlines(children, style, link, window, cx);
+                    self.effect = previous;
+                }
+                MarkdownInline::LineBreak => self.line_break(),
+                MarkdownInline::Mention { kind, id } => {
+                    let element = match kind {
+                        MentionKind::User => self
+                            .context
+                            .users
+                            .get(id)
+                            .map(|user| {
+                                let name = self
+                                    .context
+                                    .member_names
+                                    .and_then(|names| names.get(id))
+                                    .map(String::as_str)
+                                    .unwrap_or(user.display_name());
+                                let mention = user_mention(
+                                    self.element_id("user-mention"),
+                                    user,
+                                    name,
+                                    self.context.rest,
+                                    window,
+                                    cx,
+                                );
+                                match self.context.on_open_profile.clone() {
+                                    Some(opener) => {
+                                        let popout_user = user.clone();
+                                        crate::components::profile::trigger::profile_trigger(
+                                            self.element_id("mention-trigger"),
+                                            crate::components::profile::trigger::PopoverPlacement::Right,
+                                            mention,
+                                            std::rc::Rc::new(move |anchor, placement, window, cx| {
+                                                opener(popout_user.clone(), None, anchor, placement, window, cx)
+                                            }),
+                                        )
+                                    }
+                                    None => mention,
+                                }
+                            }),
+                        MentionKind::Role => self
+                            .context
+                            .roles
+                            .iter()
+                            .find(|role| &role.id == id)
+                            .map(|role| role_mention(role, cx)),
+                        MentionKind::Everyone | MentionKind::Here => Some(default_mention(id, cx)),
+                    };
+                    if let Some(element) = element {
+                        self.push_element(element);
+                    }
+                }
+                MarkdownInline::Spoiler(children) => {
+                    let id = self.element_id("spoiler");
+                    let mut inner = Flow::new(self.context, self.clamp);
+                    inner.next_id = self.next_id * 1000;
+                    inner.effect = self.effect.clone();
+                    inner.push_inlines(children, style, link, window, cx);
+                    if let (Some(outer), Some(inner_effect)) =
+                        (self.effect.as_mut(), inner.effect.as_ref())
+                    {
+                        outer.consumed = inner_effect.consumed;
+                    }
+                    let measure = inner.measure();
+                    let element =
+                        spoiler(id, flow_container(inner.into_lines(), measure), window, cx);
+                    self.push_element(element);
+                }
+            }
+        }
+    }
+}
+
+fn custom_emoji_id(raw: &str) -> Option<&str> {
+    let inner = raw.strip_prefix('<')?.strip_suffix('>')?;
+    let mut parts = inner.split(':');
+    let (_, name, id) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || name.is_empty() || id.is_empty() {
+        return None;
+    }
+    Some(id)
+}
+
+fn flow_line(line: FlowLine, measure: Option<Rc<RefCell<ClampMeasure>>>) -> AnyElement {
+    let FlowLine { pieces, indices } = line;
+    div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_baseline()
+        .min_w_0()
+        .when_some(measure, |row, measure| {
+            row.on_children_prepainted(move |children_bounds, _window, _cx| {
+                let mut measure = measure.borrow_mut();
+                for (bounds, index) in children_bounds.iter().zip(&indices) {
+                    if let Some(index) = index {
+                        measure.record(*index, *bounds);
+                    }
+                }
+            })
+        })
+        .children(pieces)
+        .into_any_element()
+}
+
+fn flow_container(
+    mut lines: Vec<FlowLine>,
+    measure: Option<Rc<RefCell<ClampMeasure>>>,
+) -> AnyElement {
+    if lines.len() == 1
+        && let Some(line) = lines.pop()
+    {
+        return flow_line(line, measure);
+    }
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .children(
+            lines
+                .into_iter()
+                .map(|line| flow_line(line, measure.clone())),
+        )
+        .into_any_element()
+}
+
+fn inline_block(
+    inlines: &[MarkdownInline],
+    style: InlineStyle,
+    context: &MarkdownContext,
+    clamp: Option<&ClampRun>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let mut flow = Flow::new(context, clamp);
+    if let Some(effect) = flow.effect.as_mut() {
+        effect.total_characters = count_characters(inlines);
+    }
+    flow.push_inlines(inlines, style, None, window, cx);
+    let measure = flow.measure();
+    flow_container(flow.into_lines(), measure)
+}
+
+fn heading_level(level: u8) -> Option<TypographyLevel> {
+    match level {
+        1 => Some(TypographyLevel::H3),
+        2 => Some(TypographyLevel::H4),
+        3 => Some(TypographyLevel::H5),
+        _ => None,
+    }
+}
+
+fn browser_heading_scale(level: u8) -> (f32, f32) {
+    match level {
+        4 => (1.0, 1.33),
+        5 => (0.83, 1.67),
+        _ => (0.67, 2.33),
+    }
+}
+
+fn render_block(
+    block: &MarkdownBlock,
+    context: &MarkdownContext,
+    clamp: Option<&ClampRun>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let body_size = context.base_font_size();
+    let base_style = InlineStyle::default();
+    match block {
+        MarkdownBlock::Paragraph(inlines) | MarkdownBlock::Inline(inlines) => div()
+            .w_full()
+            .when_some(context.level, |paragraph, level| {
+                paragraph.typography(level).text_color(context.text_color)
+            })
+            .child(inline_block(
+                inlines, base_style, context, clamp, window, cx,
+            ))
+            .into_any_element(),
+        MarkdownBlock::Heading { level, children } => {
+            let content = inline_block(children, base_style, context, clamp, window, cx);
+            match heading_level(*level) {
+                Some(typography) => div()
+                    .w_full()
+                    .typography(typography)
+                    .text_color(context.text_color)
+                    .font_weight(FontWeight::BOLD)
+                    .child(content)
+                    .into_any_element(),
+                None => {
+                    let (scale, margin) = browser_heading_scale(*level);
+                    let font_size = body_size * scale;
+                    div()
+                        .w_full()
+                        .text_size(px(font_size))
+                        .font_weight(FontWeight::BOLD)
+                        .my(px(font_size * margin))
+                        .child(content)
+                        .into_any_element()
+                }
+            }
+        }
+        MarkdownBlock::Blockquote(blocks) => blockquote(
+            blocks
+                .iter()
+                .map(|block| render_block(block, context, clamp, window, cx))
+                .collect(),
+            body_size,
+            cx,
+        ),
+        MarkdownBlock::List { start, items } => {
+            let indent = body_size * LIST_INDENT_EM;
+            div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .my(px(body_size * LIST_MARGIN_EM))
+                .pl(px(indent))
+                .children(items.iter().enumerate().map(|(index, item)| {
+                    let marker = match start {
+                        Some(first) => format!("{}.", first + index as u32),
+                        None => "•".to_owned(),
+                    };
+                    div()
+                        .relative()
+                        .w_full()
+                        .mb(px(body_size * LIST_ITEM_GAP_EM))
+                        .when_some(context.level, |item, level| {
+                            item.typography(level).text_color(context.text_color)
+                        })
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(-indent))
+                                .w(px(indent - body_size * LIST_MARKER_GAP_EM))
+                                .flex()
+                                .justify_end()
+                                .child(marker),
+                        )
+                        .children(
+                            item.iter()
+                                .map(|block| render_block(block, context, clamp, window, cx))
+                                .collect::<Vec<_>>(),
+                        )
+                }))
+                .into_any_element()
+        }
+        MarkdownBlock::Code { language, code } => code_block(
+            context.key,
+            language.as_deref(),
+            code,
+            body_size,
+            window,
+            cx,
+        ),
+        MarkdownBlock::BlankLine => div().w_full().child(ZERO_WIDTH_SPACE).into_any_element(),
+    }
+}
+
+pub fn markdown_renderer(
+    blocks: &[MarkdownBlock],
+    context: MarkdownContext,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    if context
+        .block_effect
+        .is_some_and(|effect| effect.needs_frames())
+    {
+        window.request_animation_frame();
+    }
+    let line_height = context.line_height.unwrap_or(
+        context
+            .level
+            .unwrap_or(TypographyLevel::BodyMd)
+            .style()
+            .line_height,
+    );
+    let clamp_state = context.line_clamp.map(|lines| {
+        let state = window.use_keyed_state(
+            SharedString::from(format!("md-clamp-{}", context.key)),
+            cx,
+            |_window, _cx| ClampState::default(),
+        );
+        (lines, state)
+    });
+    let clamp_run = clamp_state
+        .as_ref()
+        .map(|(_lines, state)| ClampRun::new(state.read(cx)));
+    let children: Vec<AnyElement> = blocks
+        .iter()
+        .map(|block| render_block(block, &context, clamp_run.as_ref(), window, cx))
+        .collect();
+    let content = div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .when(context.level.is_none(), |root| {
+            root.text_size(px(context.base_font_size()))
+        })
+        .line_height(relative(line_height))
+        .text_color(context.text_color)
+        .children(children);
+    let Some((lines, state)) = clamp_state else {
+        return content.into_any_element();
+    };
+    let clip_height = px(context.base_font_size() * line_height * lines as f32);
+    let measure = state.read(cx).measure.clone();
+    div()
+        .relative()
+        .min_w_0()
+        .max_h(clip_height)
+        .overflow_hidden()
+        .on_children_prepainted(move |children_bounds, window, cx| {
+            let (Some(content), Some(ellipsis)) = (children_bounds.first(), children_bounds.get(1))
+            else {
+                return;
+            };
+            let cut = decide_cut(
+                *content,
+                &measure.borrow().pieces,
+                clip_height,
+                ellipsis.size.width,
+            );
+            if state.read(cx).cut != cut {
+                state.update(cx, |state, _cx| state.cut = cut);
+                window.refresh();
+            }
+        })
+        .child(content)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .invisible()
+                .when_some(context.level, |probe, level| probe.typography(level))
+                .when(context.level.is_none(), |probe| {
+                    probe.text_size(px(context.base_font_size()))
+                })
+                .whitespace_nowrap()
+                .child(ELLIPSIS),
+        )
+        .into_any_element()
+}

@@ -1,0 +1,75 @@
+use gpui::{ClipboardItem, WeakEntity};
+use gpui_phosphor::{IconName, Weight};
+use mutualzz_i18n::t;
+use mutualzz_ui_core::Color;
+
+use crate::components::context_item::ContextItem;
+use crate::components::context_menu::ContextMenuEntry;
+use crate::components::post::post_comments::PostComments;
+
+pub struct CommentMenuTarget {
+    pub comment_id: String,
+    pub plain_text: String,
+    pub can_delete: bool,
+    pub can_report: bool,
+}
+
+pub fn comment_context_menu(
+    target: CommentMenuTarget,
+    comments: WeakEntity<PostComments>,
+) -> Vec<ContextMenuEntry> {
+    let mut entries = Vec::new();
+
+    let reply_comments = comments.clone();
+    let reply_id = target.comment_id.clone();
+    entries.push(ContextMenuEntry::Item(
+        ContextItem::new(t("chat:feed.comments.reply"), move |window, cx| {
+            let _ = reply_comments.update(cx, |comments, cx| {
+                comments.reply(&reply_id, window, cx);
+            });
+        })
+        .end_icon(IconName::ArrowBendUpLeft, Weight::Fill),
+    ));
+
+    if !target.plain_text.is_empty() {
+        entries.push(ContextMenuEntry::MutedDivider);
+        let plain_text = target.plain_text.clone();
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:actions.copyText"), move |_window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(plain_text.clone()));
+            })
+            .end_icon(IconName::Copy, Weight::Fill),
+        ));
+    }
+
+    if target.can_delete || target.can_report {
+        entries.push(ContextMenuEntry::MutedDivider);
+    }
+
+    if target.can_delete {
+        let delete_comments = comments.clone();
+        let delete_id = target.comment_id.clone();
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:feed.actions.deleteComment"), move |_window, cx| {
+                let _ = delete_comments.update(cx, |comments, cx| {
+                    comments.delete_comment(&delete_id, cx);
+                });
+            })
+            .color(Color::Danger)
+            .end_icon(IconName::Trash, Weight::Fill),
+        ));
+    }
+
+    if target.can_report {
+        let report_id = target.comment_id;
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:feed.actions.reportComment"), move |_window, cx| {
+                let _ = comments.update(cx, |comments, cx| comments.report(&report_id, cx));
+            })
+            .color(Color::Danger)
+            .end_icon(IconName::Flag, Weight::Fill),
+        ));
+    }
+
+    entries
+}

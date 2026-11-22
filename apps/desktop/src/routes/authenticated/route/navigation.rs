@@ -1,0 +1,425 @@
+use super::*;
+
+impl ChatView {
+    pub(super) fn apply_message_event(&mut self, event: MessageEvent, cx: &mut Context<Self>) {
+        if let Some(pane) = &self.message_pane
+            && pane.read(cx).channel_id() == event.channel_id()
+        {
+            pane.update(cx, |pane, cx| pane.apply_event(event, cx));
+            return;
+        }
+        let current_user_id = self
+            .state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .map(|user| user.id.clone());
+        crate::stores::message_store::apply(event, current_user_id.as_deref(), cx);
+    }
+
+    pub(super) fn stash_open_channel(&mut self, cx: &mut Context<Self>) {
+        if let Some(pane) = self.message_pane.take() {
+            pane.update(cx, |pane, cx| pane.stash(cx));
+        }
+    }
+
+    pub(super) fn reload_open_channel(&mut self, cx: &mut Context<Self>) {
+        let Some(pane) = &self.message_pane else {
+            return;
+        };
+        pane.update(cx, |pane, cx| pane.reload(cx));
+    }
+
+    pub(super) fn open_channel(
+        &mut self,
+        channel_id: String,
+        channel_label: SharedString,
+        channel_topic: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.friends_open = false;
+        if self.selected_channel_id.as_deref() == Some(channel_id.as_str()) {
+            return;
+        }
+        self.stash_open_channel(cx);
+        let rest = self.rest.clone();
+        let chat_view = cx.weak_entity();
+        let client_state = self.state.clone();
+        self.selected_channel_id = Some(channel_id.clone());
+        self.message_pane = Some(cx.new(|cx| {
+            MessagePane::new(
+                OpenChannel {
+                    id: channel_id,
+                    label: channel_label,
+                    topic: channel_topic,
+                },
+                self.state
+                    .read(cx)
+                    .current_user
+                    .as_ref()
+                    .map(|user| user.id.clone()),
+                rest,
+                chat_view,
+                client_state,
+                window,
+                cx,
+            )
+        }));
+        self.mark_open_channel_read(cx);
+        self.subscribe_member_list(cx);
+        cx.notify();
+    }
+
+    pub(super) fn open_channel_by_id(
+        &mut self,
+        channel_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(channel) = self.state.read(cx).channels.get(channel_id) else {
+            return;
+        };
+        let route = match &channel.space_id {
+            Some(space_id) => AppRoute::SpaceChannel {
+                space_id: space_id.clone(),
+                channel_id: channel_id.to_owned(),
+            },
+            None => AppRoute::DirectMessage(channel_id.to_owned()),
+        };
+        self.navigate(route, window, cx);
+    }
+
+    pub(super) fn show_channel(
+        &mut self,
+        channel_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.state.read(cx);
+        let Some(channel) = state.channels.get(channel_id) else {
+            return;
+        };
+        let channel_label = SharedString::from(state.channel_label(channel));
+        let channel_topic = channel.topic.clone().map(SharedString::from);
+        self.open_channel(
+            channel_id.to_owned(),
+            channel_label,
+            channel_topic,
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn clear_open_channel(&mut self, cx: &mut Context<Self>) {
+        self.friends_open = false;
+        self.selected_channel_id = None;
+        self.stash_open_channel(cx);
+    }
+
+    pub(super) fn route_memory_space(&self, cx: &App) -> Option<String> {
+        cx.global::<SpaceStore>().most_recent_space_id.clone()
+    }
+
+    pub(super) fn resolve_route(&self, route: AppRoute, cx: &App) -> Option<AppRoute> {
+        let state = self.state.read(cx);
+        let most_recent_space_id = self.route_memory_space(cx);
+        let memory = RouteMemory {
+            most_recent_space_id: most_recent_space_id.as_deref(),
+            most_recent_by_space: &self.most_recent_by_space,
+        };
+        let space_home = |space_id: String| {
+            if !state.spaces.iter().any(|space| space.id == space_id) {
+                return None;
+            }
+            Some(
+                match preferred_channel_for_space(state, &memory, &space_id) {
+                    Some(channel_id) => AppRoute::SpaceChannel {
+                        space_id,
+                        channel_id,
+                    },
+                    None => AppRoute::SpaceHome(space_id),
+                },
+            )
+        };
+        match route {
+            AppRoute::Feed(tab) => Some(AppRoute::Feed(tab)),
+            AppRoute::FeedPost(post_id) => Some(AppRoute::FeedPost(post_id)),
+            AppRoute::SpacesList => None,
+            AppRoute::Friends => Some(AppRoute::Friends),
+            AppRoute::DirectMessagesHome => Some(match preferred_direct_message(state, &memory) {
+                Some(channel_id) => AppRoute::DirectMessage(channel_id),
+                None => AppRoute::DirectMessagesHome,
+            }),
+            AppRoute::DirectMessage(channel_id) => {
+                let is_direct_message = state
+                    .channels
+                    .get(&channel_id)
+                    .is_some_and(|channel| channel.space_id.is_none());
+                if is_direct_message {
+                    Some(AppRoute::DirectMessage(channel_id))
+                } else {
+                    Some(AppRoute::DirectMessagesHome)
+                }
+            }
+            AppRoute::SpaceHome(space_id) => space_home(space_id),
+            AppRoute::SpaceChannel {
+                space_id,
+                channel_id,
+            } => {
+                let valid = state.channels.get(&channel_id).is_some_and(|channel| {
+                    channel.space_id.as_deref() == Some(space_id.as_str())
+                        && channel.channel_type != ChannelType::Category
+                });
+                if valid {
+                    Some(AppRoute::SpaceChannel {
+                        space_id,
+                        channel_id,
+                    })
+                } else {
+                    space_home(space_id)
+                }
+            }
+            AppRoute::Avatar(method) => Some(AppRoute::Avatar(method)),
+            AppRoute::UserProfile(username) => Some(AppRoute::UserProfile(username)),
+            AppRoute::ProfileEditor => Some(AppRoute::ProfileEditor),
+            AppRoute::Onboarding => Some(AppRoute::Onboarding),
+        }
+    }
+
+    pub(super) fn apply_route(
+        &mut self,
+        route: &AppRoute,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.avatar_method = match route {
+            AppRoute::Avatar(method) => Some(*method),
+            _ => None,
+        };
+        self.apply_feed_route(route, cx);
+        self.profile_username = match route {
+            AppRoute::UserProfile(username) => Some(username.clone()),
+            _ => None,
+        };
+        let viewer_matches = self
+            .profile_viewer
+            .as_ref()
+            .zip(self.profile_username.as_ref())
+            .is_some_and(|(viewer, username)| &viewer.read(cx).username == username);
+        if !viewer_matches {
+            self.profile_viewer = self.profile_username.clone().map(|username| {
+                let rest = self.rest.clone();
+                let gateway_commands = self.gateway_commands.clone();
+                let client_state = self.state.clone();
+                cx.new(|cx| {
+                    crate::components::profile::viewer::profile_viewer_state::ProfileViewerState::new(
+                        username,
+                        rest,
+                        gateway_commands,
+                        &client_state,
+                        cx,
+                    )
+                })
+            });
+        }
+        self.onboarding_active = matches!(route, AppRoute::Onboarding);
+        self.profile_preview = std::mem::take(&mut self.profile_preview_requested)
+            && matches!(route, AppRoute::UserProfile(_));
+        let wants_editor = matches!(route, AppRoute::ProfileEditor);
+        if wants_editor && self.profile_editor.is_none() {
+            let rest = self.rest.clone();
+            let chat = cx.weak_entity();
+            let patcher: crate::components::profile::editor::profile_editor_page::MessagesPatcher =
+                std::rc::Rc::new(move |patch, cx| {
+                    let _ = chat.update(cx, |chat, cx| {
+                        chat.handle_messages_action(
+                            crate::routes::authenticated::route::MessagesAction::Patch(patch),
+                            cx,
+                        )
+                    });
+                });
+            self.profile_editor = Some(cx.new(|cx| {
+                crate::components::profile::editor::profile_editor_page::ProfileEditorState::new(
+                    rest, cx,
+                )
+                .with_messages_patcher(patcher)
+            }));
+            let guard_chat = cx.weak_entity();
+            crate::main_process::windows::set_unload_guard(
+                Some(std::rc::Rc::new(move |cx: &App| {
+                    let Some(chat) = guard_chat.upgrade() else {
+                        return false;
+                    };
+                    let chat = chat.read(cx);
+                    let (Some(editor), Some(owner_id)) =
+                        (chat.profile_editor.as_ref(), chat.current_user_id(cx))
+                    else {
+                        return false;
+                    };
+                    let profile = super::profile_editor::own_profile(&owner_id, cx);
+                    editor.read(cx).is_dirty(&profile)
+                })),
+                cx,
+            );
+        } else if !wants_editor && self.profile_editor.take().is_some() {
+            crate::main_process::windows::set_unload_guard(None, cx);
+        }
+        match route {
+            AppRoute::Feed(_)
+            | AppRoute::FeedPost(_)
+            | AppRoute::SpacesList
+            | AppRoute::Avatar(_)
+            | AppRoute::UserProfile(_)
+            | AppRoute::ProfileEditor
+            | AppRoute::Onboarding => {}
+            AppRoute::DirectMessagesHome => {
+                self.set_section(Section::DirectMessages);
+                self.clear_open_channel(cx);
+            }
+            AppRoute::Friends => {
+                self.set_section(Section::DirectMessages);
+                self.open_friends(cx);
+            }
+            AppRoute::DirectMessage(channel_id) => {
+                self.set_section(Section::DirectMessages);
+                self.most_recent_by_space
+                    .insert(DMS_SPACE_KEY.to_owned(), channel_id.clone());
+                self.show_channel(channel_id, window, cx);
+            }
+            AppRoute::SpaceHome(space_id) => {
+                self.set_section(Section::Space(space_id.clone()));
+                self.clear_open_channel(cx);
+            }
+            AppRoute::SpaceChannel {
+                space_id,
+                channel_id,
+            } => {
+                self.set_section(Section::Space(space_id.clone()));
+                cx.update_global::<SpaceStore, _>(|store, _cx| {
+                    store.set_most_recent_space(space_id)
+                });
+                self.most_recent_by_space
+                    .insert(space_id.clone(), channel_id.clone());
+                self.show_channel(channel_id, window, cx);
+            }
+        }
+    }
+
+    pub(crate) fn navigate(
+        &mut self,
+        route: AppRoute,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let AppRoute::SpaceHome(space_id) = &route {
+            let space_id = space_id.clone();
+            cx.update_global::<SpaceStore, _>(|store, _cx| store.set_most_recent_space(&space_id));
+        }
+        let Some(resolved) = self.resolve_route(route, cx) else {
+            return;
+        };
+        self.apply_route(&resolved, window, cx);
+        let path = resolved.to_path();
+        cx.update_global::<NavigationStore, _>(|store, _cx| store.record(&path));
+        cx.notify();
+    }
+
+    pub(crate) fn navigate_to_mode(
+        &mut self,
+        mode: ModeKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let most_recent_space_id = self.route_memory_space(cx);
+        let memory = RouteMemory {
+            most_recent_space_id: most_recent_space_id.as_deref(),
+            most_recent_by_space: &self.most_recent_by_space,
+        };
+        let route = resolve_mode_route(self.state.read(cx), &memory, mode);
+        self.navigate(route, window, cx);
+    }
+
+    pub(crate) fn can_navigate_back(&self, cx: &App) -> bool {
+        cx.global::<NavigationStore>().history.can_back()
+    }
+
+    pub(crate) fn can_navigate_forward(&self, cx: &App) -> bool {
+        cx.global::<NavigationStore>().history.can_forward()
+    }
+
+    pub(crate) fn navigate_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let href = cx.update_global::<NavigationStore, _>(|store, _cx| store.back());
+        if let Some(route) = href.as_deref().and_then(AppRoute::parse) {
+            self.navigate(route, window, cx);
+        }
+    }
+
+    pub(crate) fn navigate_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let href = cx.update_global::<NavigationStore, _>(|store, _cx| store.forward());
+        if let Some(route) = href.as_deref().and_then(AppRoute::parse) {
+            self.navigate(route, window, cx);
+        }
+    }
+
+    pub(crate) fn navigate_to_resume_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let last_route = cx.global::<NavigationStore>().history.last_route.clone();
+        let most_recent_space_id = self.route_memory_space(cx);
+        let memory = RouteMemory {
+            most_recent_space_id: most_recent_space_id.as_deref(),
+            most_recent_by_space: &self.most_recent_by_space,
+        };
+        let route = resolve_resume_route(self.state.read(cx), &memory, last_route.as_deref());
+        self.navigate(route, window, cx);
+    }
+
+    pub(super) fn resume_route(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.resume_pending = false;
+        if self.route_resumed {
+            return;
+        }
+        self.route_resumed = true;
+        if self.needs_onboarding(cx) {
+            self.navigate(AppRoute::Onboarding, window, cx);
+            return;
+        }
+        let last_route = cx.global::<NavigationStore>().history.last_route.clone();
+        let most_recent_space_id = self.route_memory_space(cx);
+        let memory = RouteMemory {
+            most_recent_space_id: most_recent_space_id.as_deref(),
+            most_recent_by_space: &self.most_recent_by_space,
+        };
+        let route = resolve_resume_route(self.state.read(cx), &memory, last_route.as_deref());
+        self.navigate(route, window, cx);
+    }
+
+    pub(super) fn apply_space_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(space_id) = self
+            .state
+            .update(cx, |state, _cx| state.take_created_space())
+        {
+            self.navigate(AppRoute::SpaceHome(space_id), window, cx);
+        }
+        let Some((space_id, channel_id)) = self.pending_join.clone() else {
+            return;
+        };
+        let has_space = self
+            .state
+            .read(cx)
+            .spaces
+            .iter()
+            .any(|space| space.id == space_id);
+        if !has_space {
+            return;
+        }
+        self.pending_join = None;
+        self.navigate(
+            AppRoute::SpaceChannel {
+                space_id,
+                channel_id,
+            },
+            window,
+            cx,
+        );
+    }
+}

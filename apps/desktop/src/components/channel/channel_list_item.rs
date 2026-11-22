@@ -1,0 +1,374 @@
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Entity, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, px,
+};
+use gpui_phosphor::{Icon, IconName, Weight};
+use mutualzz_protocol::ChannelType;
+use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography, icon_slot, paper};
+use mutualzz_ui_core::{ColorValue, TypographyLevel, theme_spacing};
+
+use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::icon_button;
+use crate::components::unread_indicator::unread_indicator;
+
+const ITEM_RADIUS: f32 = 6.0;
+const ITEM_MIN_HEIGHT: f32 = 28.0;
+const CARET_SIZE: f32 = 12.0;
+const RESERVED_ACTIONS_WIDTH: f32 = 40.0;
+const ACTION_ICON_SIZE: f32 = 12.0;
+const CATEGORY_WEIGHT: f32 = 400.0;
+const CHANNEL_WEIGHT: f32 = 600.0;
+const EMPHASIZED_WEIGHT: f32 = 700.0;
+
+#[derive(Debug, Clone)]
+pub struct ChannelListEntry {
+    pub id: String,
+    pub name: String,
+    pub channel_type: ChannelType,
+    pub has_parent: bool,
+    pub icon_url: Option<String>,
+    pub rounded_icon: bool,
+    pub is_unread: bool,
+    pub mention_count: u32,
+    pub active: bool,
+    pub is_collapsed: bool,
+    pub can_manage: bool,
+    pub can_invite: bool,
+}
+
+pub type ChannelClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
+pub struct ChannelRowDrag {
+    pub offset: gpui::Pixels,
+    pub dragging: bool,
+    pub measure: gpui::AnyElement,
+    pub on_begin: crate::components::channel::channel_list::ChannelDragBegin,
+    pub suppress_click: crate::components::channel::channel_list::ChannelClickGuard,
+}
+
+const DRAGGING_OPACITY: f32 = 0.5;
+
+pub struct ChannelListItemHandlers {
+    pub on_open_channel: ChannelClickHandler,
+    pub on_toggle_category: ChannelClickHandler,
+}
+
+fn leading_icon(entry: &ChannelListEntry) -> Option<AnyElement> {
+    if let Some(icon_url) = entry.icon_url.clone() {
+        let radius = if entry.rounded_icon { 9999.0 } else { 0.0 };
+        return Some(
+            div()
+                .flex()
+                .flex_none()
+                .size(px(CHANNEL_ICON_SIZE))
+                .rounded(px(radius))
+                .overflow_hidden()
+                .child(
+                    img(icon_url)
+                        .rounded(px(radius))
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
+                .into_any_element(),
+        );
+    }
+    channel_icon(entry.channel_type)
+        .map(|icon| icon_slot(CHANNEL_ICON_SIZE, icon).into_any_element())
+}
+
+pub fn channel_list_item(
+    entry: ChannelListEntry,
+    hovered: bool,
+    hover_state: Entity<Option<String>>,
+    handlers: &ChannelListItemHandlers,
+    space_id: &str,
+    drag: Option<ChannelRowDrag>,
+    cx: &App,
+) -> impl IntoElement {
+    let (row_offset, row_dragging, row_measure, drag_begin, click_guard) = match drag {
+        Some(drag) => (
+            drag.offset,
+            drag.dragging,
+            Some(drag.measure),
+            Some(drag.on_begin),
+            Some(drag.suppress_click),
+        ),
+        None => (px(0.0), false, None, None, None),
+    };
+    let theme = cx.theme();
+    let text_colors = theme.typography.colors;
+    let is_category = entry.channel_type == ChannelType::Category;
+    let is_voice = entry.channel_type == ChannelType::Voice;
+
+    let margin_left = if is_category {
+        1.0
+    } else if entry.has_parent {
+        2.0
+    } else {
+        1.5
+    };
+    let margin_right = if is_category { 1.0 } else { 2.5 };
+    let padding_inline = if is_category { 1.0 } else { 1.5 };
+
+    let name_color = if is_category && hovered {
+        text_colors.primary
+    } else {
+        text_colors.secondary
+    };
+    let name_weight = if is_category {
+        CATEGORY_WEIGHT
+    } else if entry.is_unread || entry.active {
+        EMPHASIZED_WEIGHT
+    } else {
+        CHANNEL_WEIGHT
+    };
+    let shows_indicator = entry.mention_count > 0 || (entry.is_unread && !entry.active);
+    let reserves_actions_width = !hovered && !shows_indicator;
+
+    let entry_id = entry.id.clone();
+    let on_open_channel = handlers.on_open_channel.clone();
+    let on_toggle_category = handlers.on_toggle_category.clone();
+    let is_active = entry.active;
+    let hover_id = entry.id.clone();
+
+    let inner = paper(
+        PaperProps {
+            variant: if entry.active {
+                PaperVariant::Soft
+            } else {
+                PaperVariant::Plain
+            },
+            color: if entry.active {
+                ColorValue::Custom(text_colors.primary)
+            } else {
+                PaperProps::default().color
+            },
+            surface_role: (entry.active && mutualzz_ui::has_wallpaper()).then_some(
+                mutualzz_ui_core::SurfaceRole::Wallpaper(
+                    mutualzz_ui_core::WallpaperSurfaceRole::Card,
+                ),
+            ),
+            ..PaperProps::default()
+        },
+        cx,
+    )
+    .id(SharedString::from(format!("channel-item-{}", entry.id)))
+    .transition_properties(
+        &[gpui::TransitionProperty::Background],
+        mutualzz_ui::QUICK_TRANSITION,
+        gpui::css_ease,
+    )
+    .on_mouse_down(gpui::MouseButton::Right, {
+        let menu_space = space_id.to_owned();
+        let menu_channel = entry.id.clone();
+        move |event, window, cx| {
+            cx.stop_propagation();
+            crate::routes::authenticated::open_channel_menu(
+                menu_space.clone(),
+                menu_channel.clone(),
+                event.position,
+                window,
+                cx,
+            );
+        }
+    })
+    .when_some(drag_begin, |row, on_begin| {
+        let drag_channel = entry.id.clone();
+        row.cursor_grab()
+            .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+                on_begin(&drag_channel, event.position, window, cx)
+            })
+    })
+    .w_full()
+    .h_full()
+    .flex_row()
+    .items_center()
+    .justify_between()
+    .rounded(px(ITEM_RADIUS))
+    .px(theme_spacing(padding_inline))
+    .when(!is_category, |row| {
+        row.py(theme_spacing(1.0)).min_h(px(ITEM_MIN_HEIGHT))
+    })
+    .on_hover(move |is_hovered, _window, cx| {
+        let is_hovered = *is_hovered;
+        let hover_id = hover_id.clone();
+        hover_state.update(cx, move |hovered, cx| {
+            if is_hovered {
+                *hovered = Some(hover_id);
+            } else if hovered.as_deref() == Some(hover_id.as_str()) {
+                *hovered = None;
+            }
+            cx.notify();
+        });
+    })
+    .child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .gap(theme_spacing(if is_category { 1.0 } else { 1.5 }))
+            .when(!is_category, |row| row.children(leading_icon(&entry)))
+            .child(
+                div()
+                    .typography(if is_category {
+                        TypographyLevel::LabelXs
+                    } else {
+                        TypographyLevel::LabelSm
+                    })
+                    .font_weight(FontWeight(name_weight))
+                    .letter_spacing(gpui::px(if is_category { 0.5 } else { 0.0 }))
+                    .text_color(name_color)
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(entry.name.clone()),
+            )
+            .when(is_category, |row| {
+                row.child(icon_slot(
+                    CARET_SIZE,
+                    Icon::new(if entry.is_collapsed {
+                        IconName::CaretDown
+                    } else {
+                        IconName::CaretRight
+                    })
+                    .color(text_colors.secondary),
+                ))
+            }),
+    )
+    .when(is_category && entry.can_manage, |row| {
+        let create_space = space_id.to_owned();
+        let parent_id = entry.id.clone();
+        row.child(
+            mutualzz_ui::IconButton::new(
+                SharedString::from(format!("category-create-{}", entry.id)),
+                Icon::new(IconName::Plus).weight(Weight::Bold),
+                mutualzz_ui::IconButtonProps {
+                    size: mutualzz_ui_core::SizeValue::Pixels(ACTION_ICON_SIZE),
+                    ..icon_button::default_props(cx)
+                },
+            )
+            .on_click(move |_event, window, cx| {
+                cx.stop_propagation();
+                crate::routes::authenticated::open_channel_create(
+                    create_space.clone(),
+                    Some(parent_id.clone()),
+                    window,
+                    cx,
+                );
+            }),
+        )
+    })
+    .when(!is_category, |row| {
+        row.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(1.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(theme_spacing(0.5))
+                        .when(reserves_actions_width, |actions| {
+                            actions.min_w(px(RESERVED_ACTIONS_WIDTH))
+                        })
+                        .when(!hovered, |actions| {
+                            actions.children(unread_indicator(
+                                entry.mention_count,
+                                entry.is_unread && !entry.active,
+                                cx,
+                            ))
+                        })
+                        .when(hovered && entry.can_invite, |actions| {
+                            let invite_space = space_id.to_owned();
+                            let invite_channel = entry.id.clone();
+                            actions.child(
+                                mutualzz_ui::IconButton::new(
+                                    SharedString::from(format!("channel-invite-{}", entry.id)),
+                                    Icon::new(IconName::UserPlus).weight(Weight::Fill),
+                                    mutualzz_ui::IconButtonProps {
+                                        size: mutualzz_ui_core::SizeValue::Pixels(ACTION_ICON_SIZE),
+                                        shape: mutualzz_ui_core::ShapeValue::Shape(
+                                            mutualzz_ui_core::Shape::Circle,
+                                        ),
+                                        ..icon_button::default_props(cx)
+                                    },
+                                )
+                                .on_click(
+                                    move |_event, _window, cx| {
+                                        cx.stop_propagation();
+                                        crate::routes::authenticated::open_space_invite(
+                                            invite_space.clone(),
+                                            Some(invite_channel.clone()),
+                                            cx,
+                                        );
+                                    },
+                                ),
+                            )
+                        })
+                        .when(hovered && entry.can_manage, |actions| {
+                            let settings_space = space_id.to_owned();
+                            let settings_channel = entry.id.clone();
+                            actions.child(
+                                mutualzz_ui::IconButton::new(
+                                    SharedString::from(format!("channel-settings-{}", entry.id)),
+                                    Icon::new(IconName::Gear).weight(Weight::Fill),
+                                    mutualzz_ui::IconButtonProps {
+                                        size: mutualzz_ui_core::SizeValue::Pixels(ACTION_ICON_SIZE),
+                                        ..icon_button::default_props(cx)
+                                    },
+                                )
+                                .on_click(
+                                    move |_event, window, cx| {
+                                        cx.stop_propagation();
+                                        crate::routes::authenticated::open_channel_settings(
+                                            settings_space.clone(),
+                                            settings_channel.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    },
+                                ),
+                            )
+                        }),
+                ),
+        )
+    });
+
+    div()
+        .id(SharedString::from(format!("channel-row-{}", entry.id)))
+        .flex()
+        .flex_col()
+        .mt(if is_category { px(16.0) } else { px(6.0) })
+        .ml(theme_spacing(margin_left))
+        .mr(theme_spacing(margin_right))
+        .px(theme_spacing(padding_inline))
+        .rounded_tl(px(ITEM_RADIUS))
+        .rounded_bl(px(ITEM_RADIUS))
+        .cursor_pointer()
+        .relative()
+        .top(row_offset)
+        .when(row_dragging, |row| row.opacity(DRAGGING_OPACITY))
+        .child(inner)
+        .children(row_measure)
+        .on_click(move |_event, window, cx| {
+            if click_guard.as_ref().is_some_and(|guard| guard(cx)) {
+                return;
+            }
+            if is_category {
+                on_toggle_category(&entry_id, window, cx);
+                return;
+            }
+            if is_voice || is_active {
+                return;
+            }
+            on_open_channel(&entry_id, window, cx);
+        })
+}

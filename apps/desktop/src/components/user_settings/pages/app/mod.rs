@@ -1,0 +1,9 @@
+pub mod app_appearance_settings;
+pub mod app_connections_settings;
+pub mod app_desktop_settings;
+pub mod app_keybinds_settings;
+pub mod app_language_settings;
+pub mod app_messages_settings;
+pub mod app_notifications_settings;
+pub mod app_privacy_settings;
+pub mod app_registered_games_settings;

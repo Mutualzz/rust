@@ -1,0 +1,180 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{AnyWindowHandle, App, Global, Window};
+
+pub type UnloadGuard = Rc<dyn Fn(&App) -> bool>;
+
+#[derive(Default)]
+struct MainWindowState {
+    handle: Option<AnyWindowHandle>,
+    quitting: Cell<bool>,
+    unload_guard: Option<UnloadGuard>,
+}
+
+fn unload_blocked(cx: &App) -> bool {
+    cx.global::<MainWindowState>()
+        .unload_guard
+        .as_ref()
+        .is_some_and(|guard| guard(cx))
+}
+
+pub fn set_unload_guard(guard: Option<UnloadGuard>, cx: &mut App) {
+    cx.global_mut::<MainWindowState>().unload_guard = guard;
+}
+
+impl Global for MainWindowState {}
+
+pub fn init(cx: &mut App) {
+    cx.set_global(MainWindowState::default());
+}
+
+pub fn register_main_window(window: &mut Window, cx: &mut App) {
+    cx.global_mut::<MainWindowState>().handle = Some(window.window_handle());
+    window.on_window_should_close(cx, |window, cx| {
+        if cx.global::<MainWindowState>().quitting.get() {
+            return !unload_blocked(cx);
+        }
+        hide_window(window);
+        false
+    });
+}
+
+pub fn set_quitting(quitting: bool, cx: &App) {
+    cx.global::<MainWindowState>().quitting.set(quitting);
+}
+
+pub fn quit(cx: &mut App) {
+    set_quitting(true, cx);
+    if unload_blocked(cx) {
+        return;
+    }
+    cx.quit();
+}
+
+fn with_main_window(cx: &mut App, action: impl FnOnce(&mut Window, &mut App)) {
+    let Some(handle) = cx.global::<MainWindowState>().handle else {
+        return;
+    };
+    let _ = handle.update(cx, |_root, window, cx| action(window, cx));
+}
+
+pub fn focus_main_window(cx: &mut App) {
+    with_main_window(cx, |window, _cx| show_window(window));
+}
+
+pub fn toggle_main_window(cx: &mut App) {
+    with_main_window(cx, |window, _cx| {
+        if is_window_visible(window) {
+            hide_window(window);
+        } else {
+            show_window(window);
+        }
+    });
+}
+
+#[cfg(windows)]
+fn native_window(window: &Window) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as _),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn hide_window(window: &Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+    if let Some(hwnd) = native_window(window) {
+        unsafe { ShowWindow(hwnd, SW_HIDE) };
+    }
+}
+
+#[cfg(windows)]
+pub fn show_window(window: &Window) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+    };
+    let Some(hwnd) = native_window(window) else {
+        window.activate_window();
+        return;
+    };
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOW);
+        }
+        SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(windows)]
+fn is_window_visible(window: &Window) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    native_window(window).is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) } != 0)
+}
+
+#[cfg(not(windows))]
+fn hide_window(window: &Window) {
+    window.minimize_window();
+}
+
+#[cfg(not(windows))]
+pub fn show_window(window: &Window) {
+    window.activate_window();
+}
+
+#[cfg(not(windows))]
+fn is_window_visible(window: &Window) -> bool {
+    window.is_window_active()
+}
+
+#[cfg(windows)]
+thread_local! {
+    static WINDOW_ICONS: std::cell::RefCell<Vec<windows::Win32::UI::WindowsAndMessaging::HICON>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(windows)]
+pub fn set_window_icon(icon: &image::RgbaImage, window: &Window) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GetSystemMetrics, ICON_BIG, ICON_SMALL, SM_CXICON, SM_CXSMICON, SendMessageW,
+        WM_SETICON,
+    };
+
+    let Some(hwnd) = native_window(window) else {
+        return;
+    };
+    let hwnd = HWND(hwnd as _);
+    let scale = window.scale_factor();
+    let created: Vec<_> = [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)]
+        .into_iter()
+        .filter_map(|(kind, metric)| {
+            let size = ((unsafe { GetSystemMetrics(metric) } as f32) * scale).round() as u32;
+            let resized = crate::utils::icons::resized(icon, size.max(1));
+            let handle =
+                unsafe { crate::main_process::native_icon::create_icon(resized.as_raw(), size) }?;
+            unsafe {
+                SendMessageW(
+                    hwnd,
+                    WM_SETICON,
+                    Some(WPARAM(kind as usize)),
+                    Some(LPARAM(handle.0 as isize)),
+                );
+            }
+            Some(handle)
+        })
+        .collect();
+    WINDOW_ICONS.with(|icons| {
+        for previous in icons.replace(created) {
+            unsafe {
+                let _ = DestroyIcon(previous);
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn set_window_icon(_icon: &image::RgbaImage, _window: &Window) {}

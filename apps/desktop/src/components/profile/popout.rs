@@ -1,0 +1,589 @@
+use mutualzz_i18n::t;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+use gpui::{
+    AnyElement, App, Entity, Hsla, KeyDownEvent, ObjectFit, SharedString, Window, div, img,
+    prelude::*, px,
+};
+use mutualzz_client::RestClient;
+use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::presence::PresenceActivity;
+use mutualzz_client::recent_activity::RecentActivity;
+use mutualzz_protocol::{ProfileConnection, User, UserProfile};
+use mutualzz_ui::{
+    ActiveTheme, Input, InputProps, InputState, PaperProps, Skeleton, SkeletonProps,
+    SkeletonVariant, StyledTypography,
+};
+use mutualzz_ui_core::{TypographyLevel, Variant, parse_color, theme_spacing, with_alpha};
+
+use crate::components::markdown::markdown_renderer::{
+    MarkdownContext, PROFILE_MARKDOWN_LINE_HEIGHT, markdown_renderer,
+};
+use crate::components::paper::{self, paper};
+use crate::components::presence::ActivitySummary;
+use crate::components::presence::activities_list::{
+    ActivitiesListProps, ToggleExpanded, presence_activities_list,
+};
+use crate::components::profile::display_name::profile_display_name;
+use crate::components::profile::shared::recent_activities_section::{
+    RecentActivitiesProps, recent_activities_section,
+};
+use crate::components::small_activity_status::{SmallActivityOptions, small_activity_status};
+use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
+use crate::components::user::user_badges::user_badges;
+
+pub const POPOUT_WIDTH: f32 = 320.0;
+const POPOUT_RADIUS: f32 = 12.0;
+const POPOUT_ELEVATION: u8 = 2;
+const POPOUT_ELEVATION_EMBOSSED: u8 = 5;
+const BANNER_HEIGHT: f32 = 96.0;
+const AVATAR_SIZE: f32 = 72.0;
+const AVATAR_HOVER_DIM: f32 = 0.1;
+const BANNER_MARGIN_BOTTOM: f32 = 36.0;
+const SCRIM_RADIUS: f32 = 10.0;
+const SCRIM_SURFACE_ALPHA: u8 = 72;
+const SCRIM_BORDER_ALPHA: u8 = 15;
+const SCRIM_BACKDROP_BLUR: f32 = 12.0;
+const SCRIM_BACKDROP_SATURATION: f32 = 1.2;
+const USERNAME_OPACITY: f32 = 0.7;
+const CARD_RADIUS: f32 = 8.0;
+const CARD_ELEVATION: u8 = 1;
+const ACTIVITY_ICON_SIZE: f32 = 36.0;
+const BIO_LINES: usize = 3;
+const SKELETON_LINES: usize = 2;
+const SKELETON_FONT_SIZE: f32 = 13.0;
+const BADGE_SIZE: f32 = 18.0;
+const CHIP_ICON_SIZE: f32 = 14.0;
+const CHIP_GAP: f32 = 6.0;
+const CHIP_PADDING_X: f32 = 10.0;
+const CHIP_PADDING_Y: f32 = 4.0;
+const CHIP_OPACITY: f32 = 0.9;
+const RECENT_ICON_SIZE: f32 = 28.0;
+
+pub type SendMessage = Rc<dyn Fn(String, &mut Window, &mut App)>;
+pub type OpenProfilePage = Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub enum PopoutProfile {
+    Loading,
+    Loaded(Box<UserProfile>),
+    Restricted,
+}
+
+pub struct PopoutProps<'props> {
+    pub user: &'props User,
+    pub display_name: String,
+    pub profile: PopoutProfile,
+    pub connections: Vec<ProfileConnection>,
+    pub recent: Option<Vec<RecentActivity>>,
+    pub recent_expanded: bool,
+    pub on_toggle_recent: ToggleExpanded,
+    pub opened_at: Instant,
+    pub summary: Option<ActivitySummary>,
+    pub is_self: bool,
+    pub deny_messaging: bool,
+    pub composer: Entity<InputState>,
+    pub expanded: bool,
+    pub now_ms: i64,
+    pub on_toggle_expanded: ToggleExpanded,
+    pub on_send: SendMessage,
+    pub on_open_profile_page: Option<OpenProfilePage>,
+}
+
+fn scrim(cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    div()
+        .flex()
+        .flex_col()
+        .px(theme_spacing(1.25))
+        .py(theme_spacing(1.0))
+        .rounded(px(SCRIM_RADIUS))
+        .bg(with_alpha(
+            theme.colors.surface.solid(),
+            SCRIM_SURFACE_ALPHA,
+        ))
+        .backdrop_blur(px(SCRIM_BACKDROP_BLUR))
+        .backdrop_saturate(SCRIM_BACKDROP_SATURATION)
+        .border_1()
+        .border_color(with_alpha(theme.colors.neutral, SCRIM_BORDER_ALPHA))
+}
+
+fn is_visible_status(status: &str) -> bool {
+    matches!(status, "online" | "idle" | "dnd")
+}
+
+fn connection_label(provider: &str) -> String {
+    match provider {
+        "github" => t("settings:connections.github.name").to_owned(),
+        "twitch" => t("settings:connections.twitch.name").to_owned(),
+        "steam" => t("settings:connections.steam.name").to_owned(),
+        other => other.to_owned(),
+    }
+}
+
+fn connection_icon(provider: &str) -> Option<gpui_phosphor::IconName> {
+    match provider {
+        "github" => Some(gpui_phosphor::IconName::GithubLogo),
+        "twitch" => Some(gpui_phosphor::IconName::TwitchLogo),
+        "steam" => Some(gpui_phosphor::IconName::SteamLogo),
+        _ => None,
+    }
+}
+
+pub(crate) fn connection_chips(
+    connections: &[ProfileConnection],
+    user_id: &str,
+    scale: f32,
+    cx: &App,
+) -> Option<AnyElement> {
+    let items: Vec<&ProfileConnection> = connections
+        .iter()
+        .filter(|connection| connection.external_url.is_some())
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    let theme = cx.theme();
+    let background = with_alpha(theme.colors.surface.solid(), SCRIM_SURFACE_ALPHA);
+    let border = with_alpha(theme.colors.neutral, SCRIM_BORDER_ALPHA);
+    Some(
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(CHIP_GAP * scale))
+            .children(items.into_iter().map(|connection| {
+                let label = connection_label(&connection.provider);
+                let tooltip = match &connection.display_name {
+                    Some(name) => format!("{label} · {name}"),
+                    None => label.clone(),
+                };
+                let text = connection.display_name.clone().unwrap_or(label);
+                let url = connection.external_url.clone().unwrap_or_default();
+                mutualzz_ui::Tooltip::new(
+                    SharedString::from(format!("connection-{user_id}-{}", connection.provider)),
+                    crate::components::tooltip::props(tooltip),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "connection-chip-{user_id}-{}",
+                            connection.provider
+                        )))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(CHIP_GAP * scale))
+                        .px(px(CHIP_PADDING_X * scale))
+                        .py(px(CHIP_PADDING_Y * scale))
+                        .rounded_full()
+                        .bg(background)
+                        .border_1()
+                        .border_color(border)
+                        .opacity(CHIP_OPACITY)
+                        .hover(|chip| chip.opacity(1.0))
+                        .cursor_pointer()
+                        .children(connection_icon(&connection.provider).map(|icon| {
+                            gpui_phosphor::Icon::new(icon)
+                                .weight(gpui_phosphor::Weight::Fill)
+                                .size(px(CHIP_ICON_SIZE * scale))
+                        }))
+                        .child(
+                            div()
+                                .typography(TypographyLevel::BodyXs)
+                                .text_size(px(TypographyLevel::BodyXs.style().font_size * scale))
+                                .line_height(gpui::relative(1.0))
+                                .child(text),
+                        )
+                        .on_click(move |_event, _window, cx| cx.open_url(&url)),
+                )
+            }))
+            .into_any_element(),
+    )
+}
+
+pub fn user_profile_popout(
+    props: PopoutProps,
+    rest: &RestClient,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let theme = cx.theme().clone();
+    let user = props.user;
+    let restricted = matches!(props.profile, PopoutProfile::Restricted);
+    let profile = match &props.profile {
+        PopoutProfile::Loaded(profile) => Some(profile.as_ref()),
+        _ => None,
+    };
+    let background_color: Hsla = profile
+        .and_then(|profile| profile.background_color.as_deref())
+        .and_then(mutualzz_ui_core::parse_css_color)
+        .unwrap_or_else(|| {
+            if profile.is_some_and(|profile| profile.theme.is_some()) {
+                theme.colors.background.solid()
+            } else {
+                theme.colors.surface.solid()
+            }
+        });
+    let background_image = profile
+        .and_then(|profile| profile.background_image.as_deref())
+        .map(|hash| rest.profile_background_url(&user.id, hash));
+    let banner_url = profile
+        .and_then(|profile| profile.banner.as_deref())
+        .map(|hash| rest.profile_banner_url(&user.id, hash));
+    let accent: Option<Hsla> = user.accent_color.as_deref().and_then(parse_color);
+    let pronouns = user
+        .pronouns
+        .clone()
+        .or_else(|| profile.and_then(|profile| profile.pronouns.clone()))
+        .filter(|pronouns| !pronouns.trim().is_empty() && !restricted);
+    let bio = profile
+        .and_then(|profile| profile.bio.clone())
+        .filter(|bio| !bio.trim().is_empty() && !restricted);
+    let status = props
+        .summary
+        .as_ref()
+        .map_or("offline".to_owned(), |summary| summary.status.clone());
+    let activities: Vec<PresenceActivity> = props
+        .summary
+        .as_ref()
+        .filter(|summary| is_visible_status(&summary.status) && !restricted)
+        .map(|summary| summary.activities.clone())
+        .unwrap_or_default();
+    let surface = theme.colors.surface.solid();
+    let loading = matches!(props.profile, PopoutProfile::Loading);
+    let page_font_value = profile
+        .filter(|_| !restricted)
+        .and_then(|profile| profile.page_font_family.clone());
+    let name_font_value = profile
+        .and_then(|profile| profile.display_name_style.as_ref())
+        .and_then(|style| style.font.clone());
+    crate::stores::font_store::ensure_font(page_font_value.as_deref(), Some(&user.id), rest, cx);
+    crate::stores::font_store::ensure_font(name_font_value.as_deref(), Some(&user.id), rest, cx);
+    let page_font =
+        crate::stores::font_store::resolved_family(page_font_value.as_deref(), Some(&user.id), cx);
+    let name_font =
+        crate::stores::font_store::resolved_family(name_font_value.as_deref(), Some(&user.id), cx);
+    let bio_element = bio.map(|bio| {
+        let blocks = parse_markdown(&bio);
+        let users = HashMap::new();
+        div().mt(px(8.0)).child(markdown_renderer(
+            &blocks,
+            MarkdownContext {
+                line_clamp: Some(BIO_LINES),
+                line_height: Some(PROFILE_MARKDOWN_LINE_HEIGHT),
+                on_open_profile: None,
+                block_effect: None,
+                key: &format!("profile-bio-{}", user.id),
+                rest,
+                users: &users,
+                member_names: None,
+                roles: &[],
+                text_color: theme.typography.colors.primary,
+                level: None,
+                emoji_only: false,
+                font_scale: 1.0,
+            },
+            window,
+            cx,
+        ))
+    });
+    let recent_presence: Vec<PresenceActivity> = props
+        .recent
+        .iter()
+        .flatten()
+        .map(RecentActivity::to_presence_activity)
+        .collect();
+    crate::components::presence::activity_icon::request_fallback_icons(
+        activities.iter().chain(recent_presence.iter()),
+        rest,
+        cx,
+    );
+    let recent_card = props
+        .recent
+        .as_ref()
+        .filter(|_| !restricted)
+        .and_then(|rows| {
+            recent_activities_section(
+                RecentActivitiesProps {
+                    id: SharedString::from(format!("recent-activities-{}", user.id)),
+                    rows: Some(rows),
+                    live: &activities,
+                    hidden_types: &[],
+                    icon_size: RECENT_ICON_SIZE,
+                    show_empty: false,
+                    compact: true,
+                    expanded: props.recent_expanded,
+                    now_ms: props.now_ms,
+                    on_toggle: props.on_toggle_recent.clone(),
+                    scale: 1.0,
+                },
+                rest,
+                cx,
+            )
+        });
+    let connections = (!restricted)
+        .then(|| connection_chips(&props.connections, &user.id, 1.0, cx))
+        .flatten();
+
+    let banner = div()
+        .flex()
+        .h(px(BANNER_HEIGHT))
+        .rounded_t(px(POPOUT_RADIUS))
+        .overflow_hidden()
+        .when_some(accent.filter(|_| banner_url.is_none()), |banner, accent| {
+            banner.bg(accent)
+        })
+        .children(banner_url.map(|url| {
+            img(url)
+                .rounded_t(px(POPOUT_RADIUS))
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+        }));
+
+    let header = div()
+        .relative()
+        .mb(px(BANNER_MARGIN_BOTTOM))
+        .child(banner)
+        .child(
+            div()
+                .absolute()
+                .left(theme_spacing(2.5))
+                .top(px(BANNER_HEIGHT - AVATAR_SIZE / 2.0))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("popout-avatar-{}", user.id)))
+                        .relative()
+                        .group("popout-avatar")
+                        .child(user_avatar_with_badge_without_menu(
+                            Some(user),
+                            rest,
+                            AVATAR_SIZE,
+                            false,
+                            AvatarBadge {
+                                status: &status,
+                                cut_color: surface,
+                                show_offline: true,
+                            },
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size(px(AVATAR_SIZE))
+                                .rounded_full()
+                                .id("popout-avatar-dim")
+                                .transition_properties(
+                                    &[gpui::TransitionProperty::Background],
+                                    std::time::Duration::from_millis(200),
+                                    mutualzz_ui::css_ease_in_out,
+                                )
+                                .group_hover("popout-avatar", |dim| {
+                                    dim.bg(gpui::black().opacity(AVATAR_HOVER_DIM))
+                                }),
+                        )
+                        .cursor_pointer()
+                        .when_some(props.on_open_profile_page.clone(), |avatar, open| {
+                            avatar.on_click(move |_event, window, cx| open(window, cx))
+                        }),
+                ),
+        );
+
+    let custom_status = small_activity_status(
+        props.summary.as_ref().filter(|_| !restricted),
+        SmallActivityOptions {
+            custom_only: true,
+            ..SmallActivityOptions::default()
+        },
+        rest,
+        cx,
+    );
+
+    let identity =
+        scrim(cx)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(0.25))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(theme_spacing(0.75))
+                            .min_w_0()
+                            .child(profile_display_name(
+                                &props.display_name,
+                                profile.and_then(|profile| profile.display_name_style.as_ref()),
+                                Some(props.opened_at),
+                                None,
+                                move || {
+                                    div()
+                                        .typography(TypographyLevel::TitleMd)
+                                        .when_some(name_font.clone(), |name, font| {
+                                            name.font_family(font)
+                                        })
+                                },
+                                window,
+                                cx,
+                            ))
+                            .children(pronouns.map(|pronouns| {
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap(theme_spacing(0.75))
+                                    .typography(TypographyLevel::BodySm)
+                                    .text_color(theme.typography.colors.muted)
+                                    .child("·")
+                                    .child(pronouns)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .opacity(USERNAME_OPACITY)
+                            .child(format!("@{}", user.username)),
+                    )
+                    .children(user_badges("popout", user, BADGE_SIZE, rest))
+                    .children(custom_status),
+            )
+            .when(loading, |identity| {
+                identity.child(div().mt(px(8.0)).flex().flex_col().children(
+                    (0..SKELETON_LINES).map(|line| {
+                        Skeleton::new(
+                            SharedString::from(format!("popout-skeleton-{}-{line}", user.id)),
+                            SkeletonProps {
+                                variant: SkeletonVariant::Text,
+                                font_size: Some(SKELETON_FONT_SIZE),
+                                ..SkeletonProps::default()
+                            },
+                        )
+                    }),
+                ))
+            })
+            .children(bio_element);
+
+    let presence_card = presence_activities_list(
+        ActivitiesListProps {
+            id: SharedString::from(format!("popout-{}", user.id)),
+            activities: &activities,
+            icon_size: ACTIVITY_ICON_SIZE,
+            expanded: props.expanded,
+            now_ms: props.now_ms,
+            on_toggle: props.on_toggle_expanded.clone(),
+            scale: 1.0,
+            scroll_when_expanded: false,
+        },
+        rest,
+        cx,
+    )
+    .map(|list| {
+        paper(
+            PaperProps {
+                elevation: CARD_ELEVATION,
+                ..paper::default_props()
+            },
+            cx,
+        )
+        .flex_col()
+        .gap(theme_spacing(1.0))
+        .p(theme_spacing(1.25))
+        .rounded(px(CARD_RADIUS))
+        .bg(with_alpha(
+            theme.colors.surface.solid(),
+            SCRIM_SURFACE_ALPHA,
+        ))
+        .border_color(with_alpha(theme.colors.neutral, SCRIM_BORDER_ALPHA))
+        .child(list)
+    });
+
+    let composer = (!props.is_self).then(|| {
+        let input = props.composer.clone();
+        let on_send = props.on_send.clone();
+        let deny = props.deny_messaging;
+        div()
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key != "enter" || event.keystroke.modifiers.shift || deny {
+                    return;
+                }
+                let text = input.read(cx).text().trim().to_owned();
+                if text.is_empty() {
+                    return;
+                }
+                cx.stop_propagation();
+                on_send(text, window, cx);
+            })
+            .child(Input::new(
+                SharedString::from(format!("popout-composer-{}", user.id)),
+                &props.composer,
+                InputProps {
+                    variant: Variant::Soft,
+                    full_width: true,
+                    disabled: deny,
+                    ..InputProps::default()
+                },
+            ))
+    });
+
+    paper(
+        PaperProps {
+            elevation: paper::embossed(POPOUT_ELEVATION_EMBOSSED, POPOUT_ELEVATION),
+            ..paper::default_props()
+        },
+        cx,
+    )
+    .id(SharedString::from(format!("profile-popout-{}", user.id)))
+    .transition_properties(
+        &[gpui::TransitionProperty::Background],
+        mutualzz_ui::QUICK_TRANSITION,
+        gpui::css_ease,
+    )
+    .relative()
+    .flex_col()
+    .w(px(POPOUT_WIDTH))
+    .rounded(px(POPOUT_RADIUS))
+    .overflow_hidden()
+    .occlude()
+    .child(mutualzz_ui::occluder())
+    .child(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .rounded(px(POPOUT_RADIUS))
+            .bg(background_color)
+            .children(background_image.map(|url| {
+                img(url)
+                    .size_full()
+                    .rounded(px(POPOUT_RADIUS))
+                    .object_fit(ObjectFit::Cover)
+            })),
+    )
+    .child(
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .when_some(page_font, |content, font| content.font_family(font))
+            .child(header)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(1.25))
+                    .px(theme_spacing(2.0))
+                    .pb(theme_spacing(2.0))
+                    .child(identity)
+                    .children(presence_card)
+                    .children(recent_card)
+                    .children(connections)
+                    .children(composer),
+            ),
+    )
+    .into_any_element()
+}

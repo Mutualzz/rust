@@ -1,0 +1,264 @@
+use std::collections::BTreeMap;
+
+use gpui::{App, Global};
+use serde::{Deserialize, Serialize};
+
+use super::persisted;
+
+const STORE_FILE: &str = "app_store.json";
+const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
+const MIN_CHANNEL_LIST_WIDTH: f32 = 320.0;
+const MAX_CHANNEL_LIST_WIDTH: f32 = 480.0;
+const DEFAULT_IDLE_THRESHOLD_MS: u64 = 300_000;
+pub const DEFAULT_SCREEN_SHARE_QUALITY: &str = "1080p30";
+pub const SCREEN_SHARE_QUALITY_OPTIONS: [(&str, &str); 5] = [
+    ("720p15", "settings:desktop.screenShareQuality720p15"),
+    ("720p30", "settings:desktop.screenShareQuality720p30"),
+    ("1080p30", "settings:desktop.screenShareQuality1080p30"),
+    ("1080p60", "settings:desktop.screenShareQuality1080p60"),
+    ("source", "settings:desktop.screenShareQualitySource"),
+];
+pub const MEDIA_APPS: [(&str, &str); 9] = [
+    ("Spotify", "spotify"),
+    ("Apple Music", "apple-music"),
+    ("TIDAL", "tidal"),
+    ("Deezer", "deezer"),
+    ("Amazon Music", "amazon-music"),
+    ("YouTube Music", "youtube-music"),
+    ("foobar2000", "foobar2000"),
+    ("MusicBee", "musicbee"),
+    ("AIMP", "aimp"),
+];
+pub const DEFAULT_BADGE_COLOR: &str = "#e03131";
+pub const BADGE_COLOR_PRESETS: [&str; 12] = [
+    "#e03131", "#f03e3e", "#e64980", "#be4bdb", "#7950f2", "#4c6ef5", "#228be6", "#15aabf",
+    "#12b886", "#40c057", "#fab005", "#fd7e14",
+];
+pub const SOUND_TOGGLES: [(&str, &str); 12] = [
+    ("message", "settings:notifications.sounds.message"),
+    (
+        "call_incoming",
+        "settings:notifications.sounds.call_incoming",
+    ),
+    (
+        "call_outgoing",
+        "settings:notifications.sounds.call_outgoing",
+    ),
+    ("call_connect", "settings:notifications.sounds.call_connect"),
+    (
+        "call_disconnect",
+        "settings:notifications.sounds.call_disconnect",
+    ),
+    ("call_decline", "settings:notifications.sounds.call_decline"),
+    ("user_join", "settings:notifications.sounds.user_join"),
+    ("user_leave", "settings:notifications.sounds.user_leave"),
+    ("mute", "settings:notifications.sounds.mute"),
+    ("deafen", "settings:notifications.sounds.deafen"),
+    ("ptt", "settings:notifications.sounds.ptt"),
+    ("stream", "settings:notifications.sounds.stream"),
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppStore {
+    pub member_list_visible: bool,
+    pub channel_list_width: f32,
+    pub dm_channel_list_width: f32,
+    pub dont_show_link_warning: bool,
+    pub desktop_notifications_enabled: bool,
+    pub sounds_enabled: bool,
+    pub sound_toggles: BTreeMap<String, bool>,
+    pub idle_threshold_ms: u64,
+    pub badge_color: String,
+    pub screen_share_include_audio: bool,
+    pub screen_share_quality: String,
+    pub share_rpc_presence: bool,
+    pub share_music_activity: bool,
+    pub disabled_music_apps: Vec<String>,
+    pub spellcheck_enabled: bool,
+    pub keyboard_shortcuts: BTreeMap<String, String>,
+    pub voice_shortcuts_work_everywhere: bool,
+    pub onboarding_completed: bool,
+    pub locale: Option<String>,
+}
+
+impl Default for AppStore {
+    fn default() -> Self {
+        Self {
+            member_list_visible: true,
+            channel_list_width: DEFAULT_CHANNEL_LIST_WIDTH,
+            dm_channel_list_width: DEFAULT_CHANNEL_LIST_WIDTH,
+            dont_show_link_warning: false,
+            desktop_notifications_enabled: true,
+            sounds_enabled: true,
+            sound_toggles: BTreeMap::new(),
+            idle_threshold_ms: DEFAULT_IDLE_THRESHOLD_MS,
+            badge_color: DEFAULT_BADGE_COLOR.to_owned(),
+            screen_share_include_audio: false,
+            screen_share_quality: DEFAULT_SCREEN_SHARE_QUALITY.to_owned(),
+            share_rpc_presence: true,
+            share_music_activity: true,
+            disabled_music_apps: Vec::new(),
+            spellcheck_enabled: true,
+            keyboard_shortcuts: BTreeMap::new(),
+            voice_shortcuts_work_everywhere: false,
+            onboarding_completed: false,
+            locale: None,
+        }
+    }
+}
+
+impl Global for AppStore {}
+
+pub fn clamp_channel_list_width(width: f32) -> f32 {
+    width.clamp(MIN_CHANNEL_LIST_WIDTH, MAX_CHANNEL_LIST_WIDTH)
+}
+
+impl AppStore {
+    pub fn toggle_member_list(&mut self) {
+        self.member_list_visible = !self.member_list_visible;
+        self.save();
+    }
+
+    pub fn list_width(&self, direct_messages: bool) -> f32 {
+        if direct_messages {
+            self.dm_channel_list_width
+        } else {
+            self.channel_list_width
+        }
+    }
+
+    pub fn set_list_width(&mut self, direct_messages: bool, width: f32) {
+        let width = clamp_channel_list_width(width);
+        if direct_messages {
+            self.dm_channel_list_width = width;
+        } else {
+            self.channel_list_width = width;
+        }
+    }
+
+    pub fn reset_list_width(&mut self, direct_messages: bool) {
+        self.set_list_width(direct_messages, DEFAULT_CHANNEL_LIST_WIDTH);
+        self.save();
+    }
+
+    pub fn set_keyboard_shortcut(
+        &mut self,
+        id: mutualzz_client::keyboard_shortcuts::ShortcutId,
+        hotkey: &str,
+    ) {
+        use mutualzz_client::keyboard_shortcuts::{current_platform, set_keyboard_shortcut};
+        self.keyboard_shortcuts =
+            set_keyboard_shortcut(&self.keyboard_shortcuts, id, hotkey, current_platform());
+        self.save();
+    }
+
+    pub fn reset_keyboard_shortcut(&mut self, id: mutualzz_client::keyboard_shortcuts::ShortcutId) {
+        use mutualzz_client::keyboard_shortcuts::{current_platform, reset_keyboard_shortcut};
+        self.keyboard_shortcuts =
+            reset_keyboard_shortcut(&self.keyboard_shortcuts, id, current_platform());
+        self.save();
+    }
+
+    pub fn reset_keyboard_shortcuts(&mut self) {
+        self.keyboard_shortcuts.clear();
+        self.save();
+    }
+
+    pub fn set_member_list_visible(&mut self, visible: bool) {
+        self.member_list_visible = visible;
+        self.save();
+    }
+
+    pub fn set_locale(&mut self, locale: Option<String>) {
+        if self.locale != locale {
+            self.locale = locale;
+            self.save();
+        }
+    }
+
+    pub fn set_onboarding_completed(&mut self) {
+        if !self.onboarding_completed {
+            self.onboarding_completed = true;
+            self.save();
+        }
+    }
+
+    pub fn set_dont_show_link_warning(&mut self, value: bool) {
+        self.dont_show_link_warning = value;
+        self.save();
+    }
+
+    pub fn set_badge_color(&mut self, color: &str) {
+        if self.badge_color != color {
+            self.badge_color = color.to_owned();
+            self.save();
+        }
+    }
+
+    pub fn set_music_app_enabled(&mut self, application_id: &str, enabled: bool) {
+        self.disabled_music_apps
+            .retain(|disabled_id| disabled_id != application_id);
+        if !enabled {
+            self.disabled_music_apps.push(application_id.to_owned());
+        }
+        self.save();
+    }
+
+    pub fn set_all_music_apps_enabled(&mut self, enabled: bool) {
+        self.disabled_music_apps = if enabled {
+            Vec::new()
+        } else {
+            MEDIA_APPS
+                .iter()
+                .map(|(_name, application_id)| (*application_id).to_owned())
+                .collect()
+        };
+        self.save();
+    }
+
+    pub fn toggle_spellcheck_enabled(&mut self) {
+        self.spellcheck_enabled = !self.spellcheck_enabled;
+        self.save();
+    }
+
+    pub fn set_sound_toggle(&mut self, toggle_id: &str, enabled: bool) {
+        self.sound_toggles.insert(toggle_id.to_owned(), enabled);
+        self.save();
+    }
+
+    pub fn save(&self) {
+        persisted::save(STORE_FILE, self);
+    }
+}
+
+pub fn init(cx: &mut App) {
+    let mut store: AppStore = persisted::load(STORE_FILE);
+    store.channel_list_width = clamp_channel_list_width(store.channel_list_width);
+    store.dm_channel_list_width = clamp_channel_list_width(store.dm_channel_list_width);
+    store.keyboard_shortcuts =
+        mutualzz_client::keyboard_shortcuts::prune_keyboard_shortcut_overrides(
+            &store.keyboard_shortcuts,
+            mutualzz_client::keyboard_shortcuts::current_platform(),
+        );
+    cx.set_global(store);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn width_is_clamped_like_electron() {
+        assert_eq!(clamp_channel_list_width(100.0), 320.0);
+        assert_eq!(clamp_channel_list_width(400.0), 400.0);
+        assert_eq!(clamp_channel_list_width(900.0), 480.0);
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_electron_defaults() {
+        let store: AppStore = serde_json::from_str("{}").unwrap();
+        assert!(store.member_list_visible);
+        assert_eq!(store.channel_list_width, 320.0);
+    }
+}

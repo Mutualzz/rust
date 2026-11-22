@@ -1,0 +1,1964 @@
+mod changelog;
+mod channel_drag;
+mod channel_menu;
+mod feed;
+mod inbox;
+mod lockdown;
+mod message_search;
+mod navigation;
+mod notifications;
+mod onboarding;
+mod pins;
+mod presence;
+mod profile_editor;
+mod profile_popout;
+mod relationships;
+mod removed_selection;
+mod settings;
+mod shortcuts;
+mod space_menu;
+mod space_settings;
+mod status;
+mod theme_creator;
+mod user_menu;
+
+pub use channel_menu::{
+    open_channel_create, open_channel_list_menu, open_channel_menu, open_channel_settings,
+};
+pub use inbox::open_inbox;
+pub use message_search::SearchSelect;
+pub use pins::{ensure_channel_pins, invalidate_channel_pins};
+pub use space_menu::{
+    SpaceMenuAnchor, custom_emoji_context, open_context_entries, open_group_dm_add_recipient,
+    open_group_dm_menu, open_space_create, open_space_invite, open_space_menu,
+    patch_message_preferences, toggle_space_header_menu,
+};
+pub use space_settings::open_space_settings;
+pub use user_menu::{MenuSpaceMember, UserMenuTarget, open_user_menu};
+
+use mutualzz_i18n::{t, t_args, t_count};
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Context, CursorStyle, Entity, EventEmitter, Focusable, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Subscription, Task, Window,
+    div, prelude::*, px,
+};
+use gpui_phosphor::{Icon, IconName, Weight};
+use gpui_tokio::Tokio;
+use mutualzz_client::games::{
+    ProcessInfo, catalog_exe_filter, find_matching_process, is_registered_application_id,
+    match_games, playing_activity, resolve_rpc_activity_name,
+};
+use mutualzz_client::navigation::{
+    AppRoute, DMS_SPACE_KEY, RouteMemory, preferred_channel_for_space, preferred_direct_message,
+    resolve_mode_route, resolve_resume_route,
+};
+use mutualzz_client::presence::{
+    MediaSnapshot, MergeInput, PresenceActivity, media_activity, merge_activities,
+};
+use mutualzz_client::{
+    ClientState, ConnectionStatus, FriendRequestError, GatewayCommand, GatewayEvent, MemberListRow,
+    MessageEvent, MessageNotification, ModeKey, RestClient, run_gateway,
+};
+use mutualzz_protocol::{ChannelType, Relationship, User};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, HorizontalAlign, PaperProps, PaperVariant};
+use mutualzz_ui_core::{
+    SurfaceRole, UiDensityScale, Variant, WallpaperSurfaceRole, apply_ui_density,
+    dynamic_elevation, theme_spacing,
+};
+
+use super::friends::friends_page;
+use crate::components::button;
+use crate::components::channel::channel_list::ChannelList;
+use crate::components::channel::channel_list_item::{ChannelListEntry, ChannelListItemHandlers};
+use crate::components::dm_channel::dm_channel_item::{DmAvatar, DmChannelEntry, DmPreview};
+use crate::components::dm_channel::dm_channel_list::dm_channel_list;
+use crate::components::dm_channel::{DmViewData, GROUP_DM_MAX_RECIPIENTS};
+use crate::components::friends::{FriendAction, FriendEntry, FriendsData, RelationshipLookup};
+use crate::components::logo;
+use crate::components::member_list::MemberListData;
+use crate::components::paper::{self, paper};
+use crate::components::presence::{request_custom_status_emojis, summarize};
+use crate::components::profile::popout::{PopoutProfile, PopoutProps, user_profile_popout};
+use crate::components::profile::trigger::PopoverPlacement;
+
+use crate::components::space::spaces_sidebar::{SpaceRailItem, SpacesSidebar};
+use crate::components::toast::{OpenChannelFromToast, ToastHost};
+use crate::components::user::user_bar::UserBar;
+use crate::components::user_settings::SettingsToast;
+use crate::components::user_settings::pages::app::app_appearance_settings::{
+    AppearanceAction, AppearanceValues,
+};
+use crate::components::user_settings::pages::app::app_messages_settings::MessagesAction;
+use crate::components::user_settings::pages::app::app_notifications_settings::{
+    NotificationsAction, NotificationsValues,
+};
+use crate::components::user_settings::pages::app::app_privacy_settings::{
+    BlockedUser, PrivacyAction, PrivacyValues,
+};
+use crate::components::user_settings::user_settings_modal::UserSettingsModal;
+use crate::components::views::text_channel_view::{MessagePane, OpenChannel};
+use crate::routes::invite::InvitePage;
+use crate::stores::account_settings_store;
+use crate::stores::app_store::AppStore;
+use crate::stores::channel_store::ChannelStore;
+use crate::stores::desktop_notification_store::{self, DesktopNotification};
+use crate::stores::draft_store::DraftStore;
+use crate::stores::game_store::{GameStore, PlayedUpdate};
+use crate::stores::navigation_store::NavigationStore;
+use crate::stores::recent_emoji_store::RecentEmojiStore;
+use crate::stores::sound_store::{self, AppSound};
+use crate::stores::space_store::SpaceStore;
+use crate::utils::idle::{AutoIdle, IDLE_POLL_INTERVAL, IdleTransition, system_idle_state};
+
+const RESIZE_HOVER_ELEVATION: u8 = 2;
+const THEME_PREVIEW_ID: &str = "theme-creator-preview";
+
+type AppliedThemeKey = (
+    Option<String>,
+    Option<String>,
+    Vec<mutualzz_protocol::ApiTheme>,
+    Option<String>,
+);
+const RESIZE_HOVER_ELEVATION_EMBOSSED: u8 = 6;
+const RESIZE_ELEVATION_EMBOSSED: u8 = 4;
+const CHANNEL_LIST_RADIUS: f32 = 12.0;
+const RESIZE_BAR_WIDTH: f32 = 2.0;
+
+const PRESENCE_LOOP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
+const SCHEDULE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+const REGISTERED_APPLICATION_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+#[derive(Clone, PartialEq, Eq)]
+enum Section {
+    DirectMessages,
+    Space(String),
+}
+
+pub type FriendInviteDone = Box<dyn FnOnce(bool, &mut App)>;
+
+pub type ProfilePopoutOpener =
+    Rc<dyn Fn(User, Option<String>, gpui::Bounds<Pixels>, PopoverPlacement, &mut Window, &mut App)>;
+
+pub fn profile_popout_opener(chat: gpui::WeakEntity<ChatView>) -> ProfilePopoutOpener {
+    Rc::new(move |user, display_name, anchor, placement, window, cx| {
+        let _ = chat.update(cx, |chat, cx| {
+            chat.open_profile_popout(user, display_name, anchor, placement, window, cx)
+        });
+    })
+}
+
+const POPOUT_OFFSET: f32 = 10.0;
+const POPOUT_PRIORITY: usize = 4;
+const POPOUT_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const POPOUT_REOPEN_GUARD: std::time::Duration = std::time::Duration::from_millis(200);
+
+struct ProfilePopoutState {
+    user: User,
+    display_name: String,
+    anchor: gpui::Bounds<Pixels>,
+    placement: PopoverPlacement,
+    composer: Entity<mutualzz_ui::InputState>,
+    opened_at: std::time::Instant,
+    expanded: bool,
+    recent_expanded: bool,
+    sending: bool,
+    _tick: Task<()>,
+}
+
+pub enum ChatEvent {
+    LoggedOut,
+    SessionExpired,
+}
+
+pub struct ChatView {
+    state: Entity<ClientState>,
+    user_menu: Entity<crate::components::context_menu::ContextMenu>,
+    space_menu: Entity<crate::components::context_menu::ContextMenu>,
+    space_invite_modal: Option<
+        Entity<crate::components::space::space_invite_to_space_modal::SpaceInviteToSpaceModal>,
+    >,
+    space_action_confirm: Option<space_menu::SpaceActionState>,
+    space_settings: Option<(
+        Entity<crate::components::space_settings::SpaceSettingsModal>,
+        gpui::Subscription,
+    )>,
+    space_unban: Option<space_settings::SpaceUnbanState>,
+    theme_creator: Option<(
+        Entity<crate::components::theme_creator::ThemeCreatorModal>,
+        gpui::Subscription,
+    )>,
+    group_dm_edit: Option<(
+        Entity<crate::components::dm_channel::group_dm_edit::GroupDmEditModal>,
+        gpui::Subscription,
+    )>,
+    group_dm_pending: bool,
+    group_dm_add_recipient: Option<(
+        Entity<crate::components::dm_channel::group_dm_add_recipient::GroupDmAddRecipientModal>,
+        gpui::Subscription,
+    )>,
+    role_delete: Option<space_settings::RoleDeleteState>,
+    space_expression_editor:
+        Option<crate::components::expression::expression_editor::PendingExpression>,
+    role_add_members: Option<(
+        Entity<crate::components::space_settings::role_add_members::SpaceRoleAddMembersModal>,
+        gpui::Subscription,
+    )>,
+    space_invite_create: Option<(
+        Entity<crate::components::space::space_invite_modal::SpaceInviteModal>,
+        gpui::Subscription,
+    )>,
+    dm_create: Option<(
+        Entity<crate::components::dm_channel::dm_channel_create::DmChannelCreate>,
+        gpui::Subscription,
+    )>,
+    channel_delete: Option<channel_menu::ChannelDeleteState>,
+    category_create: Option<String>,
+    channel_create: Option<(
+        Entity<crate::components::channel::channel_create_modal::ChannelCreateModal>,
+        gpui::Subscription,
+    )>,
+    channel_settings: Option<(
+        Entity<crate::components::channel_settings::ChannelSettingsModal>,
+        gpui::Subscription,
+    )>,
+    user_menu_target: Option<user_menu::UserMenuTarget>,
+    inbox_open: bool,
+    inbox_tab: crate::components::notification_center::inbox_parts::InboxTab,
+    inbox_closed_at: Option<std::time::Instant>,
+    pub(crate) inbox_trigger_bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    pins_channel_id: Option<String>,
+    pins_closed_at: Option<std::time::Instant>,
+    quick_switcher: Option<(
+        Entity<crate::components::quick_switcher::QuickSwitcher>,
+        gpui::Subscription,
+    )>,
+    shortcuts_help_open: bool,
+    guarded_lockdown_space: Option<String>,
+    changelog: Option<mutualzz_client::Changelog>,
+    changelog_in_flight: bool,
+    shown_changelog_ids: std::collections::HashSet<String>,
+    _keystroke_interceptor: gpui::Subscription,
+    pub(crate) pins_trigger_bounds: crate::components::trigger_bounds::TriggerBounds,
+    inbox_new_notification_ids: HashSet<String>,
+    inbox_focus: gpui::FocusHandle,
+    inbox_revealed: HashSet<String>,
+    inbox_image_viewer: Option<mutualzz_protocol::Attachment>,
+    inbox_adding_friend_codes: HashSet<String>,
+    mention_filters: mutualzz_client::inbox_mentions::MentionFilters,
+    mention_filters_open: bool,
+    inbox_modal: Option<inbox::InboxModal>,
+    mention_filter_anchor: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    member_modal: Option<user_menu::MemberModal>,
+    user_menu_role_overrides: HashMap<String, bool>,
+    user_report_modal: Option<(
+        Entity<crate::components::modals::report_content_modal::ReportContentModal>,
+        gpui::Subscription,
+    )>,
+    rest: RestClient,
+    connection_status: ConnectionStatus,
+    selected_section: Section,
+    pub(crate) avatar_method: Option<mutualzz_client::avatar::AvatarEditorMethod>,
+    avatar_removing: bool,
+    pub(crate) profile_username: Option<String>,
+    feed_route: Option<AppRoute>,
+    feed_list: Option<(
+        crate::components::post::post_list::PostSource,
+        Entity<crate::components::post::post_list::PostList>,
+    )>,
+    profile_viewer: Option<
+        Entity<crate::components::profile::viewer::profile_viewer_state::ProfileViewerState>,
+    >,
+    profile_editor:
+        Option<Entity<crate::components::profile::editor::profile_editor_page::ProfileEditorState>>,
+    most_recent_by_space: HashMap<String, String>,
+    resume_pending: bool,
+    route_resumed: bool,
+    profile_popout: Option<ProfilePopoutState>,
+    account_menu: Option<Entity<crate::components::custom_status::account_menu::AccountMenu>>,
+    custom_status_modal: Option<Entity<crate::components::custom_status::modal::CustomStatusModal>>,
+    _overlay_subscriptions: Vec<Subscription>,
+    popout_closed: Option<(String, std::time::Instant)>,
+    media_snapshot: Option<MediaSnapshot>,
+    game_activities: Vec<PresenceActivity>,
+    rpc_server: Option<crate::main_process::rpc::RpcServer>,
+    media_artwork: Option<(String, Vec<u8>)>,
+    artwork_url: Option<(String, Option<String>)>,
+    pending_artwork: Option<(String, String)>,
+    last_presence_hash: Option<String>,
+    presence_started: bool,
+    _presence_tasks: Vec<Task<()>>,
+    selected_channel_id: Option<String>,
+    applied_theme_key: Option<AppliedThemeKey>,
+    message_pane: Option<Entity<MessagePane>>,
+    toast_host: Entity<ToastHost>,
+    channel_list_resize: Option<(Pixels, f32)>,
+    channel_sortable: crate::components::sortable::SortableList,
+    channel_drag_released: bool,
+    onboarding_active: bool,
+    profile_preview: bool,
+    profile_preview_requested: bool,
+    user_settings_open: bool,
+    user_settings_initial_page: crate::components::user_settings::UserSettingsPage,
+    friends_open: bool,
+    invite_page: Option<Entity<InvitePage>>,
+    pending_join: Option<(String, String)>,
+    _notification_subscription: Subscription,
+    _gateway_task: Task<anyhow::Result<()>>,
+    gateway_commands: tokio::sync::mpsc::UnboundedSender<GatewayCommand>,
+    _event_task: Task<anyhow::Result<()>>,
+    auto_idle: AutoIdle,
+    _notification_click_task: Task<()>,
+    _idle_task: Task<()>,
+}
+
+impl EventEmitter<ChatEvent> for ChatView {}
+
+impl ChatView {
+    pub fn current_user(&self, cx: &App) -> Option<mutualzz_protocol::User> {
+        self.state.read(cx).current_user.clone()
+    }
+
+    pub fn new(
+        gateway_url: String,
+        token: String,
+        rest: RestClient,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let state = cx.new(|_cx| ClientState::default());
+        crate::stores::client_state_store::set(state.clone(), cx);
+        user_menu::install_user_menu(cx.weak_entity(), cx);
+        inbox::install_inbox_opener(cx.weak_entity(), cx);
+        space_menu::install_space_menu(cx.weak_entity(), cx);
+        let keystroke_interceptor =
+            crate::components::global_keyboard_shortcuts::install(cx.weak_entity(), cx);
+        let toast_host = cx.new(|_cx| ToastHost::new(rest.clone()));
+        cx.set_global(crate::components::toast::ActiveToastHost(
+            toast_host.downgrade(),
+        ));
+        let notification_subscription = cx.subscribe_in(
+            &toast_host,
+            window,
+            |chat, _host, event: &OpenChannelFromToast, window, cx| {
+                chat.open_channel_by_id(&event.channel_id, window, cx);
+            },
+        );
+        let mut notification_clicks = desktop_notification_store::install(cx);
+        let notification_click_task = cx.spawn_in(window, async move |chat, cx| {
+            while let Some(click) = notification_clicks.recv().await {
+                let opened = chat.update_in(cx, |chat, window, cx| {
+                    crate::main_process::windows::show_window(window);
+                    if let Some(channel_id) = &click.channel_id {
+                        chat.open_channel_by_id(channel_id, window, cx);
+                        if let (Some(message_id), Some(pane)) =
+                            (click.message_id.clone(), &chat.message_pane)
+                        {
+                            pane.update(cx, |pane, cx| pane.jump_to_message(message_id, cx));
+                        }
+                    }
+                });
+                if opened.is_err() {
+                    break;
+                }
+            }
+        });
+        let idle_task = cx.spawn(async move |chat, cx| {
+            loop {
+                cx.background_executor().timer(IDLE_POLL_INTERVAL).await;
+                if chat.update(cx, |chat, cx| chat.check_idle(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        let (event_sender, mut event_receiver) = tokio::sync::mpsc::unbounded_channel();
+
+        let (command_sender, command_receiver) = tokio::sync::mpsc::unbounded_channel();
+        crate::stores::lyrics_store::set_commands(command_sender.clone(), cx);
+        crate::stores::gateway_requests::set_commands(command_sender.clone(), cx);
+        let gateway_task = Tokio::spawn_result(
+            cx,
+            run_gateway(gateway_url, token, event_sender, command_receiver),
+        );
+
+        let event_state = state.clone();
+        let initial_settings_applied = std::rc::Rc::new(std::cell::Cell::new(false));
+        let event_task = cx.spawn(async move |chat, cx| {
+            while let Some(event) = event_receiver.recv().await {
+                match event {
+                    GatewayEvent::Status(status) => {
+                        chat.update(cx, |chat, cx| {
+                            chat.connection_status = status;
+                            cx.notify();
+                        })?;
+                    }
+                    GatewayEvent::AuthenticationFailed => {
+                        chat.update(cx, |_chat, cx| cx.emit(ChatEvent::SessionExpired))?;
+                    }
+                    GatewayEvent::Dispatch {
+                        ref name, ref data, ..
+                    } => {
+                        let is_ready = name == "READY";
+                        if name == "LYRICS_RESULT" {
+                            let result = data.clone();
+                            cx.update(|cx| crate::stores::gateway_requests::resolve(&result, cx));
+                            continue;
+                        }
+                        if name == "DISCORD_IMPORT_PROGRESS" {
+                            let result = data.clone();
+                            cx.update(|cx| crate::stores::gateway_requests::progress(&result, cx));
+                            continue;
+                        }
+                        if matches!(
+                            name.as_str(),
+                            "SpaceMemberProfileAck"
+                                | "DISCORD_IMPORT_ACK"
+                                | "MESSAGE_BOOKMARK_ACK"
+                                | "MESSAGE_REMINDER_ACK"
+                                | "SCHEDULED_MESSAGE_ACK"
+                                | "NOTIFICATION_ACK"
+                                | "MENTION_ACK"
+                                | "SPACE_MEMBERS_CHUNK"
+                        ) {
+                            let result = data.clone();
+                            cx.update(|cx| crate::stores::gateway_requests::resolve(&result, cx));
+                            continue;
+                        }
+                        if name == "USER_PROFILE_UPDATE" {
+                            let user_id = data
+                                .get("userId")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned);
+                            let own_id = event_state.read_with(cx, |state, _cx| {
+                                state.current_user.as_ref().map(|user| user.id.clone())
+                            });
+                            if let Some(user_id) = user_id {
+                                cx.update(|cx| {
+                                    crate::stores::query_client::invalidate(
+                                        &["profile", &user_id],
+                                        cx,
+                                    );
+                                    if own_id.as_deref() == Some(user_id.as_str()) {
+                                        crate::stores::query_client::invalidate(
+                                            &["own-profile"],
+                                            cx,
+                                        );
+                                    }
+                                });
+                            }
+                            continue;
+                        }
+                        if name == "MESSAGE_DELETE_BULK"
+                            && let Ok(payloads) = serde_json::from_value::<
+                                Vec<mutualzz_protocol::MessageDeletePayload>,
+                            >(data.clone())
+                        {
+                            for payload in payloads {
+                                chat.update(cx, |chat, cx| {
+                                    chat.apply_message_event(MessageEvent::Deleted(payload), cx)
+                                })?;
+                            }
+                        }
+                        if crate::stores::post_store::is_post_dispatch(name) {
+                            let post_state = event_state.clone();
+                            cx.update(|cx| {
+                                let account_id = post_state
+                                    .read(cx)
+                                    .current_user
+                                    .as_ref()
+                                    .map(|user| user.id.clone());
+                                if let Err(error) = crate::stores::post_store::apply_dispatch(
+                                    name,
+                                    data,
+                                    account_id.as_deref(),
+                                    cx,
+                                ) {
+                                    eprintln!("failed to apply {name}: {error:#}");
+                                }
+                            });
+                            continue;
+                        }
+                        if name == "ACTIVITY_ART_RESULT" {
+                            let result = data.clone();
+                            chat.update(cx, |chat, cx| {
+                                chat.apply_activity_art_result(&result, cx)
+                            })?;
+                            continue;
+                        }
+                        let is_message_create = name == "MESSAGE_CREATE";
+                        match MessageEvent::parse(name, data) {
+                            Ok(Some(message_event)) => {
+                                chat.update(cx, |chat, cx| {
+                                    chat.apply_message_event(message_event, cx)
+                                })?;
+                            }
+                            Ok(None) => {}
+                            Err(error) => eprintln!("failed to parse {name}: {error:#}"),
+                        }
+                        let (new_notifications, current_user_id, inbox_alerts, space_removals) =
+                            event_state.update(cx, |state, cx| {
+                                if let Err(error) = state.apply(event) {
+                                    eprintln!("failed to apply gateway event: {error:#}");
+                                }
+                                paper::set_prefer_embossed(state.prefer_embossed);
+                                account_settings_store::set_messages(
+                                    state.message_preferences.clone(),
+                                    cx,
+                                );
+                                account_settings_store::set_privacy(
+                                    state.privacy_preferences.clone(),
+                                    cx,
+                                );
+                                mutualzz_ui::set_high_contrast(state.high_contrast);
+                                mutualzz_ui::set_reduced_motion(state.reduced_motion);
+                                apply_ui_density(UiDensityScale::from_setting(
+                                    state.ui_density.as_deref().unwrap_or_default(),
+                                ));
+                                logo::set_current_icon(state.current_icon.clone(), cx);
+                                if is_ready && !initial_settings_applied.replace(true) {
+                                    let visible = state.default_member_list_visible;
+                                    cx.update_global::<AppStore, _>(|store, _cx| {
+                                        store.set_member_list_visible(visible);
+                                    });
+                                }
+                                cx.notify();
+                                let current_user_id =
+                                    state.current_user.as_ref().map(|user| user.id.clone());
+                                (
+                                    state.take_notifications(),
+                                    current_user_id,
+                                    state.take_inbox_alerts(),
+                                    state.take_space_removals(),
+                                )
+                            });
+                        chat.update(cx, |chat, cx| chat.apply_status_events(cx))?;
+                        if is_ready {
+                            chat.update(cx, |chat, cx| chat.check_changelog(cx))?;
+                        }
+                        chat.update(cx, |chat, _cx| {
+                            if let Some(pane) = &chat.message_pane {
+                                pane.update(_cx, |pane, _cx| {
+                                    pane.set_current_user_id(current_user_id.clone());
+                                });
+                            }
+                        })?;
+                        for alert in inbox_alerts {
+                            match alert {
+                                mutualzz_client::inbox::InboxAlert::ScheduledFailed(reason) => {
+                                    cx.update(|cx| {
+                                        crate::components::toast::show_error(
+                                            t_args(
+                                                "common:notifications.scheduledFailed",
+                                                &[("reason", &reason)],
+                                            ),
+                                            cx,
+                                        )
+                                    });
+                                }
+                                mutualzz_client::inbox::InboxAlert::Notification(notification) => {
+                                    chat.update(cx, |chat, cx| {
+                                        chat.note_inbox_notification(notification.id, cx)
+                                    })?;
+                                }
+                                mutualzz_client::inbox::InboxAlert::BookmarksChanged => {
+                                    cx.update(|cx| {
+                                        crate::stores::query_client::invalidate(
+                                            &[inbox::BOOKMARKS_QUERY],
+                                            cx,
+                                        )
+                                    });
+                                    chat.update(cx, |chat, cx| chat.ensure_inbox_query(cx))?;
+                                }
+                                mutualzz_client::inbox::InboxAlert::RemindersChanged => {
+                                    cx.update(|cx| {
+                                        crate::stores::query_client::invalidate(
+                                            &[inbox::REMINDERS_QUERY],
+                                            cx,
+                                        )
+                                    });
+                                    chat.update(cx, |chat, cx| chat.ensure_inbox_query(cx))?;
+                                }
+                                mutualzz_client::inbox::InboxAlert::ReminderDue => {}
+                            }
+                        }
+                        for removal in space_removals {
+                            cx.update(|cx| removed_selection::show_space_removal(removal, cx));
+                        }
+                        if !new_notifications.is_empty() {
+                            chat.update(cx, |chat, cx| {
+                                chat.show_notifications(new_notifications, cx)
+                            })?;
+                        }
+                        if is_ready {
+                            chat.update(cx, |chat, cx| {
+                                if !chat.route_resumed {
+                                    chat.resume_pending = true;
+                                    cx.notify();
+                                }
+                                chat.start_presence_loop(cx);
+                                chat.reload_open_channel(cx)
+                            })?;
+                        }
+                        if is_ready || is_message_create {
+                            chat.update(cx, |chat, cx| chat.mark_open_channel_read(cx))?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        });
+
+        Self {
+            state,
+            rest,
+            connection_status: ConnectionStatus::Connecting,
+            selected_section: Section::DirectMessages,
+            avatar_method: None,
+            avatar_removing: false,
+            profile_username: None,
+            profile_viewer: None,
+            feed_route: None,
+            feed_list: None,
+            profile_editor: None,
+            most_recent_by_space: HashMap::new(),
+            resume_pending: false,
+            route_resumed: false,
+            profile_popout: None,
+            account_menu: None,
+            custom_status_modal: None,
+            _overlay_subscriptions: Vec::new(),
+            popout_closed: None,
+            media_snapshot: None,
+            game_activities: Vec::new(),
+            rpc_server: None,
+            media_artwork: None,
+            artwork_url: None,
+            pending_artwork: None,
+            last_presence_hash: None,
+            presence_started: false,
+            _presence_tasks: Vec::new(),
+            selected_channel_id: None,
+            applied_theme_key: None,
+            message_pane: None,
+            toast_host,
+            user_menu: crate::components::context_menu::ContextMenu::entity(cx),
+            space_menu: crate::components::context_menu::ContextMenu::entity(cx),
+            space_invite_modal: None,
+            space_action_confirm: None,
+            space_settings: None,
+            space_unban: None,
+            theme_creator: None,
+            group_dm_edit: None,
+            group_dm_pending: false,
+            group_dm_add_recipient: None,
+            role_delete: None,
+            space_expression_editor: None,
+            role_add_members: None,
+            space_invite_create: None,
+            dm_create: None,
+            channel_delete: None,
+            category_create: None,
+            channel_create: None,
+            channel_settings: None,
+            user_report_modal: None,
+            user_menu_target: None,
+            inbox_open: false,
+            inbox_tab: crate::components::notification_center::inbox_parts::InboxTab::default(),
+            inbox_closed_at: None,
+            inbox_trigger_bounds: Rc::new(Cell::new(None)),
+            pins_channel_id: None,
+            pins_closed_at: None,
+            quick_switcher: None,
+            shortcuts_help_open: false,
+            guarded_lockdown_space: None,
+            changelog: None,
+            changelog_in_flight: false,
+            shown_changelog_ids: std::collections::HashSet::new(),
+            _keystroke_interceptor: keystroke_interceptor,
+            pins_trigger_bounds: crate::components::trigger_bounds::trigger_bounds(),
+            inbox_new_notification_ids: HashSet::new(),
+            inbox_focus: cx.focus_handle(),
+            inbox_revealed: HashSet::new(),
+            inbox_image_viewer: None,
+            inbox_adding_friend_codes: HashSet::new(),
+            mention_filters: crate::stores::persisted::load(inbox::MENTION_FILTERS_FILE),
+            mention_filters_open: false,
+            inbox_modal: None,
+            mention_filter_anchor: Rc::new(Cell::new(None)),
+            member_modal: None,
+            user_menu_role_overrides: HashMap::new(),
+            channel_list_resize: None,
+            channel_sortable: channel_drag::channel_sortable(),
+            channel_drag_released: false,
+            onboarding_active: false,
+            profile_preview: false,
+            profile_preview_requested: false,
+            user_settings_open: false,
+            user_settings_initial_page: Default::default(),
+            friends_open: false,
+            invite_page: None,
+            pending_join: None,
+            _notification_subscription: notification_subscription,
+            _gateway_task: gateway_task,
+            gateway_commands: command_sender,
+            _event_task: event_task,
+            auto_idle: AutoIdle::default(),
+            _notification_click_task: notification_click_task,
+            _idle_task: idle_task,
+        }
+    }
+
+    pub(crate) fn rest_client(&self) -> RestClient {
+        self.rest.clone()
+    }
+
+    pub(crate) fn own_banner_url(&self, cx: &App) -> Option<String> {
+        let user_id = self.state.read(cx).current_user.as_ref()?.id.clone();
+        match crate::stores::profile_store::read(cx).view(&user_id) {
+            crate::stores::profile_store::ProfileView::Loaded(profile) => profile
+                .banner
+                .as_deref()
+                .map(|hash| self.rest.profile_banner_url(&user_id, hash)),
+            _ => None,
+        }
+    }
+
+    fn log_out(&mut self, cx: &mut Context<Self>) {
+        cx.update_global::<NavigationStore, _>(|store, _cx| store.clear());
+        cx.update_global::<SpaceStore, _>(|store, _cx| store.clear());
+        cx.update_global::<DraftStore, _>(|store, _cx| store.clear());
+        let rest = self.rest.clone();
+        Tokio::spawn_result(cx, async move { rest.logout().await }).detach();
+        cx.emit(ChatEvent::LoggedOut);
+    }
+
+    fn set_section(&mut self, section: Section) {
+        self.selected_section = section;
+    }
+
+    pub(crate) fn active_mode(&self) -> ModeKey {
+        if self.feed_route.is_some() {
+            return ModeKey::Feed;
+        }
+        match self.selected_section {
+            Section::DirectMessages => ModeKey::Dms,
+            Section::Space(_) => ModeKey::Spaces,
+        }
+    }
+
+    pub(crate) fn client_state(&self) -> &Entity<ClientState> {
+        &self.state
+    }
+
+    pub(crate) fn inbox_count(&self, cx: &App) -> usize {
+        let (for_you, unreads) = self.inbox_tab_counts(cx);
+        for_you + unreads
+    }
+
+    fn subscribe_member_list(&self, cx: &App) {
+        if !cx.global::<AppStore>().member_list_visible {
+            return;
+        }
+        let (Section::Space(space_id), Some(channel_id)) =
+            (&self.selected_section, &self.selected_channel_id)
+        else {
+            return;
+        };
+        let _ = self
+            .gateway_commands
+            .send(GatewayCommand::SubscribeMemberList {
+                space_id: space_id.clone(),
+                channel_id: channel_id.clone(),
+                chunks: vec![0],
+            });
+    }
+
+    pub(crate) fn member_list_data(&self, cx: &App) -> Option<MemberListData> {
+        let Section::Space(space_id) = &self.selected_section else {
+            return None;
+        };
+        let state = self.state.read(cx);
+        let window = state
+            .member_list_windows
+            .get(space_id)
+            .cloned()
+            .unwrap_or_default();
+        let statuses = window
+            .rows
+            .iter()
+            .flatten()
+            .filter_map(|row| match row {
+                MemberListRow::Member(member) => state
+                    .presences
+                    .get(&member.user_id)
+                    .map(|presence| (member.user_id.clone(), presence.status.clone())),
+                MemberListRow::Group(_) => None,
+            })
+            .collect();
+        let summaries = window
+            .rows
+            .iter()
+            .flatten()
+            .filter_map(|row| match row {
+                MemberListRow::Member(member) => {
+                    summarize(state.presences.get(&member.user_id), false, &self.rest, cx)
+                        .map(|summary| (member.user_id.clone(), summary))
+                }
+                MemberListRow::Group(_) => None,
+            })
+            .collect();
+        let space = state.spaces.iter().find(|space| &space.id == space_id);
+        let owner_id = space.and_then(|space| space.owner_id.clone());
+        let role_colors = space
+            .map(|space| {
+                window
+                    .rows
+                    .iter()
+                    .flatten()
+                    .filter_map(|row| match row {
+                        MemberListRow::Member(member) => {
+                            let role_ids = member
+                                .roles
+                                .iter()
+                                .flatten()
+                                .map(|member_role| member_role.role_id.as_str());
+                            mutualzz_client::highest_role(space, role_ids)
+                                .and_then(|role| role.color.clone())
+                                .map(|color| (member.user_id.clone(), color))
+                        }
+                        MemberListRow::Group(_) => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let channel_id = self.selected_channel_id.clone().unwrap_or_default();
+        let gateway_commands = self.gateway_commands.clone();
+        let subscribe_space_id = space_id.clone();
+        let subscribe_channel_id = channel_id.clone();
+        Some(MemberListData {
+            key: format!("{space_id}:{channel_id}"),
+            window,
+            owner_id,
+            statuses,
+            role_colors,
+            summaries,
+            on_open_profile: None,
+            rest: self.rest.clone(),
+            subscribe: std::rc::Rc::new(move |chunks, _cx| {
+                let _ = gateway_commands.send(GatewayCommand::SubscribeMemberList {
+                    space_id: subscribe_space_id.clone(),
+                    channel_id: subscribe_channel_id.clone(),
+                    chunks,
+                });
+            }),
+        })
+    }
+
+    pub(crate) fn dm_view_data(&self, channel_id: &str, cx: &App) -> Option<DmViewData> {
+        let state = self.state.read(cx);
+        let channel = state.channels.get(channel_id)?;
+        if channel.space_id.is_some() {
+            return None;
+        }
+        let current_user_id = state.current_user.as_ref().map(|user| user.id.clone());
+        let all_recipients: Vec<User> = channel.recipients.iter().flatten().cloned().collect();
+        let others: Vec<User> = all_recipients
+            .iter()
+            .filter(|user| Some(&user.id) != current_user_id.as_ref())
+            .cloned()
+            .collect();
+        let is_group = channel.channel_type != ChannelType::Dm;
+        let recipient = others.first().cloned();
+        let names = others
+            .iter()
+            .map(|user| user.display_name().to_owned())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let title = if is_group {
+            channel.name.clone().unwrap_or_else(|| names.clone())
+        } else {
+            recipient
+                .as_ref()
+                .map(|user| user.display_name().to_owned())
+                .unwrap_or_else(|| t("chat:deletedUser").to_owned())
+        };
+        let statuses = all_recipients
+            .iter()
+            .map(|user| {
+                (
+                    user.id.clone(),
+                    state.presence_status_for_user(&user.id).to_owned(),
+                )
+            })
+            .collect();
+        let summaries = all_recipients
+            .iter()
+            .filter_map(|user| {
+                summarize(state.presences.get(&user.id), false, &self.rest, cx)
+                    .map(|summary| (user.id.clone(), summary))
+            })
+            .collect();
+        Some(DmViewData {
+            is_group,
+            title,
+            conversation: channel.name.clone().unwrap_or(names),
+            recipient,
+            is_full: all_recipients.len() >= GROUP_DM_MAX_RECIPIENTS,
+            all_recipients,
+            icon_url: self.rest.channel_icon_url(channel),
+            rounded_icon: channel.has_rounded_icon(),
+            owner_id: channel.owner_id.clone(),
+            summaries,
+            statuses,
+            rest: self.rest.clone(),
+        })
+    }
+
+    pub(crate) fn author_role_color(
+        &self,
+        channel_id: &str,
+        member: Option<&mutualzz_protocol::MessageMember>,
+        cx: &App,
+    ) -> Option<String> {
+        let state = self.state.read(cx);
+        let space_id = state.channels.get(channel_id)?.space_id.as_deref()?;
+        let space = state.spaces.iter().find(|space| space.id == space_id)?;
+        let role_ids = member?
+            .roles
+            .as_deref()?
+            .iter()
+            .map(|member_role| member_role.role_id.as_str());
+        mutualzz_client::highest_role(space, role_ids)?
+            .color
+            .clone()
+    }
+
+    pub(crate) fn page_title_bar(
+        &self,
+        chat: Entity<ChatView>,
+        cx: &App,
+    ) -> Option<crate::components::window_title_bar::PageTitleBar> {
+        if let Some(editor) = &self.profile_editor {
+            return Some(self.profile_editor_title_bar(editor, chat, cx));
+        }
+        if let Some(viewer) = &self.profile_viewer {
+            let viewer_state = viewer.read(cx);
+            let client_state = self.state.read(cx);
+            let title = crate::components::profile::viewer::profile_viewer_page::viewer_title(
+                viewer_state,
+                client_state,
+            );
+            let is_self = crate::components::profile::viewer::profile_viewer_page::viewer_is_self(
+                viewer_state,
+                client_state,
+            );
+            let back_chat = chat.clone();
+            let music_player = viewer_state
+                .music_player
+                .as_ref()
+                .map(|(_music, _autoplay, player)| player.clone());
+            let preview_state =
+                crate::components::profile::viewer::profile_viewer_page::viewer_preview(
+                    viewer_state,
+                    client_state,
+                    self.profile_preview,
+                    cx,
+                );
+            let preview_available = matches!(
+                preview_state,
+                crate::components::profile::viewer::profile_viewer_page::ViewerPreview::Active(_)
+            );
+            if !matches!(
+                preview_state,
+                crate::components::profile::viewer::profile_viewer_page::ViewerPreview::Off
+            ) {
+                let back_chat = chat.clone();
+                let keep_chat = chat.clone();
+                return Some(crate::components::window_title_bar::PageTitleBar {
+                    center_extra: music_player.filter(|_player| preview_available).map(|player| {
+                        Rc::new(move |window: &mut Window, cx: &mut App| {
+                            crate::components::profile::shared::profile_music_player::profile_music_title_bar_button(
+                                &player, window, cx,
+                            )
+                        }) as crate::components::window_title_bar::CenterExtra
+                    }),
+                    title: t("settings:profile.preview").into(),
+                    back_label: t("common:back").into(),
+                    on_back: Rc::new(move |window, cx| {
+                        back_chat.update(cx, |chat, cx| {
+                            chat.navigate(
+                                mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                window,
+                                cx,
+                            )
+                        });
+                    }),
+                    end: if preview_available {
+                        vec![
+                            Button::new(
+                                "profile-preview-keep-editing",
+                                t("settings:profile.editor.keepEditing"),
+                                ButtonProps {
+                                    color: mutualzz_ui_core::Color::Primary.into(),
+                                    size: mutualzz_ui_core::SizeValue::Size(mutualzz_ui_core::Size::Sm),
+                                    ..ButtonProps::default()
+                                },
+                            )
+                            .on_click(move |_event, window, cx| {
+                                keep_chat.update(cx, |chat, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            })
+                            .into_any_element(),
+                        ]
+                    } else {
+                        Vec::new()
+                    },
+                });
+            }
+            return Some(crate::components::window_title_bar::PageTitleBar {
+                center_extra: music_player.map(|player| {
+                    Rc::new(move |window: &mut Window, cx: &mut App| {
+                        crate::components::profile::shared::profile_music_player::profile_music_title_bar_button(
+                            &player, window, cx,
+                        )
+                    }) as crate::components::window_title_bar::CenterExtra
+                }),
+                title,
+                back_label: t("common:close").into(),
+                on_back: Rc::new(move |window, cx| {
+                    back_chat.update(cx, |chat, cx| chat.navigate_to_resume_route(window, cx));
+                }),
+                end: if is_self {
+                    vec![
+                        crate::components::profile::viewer::profile_viewer_page::customize_profile_button(
+                            "profile-viewer-customize",
+                            {
+                                let customize_chat = chat.clone();
+                                move |window, cx| {
+                                    customize_chat.update(cx, |chat, cx| {
+                                        chat.navigate(
+                                            mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            },
+                        )
+                        .into_any_element(),
+                    ]
+                } else {
+                    Vec::new()
+                },
+            });
+        }
+        self.avatar_method?;
+        let has_avatar = self
+            .state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .is_some_and(|user| user.avatar.is_some());
+        Some(
+            crate::components::avatar::avatar_editor_page::avatar_editor_title_bar(
+                chat,
+                self.avatar_removing,
+                has_avatar,
+            ),
+        )
+    }
+
+    pub(crate) fn open_avatar_studio(
+        &mut self,
+        method: mutualzz_client::avatar::AvatarEditorMethod,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.user_settings_open = false;
+        self.navigate(AppRoute::Avatar(method), window, cx);
+    }
+
+    pub(crate) fn remove_avatar(&mut self, cx: &mut Context<Self>) {
+        self.avatar_removing = true;
+        cx.notify();
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.update_me(serde_json::json!({ "avatar": null })).await
+        });
+        cx.spawn(async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update(cx, |chat, cx| {
+                chat.avatar_removing = false;
+                chat.toast_host.update(cx, |host, cx| match result {
+                    Ok(()) => host.show_success(t("settings:profile.avatarRemoved").to_owned(), cx),
+                    Err(_) => {
+                        host.show_error(t("settings:profile.failedRemoveAvatar").to_owned(), cx)
+                    }
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn channel_roles(&self, channel_id: &str, cx: &App) -> Vec<mutualzz_protocol::Role> {
+        self.state.read(cx).roles_for_channel(channel_id).to_vec()
+    }
+
+    pub(crate) fn known_user(&self, user_id: &str, cx: &App) -> Option<User> {
+        let state = self.state.read(cx);
+        state
+            .users
+            .get(user_id)
+            .cloned()
+            .or_else(|| state.current_user.clone().filter(|user| user.id == user_id))
+            .or_else(|| {
+                state
+                    .member_list_windows
+                    .values()
+                    .flat_map(|window| window.rows.iter().flatten())
+                    .find_map(|row| match row {
+                        MemberListRow::Member(member) if member.user_id == user_id => {
+                            member.user.clone()
+                        }
+                        _ => None,
+                    })
+            })
+    }
+
+    pub(crate) fn relationship_type_with(&self, user_id: &str, cx: &App) -> Option<u8> {
+        self.state.read(cx).relationship_type_with(user_id)
+    }
+
+    pub(crate) fn typing_in_channel(
+        &self,
+        channel_id: &str,
+        cx: &App,
+    ) -> (
+        Vec<String>,
+        std::collections::HashMap<String, User>,
+        Option<std::time::Instant>,
+    ) {
+        let state = self.state.read(cx);
+        let now = std::time::Instant::now();
+        let user_ids = state.typing_user_ids(channel_id, now);
+        let users = user_ids
+            .iter()
+            .filter_map(|user_id| state.users.get(user_id))
+            .map(|user| (user.id.clone(), user.clone()))
+            .collect();
+        (user_ids, users, state.next_typing_expiry(channel_id, now))
+    }
+
+    pub(crate) fn member_list_visible(&self, cx: &App) -> bool {
+        cx.global::<AppStore>().member_list_visible
+    }
+
+    pub(crate) fn toggle_member_list(&mut self, cx: &mut Context<Self>) {
+        cx.update_global::<AppStore, _>(|store, _cx| store.toggle_member_list());
+        self.subscribe_member_list(cx);
+        cx.notify();
+    }
+}
+
+impl ChatView {
+    fn apply_app_theme(&mut self, cx: &mut Context<Self>) {
+        let creator = crate::stores::theme_creator_store::read(cx);
+        let preview = creator.previews_app_theme().then(|| {
+            let mut theme = creator.preview_values();
+            if theme.id.is_empty() {
+                theme.id = THEME_PREVIEW_ID.to_owned();
+            }
+            theme
+        });
+        let preview_wallpaper = preview
+            .as_ref()
+            .and(creator.pending_background.as_ref())
+            .map(|pending| pending.path.to_string_lossy().into_owned());
+        let state = self.state.read(cx);
+        let mut custom_themes = state.custom_themes.clone();
+        let (user_theme_id, space_theme_id) = match &preview {
+            Some(theme) => {
+                custom_themes.insert(0, theme.clone());
+                (Some(theme.id.clone()), None)
+            }
+            None => (
+                state.current_theme_id.clone(),
+                match &self.selected_section {
+                    Section::Space(space_id) => state.space_theme_id(space_id).map(str::to_owned),
+                    Section::DirectMessages => None,
+                },
+            ),
+        };
+        let key = (
+            user_theme_id,
+            space_theme_id,
+            custom_themes,
+            preview_wallpaper,
+        );
+        if self.applied_theme_key.as_ref() == Some(&key) {
+            return;
+        }
+        let account_id = state.current_user.as_ref().map(|user| user.id.clone());
+        let rest = self.rest.clone();
+        crate::contexts::app_theme::apply_app_theme(
+            key.0.as_deref(),
+            key.1.as_deref(),
+            &key.2,
+            account_id.as_deref(),
+            &rest,
+            cx,
+        );
+        if let Some(wallpaper) = &key.3 {
+            crate::contexts::app_theme::override_wallpaper(wallpaper.clone().into(), cx);
+        }
+        self.applied_theme_key = Some(key);
+    }
+}
+
+impl Render for ChatView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.guard_space_lockdown(window, cx);
+        self.guard_removed_selection(window, cx);
+        self.apply_app_theme(cx);
+        if !self.user_settings_open {
+            self.user_settings_initial_page = Default::default();
+            if cx
+                .try_global::<crate::components::global_keyboard_shortcuts::KeybindRecorder>()
+                .is_some_and(|recorder| recorder.recording.is_some())
+            {
+                let recorder = cx
+                    .default_global::<crate::components::global_keyboard_shortcuts::KeybindRecorder>();
+                recorder.recording = None;
+                recorder.conflict = None;
+            }
+        }
+        let state = self.state.read(cx);
+        if state.current_user.is_some() {
+            let total = state.total_mention_count();
+            let color = cx.global::<AppStore>().badge_color.clone();
+            crate::main_process::badge::set_badge(total, &color, window, cx);
+        }
+        if self.resume_pending {
+            cx.defer_in(window, |chat, window, cx| chat.resume_route(window, cx));
+        }
+        let presences: Vec<mutualzz_protocol::PresencePayload> =
+            self.state.read(cx).presences.values().cloned().collect();
+        request_custom_status_emojis(presences.iter().collect(), &self.rest, cx);
+        window.on_next_frame(|_window, cx| crate::stores::lyrics_store::flush(cx));
+        let profile_popout = self.profile_popout_overlay(window, cx);
+        if self.pending_join.is_some() || self.state.read(cx).created_space_pending() {
+            cx.defer_in(window, |chat, window, cx| {
+                chat.apply_space_navigation(window, cx)
+            });
+        }
+        if let Some(invite_page) = self.invite_page.clone() {
+            return div()
+                .relative()
+                .size_full()
+                .child(invite_page)
+                .child(self.toast_host.clone())
+                .into_any_element();
+        }
+        let colors = cx.theme().colors;
+        let text_colors = cx.theme().typography.colors;
+        let state = self.state.read(cx);
+
+        let on_dms = self.selected_section == Section::DirectMessages;
+        let weak_chat = cx.weak_entity();
+        let select_dms_chat = weak_chat.clone();
+        let select_space_chat = weak_chat;
+        let server_rail = SpacesSidebar {
+            on_dms,
+            show_unread_dms_pill: !on_dms && state.unread_direct_message_count() > 0,
+            dm_mention_count: if on_dms {
+                0
+            } else {
+                state.direct_message_mention_count()
+            },
+            spaces: state
+                .positioned_spaces()
+                .into_iter()
+                .map(|space| SpaceRailItem {
+                    id: space.id.clone(),
+                    name: space.name.clone(),
+                    icon_url: self.rest.space_icon_url(space),
+                    selected: matches!(&self.selected_section, Section::Space(selected) if *selected == space.id),
+                    unread: state
+                        .combined_unread(state.channels_in_space(&space.id))
+                        .is_unread,
+                })
+                .collect(),
+            on_select_dms: Rc::new(move |window, cx| {
+                let _ = select_dms_chat.update(cx, |chat, cx| {
+                    chat.navigate_to_mode(ModeKey::Dms, window, cx);
+                });
+            }),
+            on_select_space: Rc::new(move |space_id, window, cx| {
+                let space_id = space_id.to_owned();
+                let _ = select_space_chat.update(cx, |chat, cx| {
+                    chat.navigate(AppRoute::SpaceHome(space_id), window, cx);
+                });
+            }),
+        };
+
+        let channel_list = match &self.selected_section {
+            Section::Space(space_id) => {
+                let collapsed = cx.global::<ChannelStore>().collapsed_categories(space_id);
+                let space_name: SharedString = state
+                    .spaces
+                    .iter()
+                    .find(|space| space.id == *space_id)
+                    .map(|space| space.name.clone())
+                    .unwrap_or_default()
+                    .into();
+                let entries = state
+                    .flattened_space_channels(space_id, &collapsed)
+                    .into_iter()
+                    .map(|channel| ChannelListEntry {
+                        can_manage: state.has_channel_permission(
+                            &channel.id,
+                            mutualzz_client::permissions::PERMISSION_MANAGE_CHANNELS,
+                        ),
+                        can_invite: state.has_channel_permission(
+                            &channel.id,
+                            mutualzz_client::permissions::PERMISSION_CREATE_INVITES,
+                        ),
+                        id: channel.id.clone(),
+                        name: channel.name.clone().unwrap_or_default(),
+                        channel_type: channel.channel_type,
+                        has_parent: channel.parent_id.is_some(),
+                        icon_url: self.rest.channel_icon_url(channel),
+                        rounded_icon: channel.has_rounded_icon(),
+                        is_unread: state.channel_is_unread(channel),
+                        mention_count: state.channel_unread(channel).display_mention_count,
+                        active: self.selected_channel_id.as_deref() == Some(channel.id.as_str()),
+                        is_collapsed: collapsed.contains(&channel.id),
+                    })
+                    .collect::<Vec<ChannelListEntry>>();
+                let can_move_channels = mutualzz_client::permissions::has_permission(
+                    state.own_space_permissions(space_id),
+                    mutualzz_client::permissions::PERMISSION_MANAGE_CHANNELS,
+                );
+                let sortable = can_move_channels.then(|| {
+                    let keys: Vec<SharedString> = entries
+                        .iter()
+                        .map(|entry| SharedString::from(entry.id.clone()))
+                        .collect();
+                    self.channel_list_sortable(&keys, cx)
+                });
+                let open_chat = cx.weak_entity();
+                let toggle_chat = cx.weak_entity();
+                let toggle_space_id = space_id.clone();
+                ChannelList {
+                    space_id: space_id.clone(),
+                    space_name,
+                    menu_open: self.space_menu_open(cx),
+                    can_invite: mutualzz_client::permissions::has_permission(
+                        self.state.read(cx).own_space_permissions(space_id),
+                        mutualzz_client::permissions::PERMISSION_CREATE_INVITES,
+                    ),
+                    can_manage: mutualzz_client::permissions::has_any_permission(
+                        self.state.read(cx).own_space_permissions(space_id),
+                        &[
+                            mutualzz_client::permissions::PERMISSION_MANAGE_SPACE,
+                            mutualzz_client::permissions::PERMISSION_MANAGE_ROLES,
+                        ],
+                    ),
+                    active_channel_id: self.selected_channel_id.clone(),
+                    entries,
+                    handlers: ChannelListItemHandlers {
+                        on_open_channel: Rc::new(move |channel_id, window, cx| {
+                            let _ = open_chat.update(cx, |chat, cx| {
+                                chat.open_channel_by_id(channel_id, window, cx);
+                            });
+                        }),
+                        on_toggle_category: Rc::new(move |category_id, _window, cx| {
+                            cx.update_global::<ChannelStore, _>(|store, _cx| {
+                                store.toggle_category_collapse(&toggle_space_id, category_id);
+                            });
+                            let _ = toggle_chat.update(cx, |_chat, cx| cx.notify());
+                        }),
+                    },
+                    sortable,
+                }
+                .into_any_element()
+            }
+            Section::DirectMessages => {
+                let current_user_id = state.current_user.as_ref().map(|user| user.id.clone());
+                let entries = state
+                    .direct_message_channels()
+                    .into_iter()
+                    .map(|channel| {
+                        let recipients: Vec<User> = channel
+                            .recipients
+                            .iter()
+                            .flatten()
+                            .filter(|user| Some(&user.id) != current_user_id.as_ref())
+                            .cloned()
+                            .collect();
+                        let is_direct = channel.channel_type == ChannelType::Dm;
+                        let recipient = recipients.first().cloned();
+                        let title = if is_direct {
+                            recipient
+                                .as_ref()
+                                .map(|user| user.display_name().to_owned())
+                                .unwrap_or_else(|| t("chat:deletedUser").to_owned())
+                        } else if let Some(name) = channel.name.clone() {
+                            name
+                        } else {
+                            group_dm_title(&recipients)
+                        };
+                        let avatar = if is_direct {
+                            DmAvatar::Direct {
+                                status: recipient
+                                    .as_ref()
+                                    .map(|user| state.presence_status_for_user(&user.id).to_owned())
+                                    .unwrap_or_else(|| "offline".to_owned()),
+                                recipient: recipient.clone().map(Box::new),
+                            }
+                        } else if let Some(url) = self.rest.channel_icon_url(channel) {
+                            DmAvatar::GroupIcon {
+                                url,
+                                rounded: channel.has_rounded_icon(),
+                            }
+                        } else {
+                            DmAvatar::Group {
+                                recipients: recipients.clone(),
+                            }
+                        };
+                        let preview = if is_direct {
+                            recipient
+                                .as_ref()
+                                .and_then(|user| state.presences.get(&user.id))
+                                .and_then(|presence| {
+                                    summarize(Some(presence), false, &self.rest, cx)
+                                })
+                                .map(DmPreview::Status)
+                        } else {
+                            Some(DmPreview::Text(t_count(
+                                "space:sheet.membersCount",
+                                (recipients.len()) as i64,
+                                &[],
+                            )))
+                        };
+                        DmChannelEntry {
+                            id: channel.id.clone(),
+                            title,
+                            avatar,
+                            preview,
+                            is_unread: state.channel_is_unread(channel),
+                            mention_count: state.channel_unread(channel).display_mention_count,
+                            notification_muted: state.channel_unread(channel).notification_muted,
+                            blocked: is_direct
+                                && recipient
+                                    .as_ref()
+                                    .is_some_and(|recipient| state.i_blocked(&recipient.id)),
+                            active: self.selected_channel_id.as_deref()
+                                == Some(channel.id.as_str()),
+                        }
+                    })
+                    .collect();
+                let open_chat = cx.weak_entity();
+                let new_message_chat = cx.weak_entity();
+                paper(
+                    PaperProps {
+                        surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Chrome)),
+                        ..paper::default_props()
+                    },
+                    cx,
+                )
+                .relative()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .rounded_tl(px(CHANNEL_LIST_RADIUS))
+                .border_b_0()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .p(theme_spacing(1.75))
+                        .gap(theme_spacing(1.25))
+                        .child(
+                            Button::new(
+                                "friends",
+                                t("chat:friends.title"),
+                                ButtonProps {
+                                    full_width: true,
+                                    horizontal_align: HorizontalAlign::Left,
+                                    variant: if self.friends_open {
+                                        Variant::Soft
+                                    } else {
+                                        Variant::Plain
+                                    },
+                                    ..button::default_props()
+                                },
+                            )
+                            .start_decorator(Icon::new(IconName::Users).weight(Weight::Fill))
+                            .on_click(cx.listener(
+                                |chat, _event, window, cx| {
+                                    chat.navigate(AppRoute::Friends, window, cx);
+                                },
+                            )),
+                        ),
+                )
+                .child(dm_channel_list(
+                    entries,
+                    &self.rest,
+                    Rc::new(move |channel_id, window, cx| {
+                        let _ = open_chat.update(cx, |chat, cx| {
+                            chat.open_channel_by_id(channel_id, window, cx);
+                        });
+                    }),
+                    Rc::new(move |window, cx| {
+                        let _ =
+                            new_message_chat.update(cx, |chat, cx| chat.open_dm_create(window, cx));
+                    }),
+                    window,
+                    cx,
+                ))
+                .into_any_element()
+            }
+        };
+
+        let feed_active = self.feed_route.is_some();
+        let state = self.state.read(cx);
+        let user_bar = state.current_user.clone().map(|account| {
+            let presence = state.presences.get(&account.id);
+            let settings_chat = cx.weak_entity();
+            UserBar {
+                status: presence
+                    .map(|presence| presence.status.clone())
+                    .unwrap_or_else(|| "offline".to_owned()),
+                summary: summarize(presence, false, &self.rest, cx),
+                account,
+                rest: self.rest.clone(),
+                on_open_account: Some({
+                    let account_chat = cx.weak_entity();
+                    Rc::new(move |anchor, _window, cx| {
+                        let _ =
+                            account_chat.update(cx, |chat, cx| chat.open_account_menu(anchor, cx));
+                    })
+                }),
+                on_open_settings: Rc::new(move |_window, cx| {
+                    let _ = settings_chat.update(cx, |chat, cx| {
+                        if chat.blocked_by_lockdown(cx) {
+                            return;
+                        }
+                        chat.user_settings_open = true;
+                        cx.notify();
+                    });
+                }),
+            }
+        });
+        let channel_list_width = cx.global::<AppStore>().list_width(on_dms);
+        let resize_hover = dynamic_elevation(
+            colors.surface.solid(),
+            crate::components::paper::embossed(
+                RESIZE_HOVER_ELEVATION_EMBOSSED,
+                RESIZE_HOVER_ELEVATION,
+            ),
+        );
+        let resize_background = paper::prefer_embossed()
+            .then(|| dynamic_elevation(colors.surface.solid(), RESIZE_ELEVATION_EMBOSSED));
+        let space_locked_down = self.lockdown_space(cx).is_some();
+        let resize_bar = div()
+            .id("channel-list-resize")
+            .flex_none()
+            .w(px(RESIZE_BAR_WIDTH))
+            .ml(px(-1.0))
+            .mr(px(-1.0))
+            .h_full()
+            .when(on_dms, |bar| bar.absolute().top_0().right_0().bottom_0())
+            .cursor(if space_locked_down {
+                CursorStyle::OperationNotAllowed
+            } else {
+                CursorStyle::ResizeColumn
+            })
+            .when_some(resize_background, |bar, background| bar.bg(background))
+            .hover(move |style| style.bg(resize_hover))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|chat, event: &MouseDownEvent, _window, cx| {
+                    if chat.lockdown_space(cx).is_some() {
+                        return;
+                    }
+                    let on_dms = chat.selected_section == Section::DirectMessages;
+                    let start_width = cx.global::<AppStore>().list_width(on_dms);
+                    chat.channel_list_resize = Some((event.position.x, start_width));
+                }),
+            );
+
+        let (left_user_bar, feed_user_bar) = if feed_active {
+            (None, user_bar)
+        } else {
+            (user_bar, None)
+        };
+        let channel_list_lockdown = self.lockdown_overlay(false, cx);
+        let main_lockdown = self.lockdown_overlay(true, cx);
+        let left_column = paper(
+            PaperProps {
+                variant: PaperVariant::Plain,
+                elevation: crate::components::paper::embossed(1, 0),
+                surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Chrome)),
+                ..PaperProps::default()
+            },
+            cx,
+        )
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .h_full()
+        .w(px(channel_list_width))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .min_h_0()
+                .child(server_rail)
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_row()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(channel_list)
+                        .child(resize_bar)
+                        .children(channel_list_lockdown),
+                ),
+        )
+        .children(left_user_bar);
+
+        let studio_page = self.avatar_method.and_then(|method| {
+            let account = self.state.read(cx).current_user.clone()?;
+            let method_chat = cx.weak_entity();
+            let avatar_chat = cx.weak_entity();
+            Some(
+                crate::components::avatar::avatar_editor_page::avatar_editor_page(
+                    crate::components::avatar::avatar_editor_page::AvatarEditorProps {
+                        method,
+                        account,
+                        status: self.own_status(cx),
+                        rest: self.rest.clone(),
+                        on_method_change: Rc::new(move |method, window, cx| {
+                            let _ = method_chat.update(cx, |chat, cx| {
+                                chat.navigate(AppRoute::Avatar(method), window, cx);
+                            });
+                        }),
+                        on_previous_removed: Rc::new(move |avatar, cx| {
+                            let _ = avatar_chat.update(cx, |chat, cx| {
+                                chat.state.update(cx, |state, cx| {
+                                    state.remove_previous_avatar(&avatar);
+                                    cx.notify();
+                                });
+                            });
+                        }),
+                    },
+                    window,
+                    cx,
+                ),
+            )
+        });
+        let studio_page = studio_page
+            .or_else(|| self.onboarding_page(cx))
+            .or_else(|| self.profile_editor_page(window, cx));
+        let studio_page = match studio_page {
+            Some(page) => Some(page),
+            None => self.feed_page(feed_user_bar, window, cx),
+        };
+        let studio_page = studio_page.or_else(|| {
+            let viewer = self.profile_viewer.clone()?;
+            let back_chat = cx.weak_entity();
+            Some(
+                crate::components::profile::viewer::profile_viewer_page::profile_viewer_page(
+                    crate::components::profile::viewer::profile_viewer_page::ProfileViewerProps {
+                        viewer,
+                        preview: self.profile_preview,
+                        on_back_to_editor: {
+                            let editor_chat = cx.weak_entity();
+                            Rc::new(move |window, cx| {
+                                let _ = editor_chat.update(cx, |chat, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                        },
+                        client_state: self.state.clone(),
+                        rest: self.rest.clone(),
+                        on_back: Rc::new(move |window, cx| {
+                            let _ = back_chat
+                                .update(cx, |chat, cx| chat.navigate_to_resume_route(window, cx));
+                        }),
+                        on_customize: {
+                            let customize_chat = cx.weak_entity();
+                            Rc::new(move |window, cx| {
+                                let _ = customize_chat.update(cx, |chat, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                        },
+                    },
+                    window,
+                    cx,
+                ),
+            )
+        });
+        let in_studio = studio_page.is_some();
+
+        div()
+            .relative()
+            .flex()
+            .flex_row()
+            .size_full()
+            .text_color(text_colors.primary)
+            .on_mouse_move(cx.listener(|chat, event: &MouseMoveEvent, _window, cx| {
+                let Some((start_x, start_width)) = chat.channel_list_resize else {
+                    return;
+                };
+                let width = start_width + f32::from(event.position.x - start_x);
+                let on_dms = chat.selected_section == Section::DirectMessages;
+                cx.update_global::<AppStore, _>(|store, _cx| store.set_list_width(on_dms, width));
+                cx.notify();
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|chat, _event: &MouseUpEvent, _window, cx| {
+                    if chat.channel_list_resize.take().is_some() {
+                        cx.global::<AppStore>().save();
+                    }
+                }),
+            )
+            .when_some(studio_page, |root, page| root.child(page))
+            .when(!in_studio, |root| {
+                root.child(left_column).child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .map(|area| {
+                            if self.friends_open && self.selected_section == Section::DirectMessages
+                            {
+                                let action_chat = cx.weak_entity();
+                                let send_chat = cx.weak_entity();
+                                area.child(friends_page(
+                                    &self.friends_data(cx),
+                                    Rc::new(move |action, user_id, window, cx| {
+                                        let user_id = user_id.to_owned();
+                                        let _ = action_chat.update(cx, |chat, cx| {
+                                            chat.handle_friend_action(action, user_id, window, cx);
+                                        });
+                                    }),
+                                    Rc::new(move |identifier, _window, cx| {
+                                        let _ = send_chat.update(cx, |chat, cx| {
+                                            chat.send_friend_request(identifier, cx);
+                                        });
+                                    }),
+                                    window,
+                                    cx,
+                                ))
+                            } else if self.message_pane.is_none()
+                                && matches!(self.selected_section, Section::Space(_))
+                            {
+                                area.child(
+                                    crate::components::skeletons::page_skeletons::channel_view_skeleton(cx),
+                                )
+                            } else {
+                                area.children(self.message_pane.clone())
+                            }
+                        })
+                        .children(main_lockdown),
+                )
+            })
+            .child(self.toast_host.clone())
+            .child(self.user_menu.clone())
+            .children(self.user_report_element(cx))
+            .children(self.member_modal_element(window, cx))
+            .children(self.inbox_image_viewer_element(window, cx))
+            .children(self.inbox_modal_element(window, cx))
+            .children(self.settings_modals_element(cx))
+            .child(self.space_menu.clone())
+            .children(self.space_modals_element(window, cx))
+            .children(self.space_unban_element(window, cx))
+            .children(self.role_modals_element(window, cx))
+            .children(self.channel_modals_element(window, cx))
+            .children(self.dm_create_element(cx))
+            .children(self.pins_popover(window, cx))
+            .children(self.shortcut_modals_element(window, cx))
+            .children(self.changelog_element(window, cx))
+            .children(profile_popout)
+            .children(self.account_menu.clone())
+            .children(self.custom_status_modal.clone())
+            .when(self.user_settings_open, |layout| {
+                let close_chat = cx.weak_entity();
+                let log_out_chat = cx.weak_entity();
+                let discord_chat = cx.weak_entity();
+                layout.child(UserSettingsModal {
+                    initial_page: self.user_settings_initial_page,
+                    expressions: self.state.read(cx).expressions.clone(),
+                    client_state: self.state.clone(),
+                    on_run_discord_import: {
+                        let import_chat = cx.weak_entity();
+                        Rc::new(move |fields, on_progress, cx| {
+                            import_chat
+                                .update(cx, |chat, cx| {
+                                    chat.run_discord_import(fields, on_progress, cx)
+                                })
+                                .unwrap_or_else(|_| Task::ready(Err(String::new())))
+                        })
+                    },
+                    on_open_imported_space: {
+                        let space_chat = cx.weak_entity();
+                        Rc::new(move |space_id, window, cx| {
+                            let _ = space_chat.update(cx, |chat, cx| {
+                                chat.open_imported_space(space_id, window, cx)
+                            });
+                        })
+                    },
+                    on_save_space_profile: {
+                        let profile_chat = cx.weak_entity();
+                        Rc::new(move |space_id, fields, cx| {
+                            profile_chat
+                                .update(cx, |chat, cx| {
+                                    chat.update_space_member_profile(space_id, fields, cx)
+                                })
+                                .unwrap_or_else(|_| Task::ready(Err(String::new())))
+                        })
+                    },
+                    on_discord_unlinked: Rc::new(move |cx| {
+                        let _ = discord_chat.update(cx, |chat, cx| {
+                            chat.state.update(cx, |state, cx| {
+                                state.set_discord_id(None);
+                                cx.notify();
+                            });
+                        });
+                    }),
+                    on_close: Rc::new(move |_window, cx| {
+                        let _ = close_chat.update(cx, |chat, cx| {
+                            chat.user_settings_open = false;
+                            cx.notify();
+                        });
+                    }),
+                    on_log_out: Rc::new(move |_window, cx| {
+                        let _ = log_out_chat.update(cx, |chat, cx| chat.log_out(cx));
+                    }),
+                    current_user: self.state.read(cx).current_user.clone(),
+                    current_status: self.own_status(cx),
+                    on_customize_profile: {
+                        let customize_chat = cx.weak_entity();
+                        Rc::new(move |window, cx| {
+                            let _ = customize_chat.update(cx, |chat, cx| {
+                                chat.navigate(
+                                    mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                    window,
+                                    cx,
+                                );
+                            });
+                        })
+                    },
+                    on_open_avatar_studio: {
+                        let studio_chat = cx.weak_entity();
+                        Rc::new(move |method, window, cx| {
+                            let _ = studio_chat.update(cx, |chat, cx| {
+                                chat.open_avatar_studio(method, window, cx);
+                            });
+                        })
+                    },
+                    on_previous_avatar_removed: {
+                        let avatar_chat = cx.weak_entity();
+                        Rc::new(move |avatar, cx| {
+                            let _ = avatar_chat.update(cx, |chat, cx| {
+                                chat.state.update(cx, |state, cx| {
+                                    state.remove_previous_avatar(&avatar);
+                                    cx.notify();
+                                });
+                            });
+                        })
+                    },
+                    rest: self.rest.clone(),
+                    appearance: self.appearance_values(cx),
+                    on_appearance_action: {
+                        let appearance_chat = cx.weak_entity();
+                        Rc::new(move |action, _window, cx| {
+                            let _ = appearance_chat.update(cx, |chat, cx| {
+                                chat.handle_appearance_action(action, cx);
+                            });
+                        })
+                    },
+                    messages: self.state.read(cx).message_preferences.clone(),
+                    on_messages_action: {
+                        let messages_chat = cx.weak_entity();
+                        Rc::new(move |action, cx| {
+                            let _ = messages_chat.update(cx, |chat, cx| {
+                                chat.handle_messages_action(action, cx);
+                            });
+                        })
+                    },
+                    privacy: self.privacy_values(cx),
+                    on_toast: {
+                        let toast_chat = cx.weak_entity();
+                        Rc::new(move |toast, cx| {
+                            let _ = toast_chat.update(cx, |chat, cx| {
+                                chat.toast_host.update(cx, |host, cx| match toast {
+                                    SettingsToast::Success(message) => {
+                                        host.show_success(message, cx)
+                                    }
+                                    SettingsToast::Error(message) => host.show_error(message, cx),
+                                });
+                            });
+                        })
+                    },
+                    on_privacy_action: {
+                        let privacy_chat = cx.weak_entity();
+                        Rc::new(move |action, cx| {
+                            let _ = privacy_chat.update(cx, |chat, cx| {
+                                chat.handle_privacy_action(action, cx);
+                            });
+                        })
+                    },
+                    notifications: self.notifications_values(cx),
+                    on_notifications_action: {
+                        let notifications_chat = cx.weak_entity();
+                        Rc::new(move |action, cx| {
+                            let _ = notifications_chat.update(cx, |chat, cx| {
+                                chat.handle_notifications_action(action, cx);
+                            });
+                        })
+                    },
+                })
+            })
+            .children(self.theme_creator_element(cx))
+            .into_any_element()
+    }
+}
+
+fn group_dm_title(recipients: &[User]) -> String {
+    let names: Vec<&str> = recipients.iter().map(User::display_name).collect();
+    match names.len() {
+        0 => t("common:notifications.groupDmChannel").to_owned(),
+        1 | 2 => names.join(", "),
+        count => format!("{},  +{}", names[..2].join(", "), count - 2),
+    }
+}

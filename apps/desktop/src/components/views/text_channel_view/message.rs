@@ -1,0 +1,1897 @@
+use super::*;
+use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use mutualzz_i18n::{t, t_args};
+
+impl MessagePane {
+    pub(super) fn resolve_author(&self, message: &Message, cx: &App) -> Option<User> {
+        let cached = message.author_id.as_deref().and_then(|author_id| {
+            self.chat_view
+                .upgrade()
+                .and_then(|chat| chat.read(cx).known_user(author_id, cx))
+                .or_else(|| {
+                    self.messages.messages().iter().find_map(|candidate| {
+                        candidate
+                            .author
+                            .as_ref()
+                            .filter(|author| author.id == author_id)
+                            .cloned()
+                    })
+                })
+        });
+        cached.or_else(|| message.author.clone())
+    }
+
+    pub(super) fn coded_link_elements(
+        &self,
+        message: &Message,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(links) = message.coded_links.as_ref() else {
+            return Vec::new();
+        };
+        let Some(chat) = self.chat_view.upgrade() else {
+            return Vec::new();
+        };
+        links
+            .iter()
+            .map(|link| {
+                let target_user_id = link
+                    .user
+                    .as_ref()
+                    .or(link.inviter.as_ref())
+                    .map(|user| user.id.clone());
+                let relationship_type = target_user_id
+                    .as_deref()
+                    .and_then(|user_id| chat.read(cx).relationship_type_with(user_id, cx));
+                let add_code = link.code.clone();
+                let add_pane = cx.weak_entity();
+                let add_chat = self.chat_view.clone();
+                let open_code = link.code.clone();
+                let open_chat = self.chat_view.clone();
+                coded_link_preview(
+                    link,
+                    &self.rest,
+                    CodedLinkProps {
+                        current_user_id: self.current_user_id.clone(),
+                        relationship_type,
+                        adding_friend: self.adding_friend_codes.contains(&link.code),
+                        on_add_friend: Rc::new(move |_window, cx| {
+                            let code = add_code.clone();
+                            let done_pane = add_pane.clone();
+                            let done_code = code.clone();
+                            let _ = add_pane.update(cx, |pane, cx| {
+                                pane.adding_friend_codes.insert(code.clone());
+                                cx.notify();
+                            });
+                            let _ = add_chat.update(cx, |chat, cx| {
+                                chat.accept_friend_invite(
+                                    code,
+                                    Box::new(move |_succeeded, cx| {
+                                        let _ = done_pane.update(cx, |pane, cx| {
+                                            pane.adding_friend_codes.remove(&done_code);
+                                            cx.notify();
+                                        });
+                                    }),
+                                    cx,
+                                );
+                            });
+                        }),
+                        on_open: Rc::new(move |_window, cx| {
+                            let _ = open_chat.update(cx, |chat, cx| {
+                                chat.open_invite(open_code.clone(), cx);
+                            });
+                        }),
+                    },
+                    cx,
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn embed_elements(
+        &self,
+        message: &Message,
+        reveal_all_spoilers: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let preferences = account_settings_store::messages(cx).clone();
+        if !preferences.show_link_embeds {
+            return Vec::new();
+        }
+        let Some(embeds) = message.embeds.as_ref() else {
+            return Vec::new();
+        };
+        let chat_view = self.chat_view.clone();
+        let on_toggle_favorite: FavoriteToggle = Rc::new(move |entry, _window, cx| {
+            let current = account_settings_store::messages(cx).favorite_gifs.clone();
+            let next = mutualzz_client::toggle_favorite_gif(&current, &entry);
+            let _ = chat_view.update(cx, |chat, cx| {
+                chat.handle_messages_action(
+                    MessagesAction::Patch(mutualzz_protocol::MessagePreferencesPatch {
+                        favorite_gifs: Some(next),
+                        ..mutualzz_protocol::MessagePreferencesPatch::default()
+                    }),
+                    cx,
+                );
+            });
+        });
+        embeds
+            .iter()
+            .enumerate()
+            .filter_map(|(index, embed)| {
+                let key = format!("embed-{}-{index}", message.id);
+                if let (true, Some(post)) = (embed.embed_type == "post", embed.post.as_ref()) {
+                    let post_id = post.id.clone();
+                    let post_chat = self.chat_view.clone();
+                    return Some(post_embed_preview(
+                        post,
+                        PostPreviewProps {
+                            key,
+                            rest: &self.rest,
+                            on_open: Rc::new(move |window, cx| {
+                                let post_id = post_id.clone();
+                                let _ = post_chat.update(cx, |chat, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::FeedPost(post_id),
+                                        window,
+                                        cx,
+                                    )
+                                });
+                            }),
+                            compact: false,
+                        },
+                        window,
+                        cx,
+                    ));
+                }
+                let reveal_key = key.clone();
+                let pane = cx.weak_entity();
+                message_embed(
+                    embed,
+                    EmbedProps {
+                        revealed: reveal_all_spoilers || self.revealed_spoilers.contains(&key),
+                        key,
+                        on_reveal: Rc::new(move |_window, cx| {
+                            let _ = pane.update(cx, |pane, cx| {
+                                pane.reveal_spoiler(reveal_key.clone(), cx);
+                            });
+                        }),
+                        autoplay: preferences.gif_autoplay,
+                        favorite_gifs: &preferences.favorite_gifs,
+                        on_toggle_favorite: on_toggle_favorite.clone(),
+                        compact: false,
+                    },
+                    window,
+                    cx,
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn render_message(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = cx.theme().colors;
+        let text_colors = cx.theme().typography.colors;
+        let Some(message) = self.messages.messages().get(index) else {
+            return div().into_any_element();
+        };
+        if is_system_message(message) {
+            let row = self.render_system_message(index, window, cx);
+            return self.row_frame(index, row, window, cx);
+        }
+        let pane = cx.weak_entity();
+        let reveal_pane = pane.clone();
+        let image_pane = pane.clone();
+        let attachment_handlers = AttachmentHandlers {
+            on_reveal: Rc::new(move |attachment, _window, cx| {
+                let attachment_id = attachment.id.clone();
+                let _ = reveal_pane.update(cx, |pane, cx| pane.reveal_spoiler(attachment_id, cx));
+            }),
+            on_open_image: Rc::new(move |attachment, _window, cx| {
+                let attachment = attachment.clone();
+                let _ = image_pane.update(cx, |pane, cx| {
+                    pane.image_viewer = Some(attachment);
+                    cx.notify();
+                });
+            }),
+        };
+        let reveal_all_spoilers = account_settings_store::messages(cx).reveal_all_spoilers;
+        let embed_elements = self.embed_elements(message, reveal_all_spoilers, window, cx);
+        let coded_link_elements = self.coded_link_elements(message, cx);
+        let attachment_elements: Vec<AnyElement> = message
+            .attachments
+            .iter()
+            .map(|attachment| {
+                message_attachment(
+                    attachment,
+                    reveal_all_spoilers || self.revealed_spoilers.contains(&attachment.id),
+                    attachment_handlers.clone(),
+                    window,
+                    cx,
+                )
+            })
+            .collect();
+        let pending_attachments = self.messages.pending_attachments(&message.id);
+        let pending_attachments_element = (!pending_attachments.is_empty()).then(|| {
+            pending_attachments_element(
+                pending_attachments,
+                self.messages.queued_progress(&message.id),
+                cx,
+            )
+        });
+        let content = message.content.clone().unwrap_or_default();
+        let queued_status = self.messages.queued_status(&message.id).cloned();
+        let is_sent = queued_status.is_none();
+        let is_sending = queued_status == Some(QueuedMessageStatus::Sending);
+        let is_failed = matches!(queued_status, Some(QueuedMessageStatus::Failed(_)));
+        let sticker_elements: Vec<AnyElement> = message
+            .expressions
+            .iter()
+            .flatten()
+            .filter(|expression| {
+                expression.expression_type == mutualzz_protocol::EXPRESSION_TYPE_STICKER
+            })
+            .map(|sticker| {
+                crate::components::message::message_sticker::message_sticker(
+                    &message.id,
+                    sticker,
+                    &self.rest,
+                    window,
+                    cx,
+                )
+            })
+            .collect();
+        let is_editing = self.editing_message_id.as_deref() == Some(message.id.as_str());
+        let edit_element = is_editing.then(|| self.render_edit_input(cx));
+        let hide_invite_url = mutualzz_client::links::should_hide_invite_url_content(
+            Some(content.as_str()),
+            message.coded_links.as_ref().map_or(0, Vec::len),
+        );
+        let markdown_element =
+            (!is_editing && !content.is_empty() && !hide_invite_url).then(|| {
+                let blocks = markdown_blocks_for(&mut self.markdown_cache, &message.id, &content);
+                let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
+                    space_roles(&self.chat_view, &self.channel_id, cx)
+                } else {
+                    Vec::new()
+                };
+                let (users, member_names) = mention_users(
+                    &blocks,
+                    self.messages.messages(),
+                    &self.client_state,
+                    &self.channel_id,
+                    cx,
+                );
+                markdown_renderer(
+                    &blocks,
+                    MarkdownContext {
+                        line_clamp: None,
+                        line_height: None,
+                        block_effect: None,
+                        on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
+                            self.chat_view.clone(),
+                        )),
+                        key: &message.id,
+                        rest: &self.rest,
+                        users: &users,
+                        member_names: Some(&member_names),
+                        roles: &roles,
+                        text_color: if is_failed {
+                            colors.danger
+                        } else {
+                            text_colors.primary
+                        },
+                        level: None,
+                        emoji_only: is_emoji_only_message(&content),
+                        font_scale: account_settings_store::messages(cx).chat_font_scale,
+                    },
+                    window,
+                    cx,
+                )
+            });
+        let edited_marker = (message.edited && markdown_element.is_some()).then(|| {
+            Tooltip::new(
+                SharedString::from(format!("edited-{}", message.id)),
+                TooltipProps {
+                    placement: TooltipPlacement::Right,
+                    offset: px(EDITED_TOOLTIP_OFFSET),
+                    ..crate::components::tooltip::props(full_timestamp(
+                        message.updated_at.as_deref().unwrap_or(&message.created_at),
+                    ))
+                },
+            )
+            .child(
+                div()
+                    .ml(theme_spacing(0.25))
+                    .typography(TypographyLevel::BodyXs)
+                    .text_color(text_colors.muted)
+                    .child("(edited)"),
+            )
+        });
+        let show_reactions = is_sent
+            && !message.reactions.is_empty()
+            && self.editing_message_id.as_deref() != Some(message.id.as_str());
+        let toggle_pane = pane.clone();
+        let toggle_message_id = message.id.clone();
+        let on_toggle_reaction: ReactionToggleHandler = Rc::new(move |emoji, _window, cx| {
+            let message_id = toggle_message_id.clone();
+            let _ = toggle_pane.update(cx, |pane, cx| pane.toggle_reaction(message_id, emoji, cx));
+        });
+        let author_name = message
+            .member
+            .as_ref()
+            .and_then(|member| member.nickname.clone())
+            .filter(|nickname| !nickname.is_empty())
+            .or_else(|| {
+                message
+                    .author
+                    .as_ref()
+                    .map(|author| author.display_name().to_owned())
+            })
+            .unwrap_or_else(|| t("chat:unknown").to_owned());
+        let show_role_colors = account_settings_store::messages(cx).show_role_colors_in_messages;
+        let role_color = show_role_colors
+            .then(|| {
+                self.chat_view.upgrade().and_then(|chat| {
+                    chat.read(cx)
+                        .author_role_color(&self.channel_id, message.member.as_ref(), cx)
+                })
+            })
+            .flatten();
+        let author_color = mutualzz_client::message_author_color(
+            show_role_colors,
+            role_color.as_deref(),
+            message
+                .author
+                .as_ref()
+                .and_then(|author| author.accent_color.as_deref()),
+        )
+        .and_then(|color| mutualzz_ui_core::parse_color(&color))
+        .unwrap_or(text_colors.primary);
+        let author_style = message.author.as_ref().and_then(|author| {
+            self.client_state
+                .read(cx)
+                .users
+                .get(&author.id)
+                .and_then(|user| user.display_name_style.clone())
+                .or_else(|| author.display_name_style.clone())
+        });
+        let author_id = message.author.as_ref().map(|author| author.id.clone());
+        let mut author_label = Some(user_display_name(
+            UserDisplayNameProps {
+                id: SharedString::from(format!("author-name-{}", message.id)),
+                text: &author_name,
+                user_id: author_id.as_deref(),
+                style: author_style.as_ref(),
+                fallback_color: Some(author_color),
+            },
+            div,
+            window,
+            cx,
+        ));
+        let is_header =
+            index == 0 || !is_same_message_group(&self.messages.messages()[index - 1], message);
+        let layout = message_layout(cx);
+        let compact = layout.compact;
+        let visual_header = is_header && !compact;
+        let popout_opener =
+            crate::routes::authenticated::profile_popout_opener(self.chat_view.clone());
+        let popout_author = message.author.clone();
+        let popout_name = author_name.clone();
+        let popout_wrap = move |id: SharedString, element: AnyElement| -> AnyElement {
+            match popout_author.clone() {
+                Some(user) => {
+                    let opener = popout_opener.clone();
+                    let name = popout_name.clone();
+                    crate::components::profile::trigger::profile_trigger(
+                        id,
+                        crate::components::profile::trigger::PopoverPlacement::Right,
+                        element,
+                        Rc::new(move |anchor, placement, window, cx| {
+                            opener(
+                                user.clone(),
+                                Some(name.clone()),
+                                anchor,
+                                placement,
+                                window,
+                                cx,
+                            )
+                        }),
+                    )
+                }
+                None => element,
+            }
+        };
+        let header_avatar = visual_header.then(|| {
+            let hover_message_id = message.id.clone();
+            let is_hovered = self.hovered_avatar_message_id.as_deref() == Some(message.id.as_str());
+            avatar::user_avatar(
+                message.author.as_ref(),
+                &self.rest,
+                avatar::AVATAR_SIZE_LARGE,
+                is_hovered,
+                cx,
+            )
+            .id(SharedString::from(format!("avatar-{}", message.id)))
+            .cursor_pointer()
+            .on_hover(cx.listener(move |pane, hovered: &bool, _window, cx| {
+                if *hovered {
+                    pane.hovered_avatar_message_id = Some(hover_message_id.clone());
+                } else if pane.hovered_avatar_message_id.as_deref()
+                    == Some(hover_message_id.as_str())
+                {
+                    pane.hovered_avatar_message_id = None;
+                }
+                cx.notify();
+            }))
+        });
+        let is_own_message = self.current_user_id.is_some()
+            && self.current_user_id.as_deref() == message.author_id.as_deref();
+        let can_react = is_sent && self.channel_allows(PERMISSION_ADD_REACTIONS, cx);
+        let can_reply = is_sent && !is_own_message;
+        let can_edit = is_sent && is_own_message;
+        let can_delete = is_own_message
+            || self
+                .channel_permissions(cx)
+                .is_some_and(|permissions| has_permission(permissions, PERMISSION_MANAGE_MESSAGES));
+        let message_pinned = message.pinned;
+        let is_pinned_notice =
+            message.message_type == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED;
+        let show_toolbar =
+            (is_sent || is_failed) && (can_react || can_reply || can_edit || can_delete);
+        let toolbar_visible = self.hovered_row_id.as_deref() == Some(message.id.as_str())
+            || self.hovered_toolbar_id.as_deref() == Some(message.id.as_str());
+        let quick_items = if can_react && toolbar_visible {
+            self.quick_reaction_items(TOOLBAR_QUICK_REACTION_LIMIT, cx)
+        } else {
+            Vec::new()
+        };
+        let has_quick_reactions = !quick_items.is_empty();
+        let quick_buttons: Vec<AnyElement> = quick_items
+            .into_iter()
+            .map(|item| {
+                let target_message_id = message.id.clone();
+                let click_item = item.clone();
+                let pane = cx.weak_entity();
+                quick_reaction_button(
+                    SharedString::from(format!("quick-react-{}-{}", message.id, item.key)),
+                    &item,
+                    TOOLBAR_BUTTON_SIZE,
+                    move |_window, cx| {
+                        let _ = pane.update(cx, |pane, cx| {
+                            pane.quick_react(target_message_id.clone(), &click_item, cx);
+                        });
+                    },
+                    cx,
+                )
+            })
+            .collect();
+        let message_content = message.content.clone().unwrap_or_default();
+        let replied_author = (message.message_type == MESSAGE_TYPE_REPLY)
+            .then(|| {
+                message
+                    .replied_to_id
+                    .as_ref()
+                    .and_then(|reply_id| {
+                        self.messages
+                            .messages()
+                            .iter()
+                            .find(|candidate| &candidate.id == reply_id)
+                    })
+                    .or(message.replied_to.as_deref())
+                    .and_then(|replied| self.resolve_author(replied, cx))
+            })
+            .flatten();
+        let reply_preview = (message.message_type == MESSAGE_TYPE_REPLY).then(|| {
+            let replied_message = message
+                .replied_to_id
+                .as_ref()
+                .and_then(|reply_id| {
+                    self.messages
+                        .messages()
+                        .iter()
+                        .find(|candidate| &candidate.id == reply_id)
+                })
+                .or(message.replied_to.as_deref());
+            let muted = text_colors.muted;
+            let reply_content = match replied_message {
+                Some(replied) => {
+                    let replied_content = replied.content.clone().unwrap_or_default();
+                    let blocks = markdown_blocks_for(
+                        &mut self.markdown_cache,
+                        &replied.id,
+                        &replied_content,
+                    );
+                    let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
+                        space_roles(&self.chat_view, &self.channel_id, cx)
+                    } else {
+                        Vec::new()
+                    };
+                    let (users, member_names) = mention_users(
+                        &blocks,
+                        self.messages.messages(),
+                        &self.client_state,
+                        &self.channel_id,
+                        cx,
+                    );
+                    let markdown = markdown_renderer(
+                        &blocks,
+                        MarkdownContext {
+                            line_clamp: None,
+                            line_height: None,
+                            block_effect: None,
+                            on_open_profile: Some(
+                                crate::routes::authenticated::profile_popout_opener(
+                                    self.chat_view.clone(),
+                                ),
+                            ),
+                            key: &format!("reply-{}-{}", message.id, replied.id),
+                            rest: &self.rest,
+                            users: &users,
+                            member_names: Some(&member_names),
+                            roles: &roles,
+                            text_color: muted,
+                            level: Some(TypographyLevel::BodyXs),
+                            emoji_only: is_emoji_only_message(&replied_content),
+                            font_scale: 1.0,
+                        },
+                        window,
+                        cx,
+                    );
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(REPLY_CONTENT_GAP))
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .when(!compact, |reply| {
+                            reply.child(avatar::user_avatar(
+                                replied_author.as_ref(),
+                                &self.rest,
+                                REPLY_AVATAR_SIZE,
+                                false,
+                                cx,
+                            ))
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .typography(TypographyLevel::BodyXs)
+                                .text_color(muted)
+                                .child(match replied_author.as_ref() {
+                                    Some(author) => user_display_name(
+                                        UserDisplayNameProps {
+                                            id: SharedString::from(format!(
+                                                "reply-author-{}",
+                                                message.id
+                                            )),
+                                            text: author.display_name(),
+                                            user_id: Some(&author.id),
+                                            style: author.display_name_style.as_ref(),
+                                            fallback_color: None,
+                                        },
+                                        div,
+                                        window,
+                                        cx,
+                                    ),
+                                    None => t("chat:unknown").into_any_element(),
+                                }),
+                        )
+                        .child(div().flex_1().min_w_0().overflow_hidden().child(markdown))
+                }
+                None => div().flex().flex_1().min_w_0().cursor_pointer().child(
+                    div()
+                        .typography(TypographyLevel::BodyXs)
+                        .text_color(muted)
+                        .italic()
+                        .child(t("chat:reply.replyPreviewMissing")),
+                ),
+            };
+            let jump_target = replied_message.map(|replied| replied.id.clone());
+            div()
+                .id(SharedString::from(format!("reply-section-{}", message.id)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .mb(px(REPLY_MARGIN_BOTTOM))
+                .when_some(jump_target, |section, target| {
+                    section.on_click(cx.listener(move |pane, _event, _window, cx| {
+                        pane.jump_to_message(target.clone(), cx);
+                    }))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .self_stretch()
+                        .items_end()
+                        .justify_end()
+                        .w(px(REPLY_CONNECTOR_AREA_WIDTH))
+                        .pr(px(REPLY_CONNECTOR_PADDING_RIGHT))
+                        .child(
+                            div()
+                                .w(px(REPLY_CONNECTOR_WIDTH))
+                                .h(px(REPLY_CONNECTOR_HEIGHT))
+                                .border_l(px(REPLY_CONNECTOR_BORDER))
+                                .border_t(px(REPLY_CONNECTOR_BORDER))
+                                .border_color(muted)
+                                .rounded_tl(px(REPLY_CONNECTOR_RADIUS))
+                                .opacity(REPLY_CONNECTOR_OPACITY),
+                        ),
+                )
+                .child(reply_content)
+        });
+        let message_id = message.id.clone();
+        let reactions = message.reactions.clone();
+
+        let own_role_ids: Vec<String> = if message
+            .mentions
+            .iter()
+            .any(|mention| mention.mention_type == "role")
+        {
+            self.chat_view
+                .upgrade()
+                .and_then(|chat| {
+                    let state = chat.read(cx).client_state().read(cx);
+                    let space_id = state.channels.get(&self.channel_id)?.space_id.clone()?;
+                    state
+                        .own_space_member(&space_id)
+                        .map(|member| member.role_ids())
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let has_proper_mention = message.mentions.iter().any(|mention| {
+            matches!(mention.mention_type.as_str(), "here" | "everyone")
+                || (mention.mention_type == "user"
+                    && self.current_user_id.is_some()
+                    && mention.id.as_deref() == self.current_user_id.as_deref())
+                || (mention.mention_type == "role"
+                    && mention
+                        .id
+                        .as_ref()
+                        .is_some_and(|role_id| own_role_ids.contains(role_id)))
+        });
+
+        let row_active = self.hovered_row_id.as_deref() == Some(message.id.as_str())
+            || self.hovered_toolbar_id.as_deref() == Some(message.id.as_str());
+        let row_hover_id = message.id.clone();
+        let message_row = div()
+            .id(SharedString::from(format!("message-row-{}", message.id)))
+            .w_full()
+            .on_hover(cx.listener(move |pane, hovered: &bool, _window, cx| {
+                set_hovered(&mut pane.hovered_row_id, &row_hover_id, *hovered);
+                cx.notify();
+            }))
+            .py(px(layout.padding_y))
+            .when(is_header, |row| row.mt(px(layout.header_margin_top)))
+            .flex()
+            .flex_col()
+            .relative()
+            .group("message-row")
+            .when(has_proper_mention, |row| {
+                let warning = colors.warning;
+                row.border_l_2().border_color(warning).bg(linear_gradient(
+                    MENTION_GRADIENT_ANGLE,
+                    linear_color_stop(with_alpha(warning, MENTION_HIGHLIGHT_ALPHA), 0.0),
+                    linear_color_stop(transparent_black(), 1.0),
+                ))
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener({
+                    let message_id = message_id.clone();
+                    let message_content = message_content.clone();
+                    move |pane, event: &MouseDownEvent, window, cx| {
+                        if !is_sent
+                            || event.click_count != 2
+                            || pane.editing_message_id.as_deref() == Some(message_id.as_str())
+                        {
+                            return;
+                        }
+                        if is_own_message {
+                            pane.begin_edit(
+                                message_id.clone(),
+                                message_content.clone(),
+                                window,
+                                cx,
+                            );
+                        } else {
+                            pane.begin_reply(message_id.clone(), cx);
+                        }
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener({
+                    let message_id = message_id.clone();
+                    let message_content = message_content.clone();
+                    move |pane, event: &MouseDownEvent, window, cx| {
+                        if !is_sent
+                            || pane.editing_message_id.as_deref() == Some(message_id.as_str())
+                        {
+                            return;
+                        }
+                        pane.show_message_context_menu(
+                            MessageMenuTarget {
+                                id: message_id.clone(),
+                                content: message_content.clone(),
+                                is_own: is_own_message,
+                                quick_reactions: Vec::new(),
+                                can_delete: false,
+                                can_pin: false,
+                                pinned: message_pinned,
+                                is_pinned_notice,
+                            },
+                            event.position,
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+            )
+            .when(show_toolbar && row_active, |row| {
+                let toolbar_hover_id = message_id.clone();
+                let react_message_id = message_id.clone();
+                let toolbar_picker_bounds = self.toolbar_picker_bounds.clone();
+                let reply_message_id = message_id.clone();
+                let edit_message_id = message_id.clone();
+                let edit_message_content = message_content.clone();
+                let delete_message_id = message_id.clone();
+                row.child(
+                    div()
+                        .absolute()
+                        .top(px(if visual_header {
+                            HEADER_TOOLBAR_TOP
+                        } else {
+                            COMPACT_TOOLBAR_TOP
+                        }))
+                        .right(px(TOOLBAR_INSET_RIGHT))
+                        .id(SharedString::from(format!("message-toolbar-{message_id}")))
+                        .on_hover(cx.listener(move |pane, hovered: &bool, _window, cx| {
+                            set_hovered(&mut pane.hovered_toolbar_id, &toolbar_hover_id, *hovered);
+                            cx.notify();
+                        }))
+                        .child(
+                            paper(
+                                PaperProps {
+                                    elevation: crate::components::paper::embossed(
+                                        TOOLBAR_ELEVATION_EMBOSSED,
+                                        TOOLBAR_ELEVATION,
+                                    ),
+                                    surface_role: Some(if mutualzz_ui::has_wallpaper() {
+                                        SurfaceRole::Wallpaper(
+                                            mutualzz_ui_core::WallpaperSurfaceRole::Popout,
+                                        )
+                                    } else {
+                                        SurfaceRole::Overlay(OverlaySurfaceRole::Toolbar)
+                                    }),
+                                    ..paper::default_props()
+                                },
+                                cx,
+                            )
+                            .p(theme_spacing(2.0))
+                            .rounded(px(TOOLBAR_RADIUS))
+                            .flex_row()
+                            .items_center()
+                            .gap(theme_spacing(1.25))
+                            .when(can_react, |toolbar| {
+                                toolbar.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(theme_spacing(0.75))
+                                        .children(quick_buttons)
+                                        .when(has_quick_reactions, |group| {
+                                            group.child(
+                                                div().self_stretch().opacity(QUICK_DIVIDER_OPACITY).child(
+                                                    divider(
+                                                        DividerProps {
+                                                            orientation: DividerOrientation::Vertical,
+                                                            ..DividerProps::default()
+                                                        },
+                                                        cx,
+                                                    ),
+                                                ),
+                                            )
+                                        })
+                                        .child(crate::components::trigger_bounds::track_trigger_bounds(
+                                            &toolbar_picker_bounds,
+                                            toolbar_action(
+                                                format!("react-{message_id}"),
+                                                &t("chat:actions.addReaction"),
+                                                IconName::Smiley,
+                                                None,
+                                                cx.listener(
+                                                    move |pane, _event: &gpui::ClickEvent, window, cx| {
+                                                        let trigger = pane.toolbar_picker_bounds.get();
+                                                        pane.toggle_emoji_picker(
+                                                            react_message_id.clone(),
+                                                            trigger,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ),
+                                                cx,
+                                            ),
+                                        )),
+                                )
+                            })
+                            .when(can_reply, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("reply-{message_id}"),
+                                    &t("chat:actions.reply"),
+                                    IconName::ArrowBendUpLeft,
+                                    None,
+                                    cx.listener(move |pane, _event, _window, cx| {
+                                        pane.begin_reply(reply_message_id.clone(), cx);
+                                    }),
+                                    cx,
+                                ))
+                            })
+                            .when(can_edit, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("edit-{message_id}"),
+                                    &t("chat:actions.edit"),
+                                    IconName::PencilSimple,
+                                    None,
+                                    cx.listener(move |pane, _event, window, cx| {
+                                        pane.begin_edit(
+                                            edit_message_id.clone(),
+                                            edit_message_content.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                    cx,
+                                ))
+                            })
+                            .when(can_delete, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("delete-{message_id}"),
+                                    &t("chat:actions.delete"),
+                                    IconName::Trash,
+                                    Some(ButtonColor::from(Color::Danger)),
+                                    cx.listener(move |pane, _event, _window, cx| {
+                                        if is_failed {
+                                            pane.remove_queued(&delete_message_id, cx);
+                                        } else {
+                                            pane.delete_message(delete_message_id.clone(), cx);
+                                        }
+                                    }),
+                                    cx,
+                                ))
+                            }),
+                        ),
+                )
+            })
+            .when_some(reply_preview, |row, preview| row.child(preview))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .min_w_0()
+                    .when(!visual_header, |row| row.items_center())
+                    .child(
+                        div()
+                            .w(px(MESSAGE_INFO_WIDTH))
+                            .flex()
+                            .flex_none()
+                            .flex_row()
+                            .justify_center()
+                            .pt(px(2.0))
+                            .when_some(header_avatar, |info, avatar| {
+                                info.child(popout_wrap(
+                                    SharedString::from(format!("avatar-trigger-{message_id}")),
+                                    avatar.into_any_element(),
+                                ))
+                            })
+                            .when(!visual_header, |info| {
+                                let time = div()
+                                    .text_size(px(MESSAGE_TIME_FONT_SIZE))
+                                    .text_color(text_colors.muted)
+                                    .child(compact_time(&message.created_at));
+                                if row_active {
+                                    info.child(
+                                        Tooltip::new(
+                                            SharedString::from(format!(
+                                                "compact-time-{message_id}"
+                                            )),
+                                            TooltipProps {
+                                                placement: TooltipPlacement::Left,
+                                                ..crate::components::tooltip::props(
+                                                    full_timestamp(&message.created_at),
+                                                )
+                                            },
+                                        )
+                                        .child(time),
+                                    )
+                                } else {
+                                    info.child(time.invisible())
+                                }
+                            }),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .flex_1()
+                            .min_w_0()
+                            .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                            .when(is_header && compact, |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_none()
+                                        .pb(px(COMPACT_AUTHOR_PADDING_BOTTOM))
+                                        .child(popout_wrap(
+                                            SharedString::from(format!(
+                                                "compact-author-trigger-{message_id}"
+                                            )),
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "compact-author-{message_id}"
+                                                )))
+                                                .cursor_pointer()
+                                                .text_color(author_color)
+                                                .hover(|style| style.underline())
+                                                .child(
+                                                    author_label
+                                                        .take()
+                                                        .unwrap_or_else(|| div().into_any_element()),
+                                                )
+                                                .into_any_element(),
+                                        )),
+                                )
+                            })
+                            .when(visual_header, |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_none()
+                                        .items_center()
+                                        .gap(theme_spacing(0.75))
+                                        .min_w_0()
+                                        .child(popout_wrap(
+                                            SharedString::from(format!(
+                                                "author-trigger-{message_id}"
+                                            )),
+                                            div()
+                                                .id(SharedString::from(format!(
+                                                    "author-{message_id}"
+                                                )))
+                                                .cursor_pointer()
+                                                .text_color(author_color)
+                                                .hover(|style| style.underline())
+                                                .child(
+                                                    author_label
+                                                        .take()
+                                                        .unwrap_or_else(|| div().into_any_element()),
+                                                )
+                                                .into_any_element(),
+                                        ))
+                                        .child(
+                                            div()
+                                                .typography(TypographyLevel::BodySm)
+                                                .text_color(text_colors.muted)
+                                                .child("·"),
+                                        )
+                                        .child(
+                                            Tooltip::new(
+                                                SharedString::from(format!(
+                                                    "header-time-{message_id}"
+                                                )),
+                                                crate::components::tooltip::props(full_timestamp(
+                                                    &message.created_at,
+                                                )),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_none()
+                                                    .text_size(px(MESSAGE_TIME_FONT_SIZE))
+                                                    .text_color(text_colors.muted)
+                                                    .child(
+                                                        if account_settings_store::messages(cx)
+                                                            .uses_absolute_timestamps()
+                                                        {
+                                                            compact_time(&message.created_at)
+                                                        } else {
+                                                            header_time(&message.created_at)
+                                                        },
+                                                    ),
+                                            ),
+                                        ),
+                                )
+                            })
+                            .when(!sticker_elements.is_empty(), |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .gap(theme_spacing(1.0))
+                                        .mb(theme_spacing(1.0))
+                                        .children(sticker_elements),
+                                )
+                            })
+                            .children(edit_element)
+                            .when_some(markdown_element, |content, markdown| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(theme_spacing(1.25))
+                                        .when(is_sending, |row| row.opacity(SENDING_OPACITY))
+                                        .child(markdown)
+                                        .children(edited_marker),
+                                )
+                            })
+                            .when(!attachment_elements.is_empty(), |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .items_start()
+                                        .gap(theme_spacing(1.0))
+                                        .pb(theme_spacing(0.25))
+                                        .children(attachment_elements),
+                                )
+                            })
+                            .children(pending_attachments_element)
+                            .when(!embed_elements.is_empty(), |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .pb(theme_spacing(0.25))
+                                        .children(embed_elements),
+                                )
+                            })
+                            .when(!coded_link_elements.is_empty(), |content| {
+                                content.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap(theme_spacing(1.0))
+                                        .pb(theme_spacing(0.25))
+                                        .children(coded_link_elements),
+                                )
+                            })
+                            .when(show_reactions, |content| {
+                                content.child(message_reactions(
+                                    &message_id,
+                                    &reactions,
+                                    on_toggle_reaction,
+                                    &self.rest,
+                                    cx,
+                                ))
+                            }),
+                    ),
+            );
+
+        self.row_frame(index, message_row.into_any_element(), window, cx)
+    }
+
+    pub(super) fn row_frame(
+        &mut self,
+        index: usize,
+        row: AnyElement,
+        window: &mut Window,
+        cx: &App,
+    ) -> AnyElement {
+        let highlight = self
+            .messages
+            .messages()
+            .get(index)
+            .map(|message| message.id.clone())
+            .and_then(|message_id| self.highlight_color(&message_id, window, cx));
+        let messages = self.messages.messages();
+        let message = &messages[index];
+        let show_date_separator =
+            index == 0 || !is_same_local_day(&messages[index - 1].created_at, &message.created_at);
+        let is_group_end = messages
+            .get(index + 1)
+            .is_none_or(|next| !is_same_message_group(message, next));
+        let is_last = index + 1 == messages.len();
+        let show_welcome = index == 0 && !self.messages.has_more_history();
+        let show_history_skeleton = index == 0 && self.messages.has_more_history();
+        let dm_data = show_welcome
+            .then(|| {
+                self.chat_view
+                    .upgrade()
+                    .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx))
+            })
+            .flatten();
+        let separator_label = show_date_separator
+            .then(|| date_separator_label(&message.created_at, Local::now().date_naive()))
+            .flatten();
+        let channel_name = self
+            .channel_label
+            .strip_prefix("# ")
+            .unwrap_or(&self.channel_label)
+            .to_owned();
+        let keyboard_focusable = matches!(
+            message.message_type,
+            MESSAGE_TYPE_DEFAULT | MESSAGE_TYPE_REPLY
+        );
+        let is_focused_message = self.focused_message_id.as_deref() == Some(message.id.as_str());
+        let show_focus_ring =
+            is_focused_message && self.focus_visible && self.message_list_focus.is_focused(window);
+        let focus_bounds = is_focused_message.then(|| self.focused_message_bounds.clone());
+        let focus_message_id = message.id.clone();
+        let primary = cx.theme().colors.primary;
+        let row = div()
+            .relative()
+            .when(keyboard_focusable, |wrapper| {
+                let message_pane = self.weak_self.clone();
+                wrapper.on_mouse_down(
+                    MouseButton::Left,
+                    move |event: &MouseDownEvent, window, cx| {
+                        if event.click_count != 1 {
+                            return;
+                        }
+                        let message_id = focus_message_id.clone();
+                        let _ = message_pane.update(cx, |pane, cx| {
+                            pane.focus_message_with_mouse(message_id, window, cx)
+                        });
+                    },
+                )
+            })
+            .when_some(focus_bounds, |wrapper, bounds| {
+                wrapper.on_children_prepainted(move |children_bounds, _window, _cx| {
+                    bounds.set(children_bounds.first().copied());
+                })
+            })
+            .child(row)
+            .when(show_focus_ring, |wrapper| {
+                wrapper.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(FOCUS_RING_RADIUS))
+                        .border_2()
+                        .border_color(primary),
+                )
+            })
+            .into_any_element();
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(show_history_skeleton, |column| {
+                column.child(
+                    crate::components::skeletons::message_skeleton::message_list_skeleton(
+                        "history",
+                        crate::components::skeletons::message_skeleton::MORE_HISTORY_GROUP_COUNT,
+                    ),
+                )
+            })
+            .when(show_welcome, |column| match &dm_data {
+                Some(data) => column.child(dm_end_message(data, cx).into_any_element()),
+                None => column.child(
+                    space_end_message(&channel_name, self.can_read_history(cx), cx)
+                        .into_any_element(),
+                ),
+            })
+            .when_some(separator_label, |column, label| {
+                column.child(message_date_separator(label, cx))
+            })
+            .child(match highlight {
+                Some(color) => div().bg(color).child(row).into_any_element(),
+                None => row,
+            })
+            .when(is_group_end, |column| {
+                column.pb(px(message_layout(cx).group_gap))
+            })
+            .when(is_last, |column| {
+                column.child(div().h(px(LIST_FOOTER_HEIGHT)))
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_system_message(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let message = &self.messages.messages()[index];
+        let text_colors = cx.theme().typography.colors;
+        let info_color = cx.theme().colors.info;
+        let is_ephemeral = message.is_ephemeral();
+        let ephemeral_id = message.id.clone();
+        let secondary_text = |text: String| {
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(text_colors.secondary)
+                .child(text)
+        };
+        let author_name = message
+            .author
+            .as_ref()
+            .map(|author| author.display_name().to_owned())
+            .unwrap_or_else(|| t("chat:unknown").to_owned());
+        let (info, content): (AnyElement, AnyElement) = if is_call_notice_message(message) {
+            (
+                icon_slot(
+                    SYSTEM_ICON_SIZE,
+                    Icon::new(IconName::PhoneSlash).weight(Weight::Fill),
+                )
+                .into_any_element(),
+                secondary_text(message.content.clone().unwrap_or_default()).into_any_element(),
+            )
+        } else if message.message_type == MESSAGE_TYPE_CHANNEL_PINNED {
+            (
+                icon_slot(
+                    SYSTEM_ICON_SIZE,
+                    Icon::new(IconName::PushPin).weight(Weight::Fill),
+                )
+                .into_any_element(),
+                secondary_text(t_args(
+                    "chat:system.pinnedMessage",
+                    &[("name", &author_name)],
+                ))
+                .into_any_element(),
+            )
+        } else {
+            let content = message.content.clone().unwrap_or_default();
+            let markdown = (!content.is_empty()).then(|| {
+                let blocks = markdown_blocks_for(&mut self.markdown_cache, &message.id, &content);
+                let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
+                    space_roles(&self.chat_view, &self.channel_id, cx)
+                } else {
+                    Vec::new()
+                };
+                let (users, member_names) = mention_users(
+                    &blocks,
+                    self.messages.messages(),
+                    &self.client_state,
+                    &self.channel_id,
+                    cx,
+                );
+                markdown_renderer(
+                    &blocks,
+                    MarkdownContext {
+                        block_effect: None,
+                        on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
+                            self.chat_view.clone(),
+                        )),
+                        key: &message.id,
+                        rest: &self.rest,
+                        users: &users,
+                        member_names: Some(&member_names),
+                        roles: &roles,
+                        text_color: text_colors.primary,
+                        level: None,
+                        emoji_only: is_emoji_only_message(&content),
+                        font_scale: account_settings_store::messages(cx).chat_font_scale,
+                        line_clamp: None,
+                        line_height: None,
+                    },
+                    window,
+                    cx,
+                )
+            });
+            (
+                avatar::user_avatar(
+                    message.author.as_ref(),
+                    &self.rest,
+                    avatar::AVATAR_SIZE_LARGE,
+                    false,
+                    cx,
+                )
+                .into_any_element(),
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_color(text_colors.primary).child(author_name))
+                    .children(markdown)
+                    .when(is_ephemeral, |column| {
+                        column.child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(0.75))
+                                .child(icon_slot(EPHEMERAL_ICON_SIZE, Icon::new(IconName::Eye)))
+                                .child(
+                                    div()
+                                        .typography(TypographyLevel::LabelXs)
+                                        .text_color(text_colors.secondary)
+                                        .child(t("chat:system.ephemeralOnlyYou")),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "dismiss-ephemeral-{ephemeral_id}"
+                                        )))
+                                        .cursor_pointer()
+                                        .text_color(text_colors.accent)
+                                        .hover(|link| link.underline())
+                                        .on_click(cx.listener(move |pane, _event, _window, cx| {
+                                            pane.dismiss_ephemeral(ephemeral_id.clone(), cx);
+                                        }))
+                                        .child(t("chat:system.dismissMessage")),
+                                ),
+                        )
+                    })
+                    .into_any_element(),
+            )
+        };
+        div()
+            .py(px(message_layout(cx).padding_y))
+            .mt(px(message_layout(cx).header_margin_top))
+            .flex()
+            .flex_row()
+            .overflow_hidden()
+            .when(is_ephemeral, |row| {
+                row.border_l_2()
+                    .border_color(info_color)
+                    .bg(linear_gradient(
+                        MENTION_GRADIENT_ANGLE,
+                        linear_color_stop(with_alpha(info_color, MENTION_HIGHLIGHT_ALPHA), 0.0),
+                        linear_color_stop(transparent_black(), 1.0),
+                    ))
+            })
+            .child(
+                div()
+                    .w(px(MESSAGE_INFO_WIDTH))
+                    .flex()
+                    .flex_none()
+                    .flex_row()
+                    .justify_center()
+                    .pt(px(MESSAGE_INFO_PADDING_TOP))
+                    .child(info),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .flex_1()
+                    .min_w_0()
+                    .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                    .child(content),
+            )
+            .into_any_element()
+    }
+}
+
+pub(super) fn toolbar_action(
+    id: String,
+    label: &str,
+    icon: IconName,
+    color: Option<ButtonColor>,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> gpui::AnyElement {
+    let defaults = icon_button::default_props(cx);
+    Tooltip::new(
+        SharedString::from(format!("{id}-tooltip")),
+        TooltipProps {
+            offset: px(TOOLBAR_TOOLTIP_OFFSET),
+            ..crate::components::tooltip::props(label)
+        },
+    )
+    .child(
+        IconButton::new(
+            SharedString::from(id),
+            Icon::new(icon).weight(Weight::Fill),
+            IconButtonProps {
+                size: SizeValue::Size(Size::Sm),
+                color: color.unwrap_or(defaults.color),
+                ..defaults
+            },
+        )
+        .on_click(on_click),
+    )
+    .into_any_element()
+}
+
+pub(super) struct MessageLayout {
+    pub(super) compact: bool,
+    pub(super) padding_y: f32,
+    pub(super) header_margin_top: f32,
+    pub(super) group_gap: f32,
+}
+
+pub(super) fn message_layout(cx: &App) -> MessageLayout {
+    let compact = account_settings_store::messages(cx).is_compact();
+    MessageLayout {
+        compact,
+        padding_y: if compact {
+            COMPACT_PADDING_Y
+        } else {
+            DEFAULT_PADDING_Y
+        },
+        header_margin_top: if compact {
+            COMPACT_HEADER_MARGIN_TOP
+        } else {
+            DEFAULT_HEADER_MARGIN_TOP
+        },
+        group_gap: match mutualzz_ui_core::UiDensityScale::current() {
+            mutualzz_ui_core::UiDensityScale::Compact => COMPACT_DENSITY_GROUP_GAP,
+            mutualzz_ui_core::UiDensityScale::Default => DEFAULT_DENSITY_GROUP_GAP,
+            mutualzz_ui_core::UiDensityScale::Spacious => SPACIOUS_DENSITY_GROUP_GAP,
+        },
+    }
+}
+
+pub(super) fn set_hovered(slot: &mut Option<String>, message_id: &str, hovered: bool) {
+    if hovered {
+        *slot = Some(message_id.to_owned());
+    } else if slot.as_deref() == Some(message_id) {
+        *slot = None;
+    }
+}
+
+pub(super) fn chat_text_size(cx: &App) -> f32 {
+    TypographyLevel::BodyMd.style().font_size * account_settings_store::messages(cx).chat_font_scale
+}
+
+pub(super) fn compact_time(created_at: &str) -> String {
+    local_timestamp(created_at)
+        .map(|timestamp| mutualzz_client::date_format::format_date("h:mm A", &timestamp))
+        .unwrap_or_default()
+}
+
+pub(crate) fn full_timestamp(created_at: &str) -> String {
+    local_timestamp(created_at)
+        .map(|timestamp| {
+            mutualzz_client::date_format::format_date("dddd, MMMM D, YYYY h:mm A", &timestamp)
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn calendar_time(timestamp: DateTime<Local>, today: NaiveDate) -> String {
+    let day_offset = (timestamp.date_naive() - today).num_days();
+    mutualzz_i18n::calendar(
+        day_offset,
+        &mutualzz_client::date_format::calendar_time(&timestamp),
+    )
+}
+
+pub(crate) fn header_time(created_at: &str) -> String {
+    local_timestamp(created_at)
+        .map(|timestamp| calendar_time(timestamp, Local::now().date_naive()))
+        .unwrap_or_default()
+}
+
+pub(super) fn is_same_message_group(
+    previous: &mutualzz_protocol::Message,
+    current: &mutualzz_protocol::Message,
+) -> bool {
+    if previous.author_id != current.author_id
+        || previous.message_type != MESSAGE_TYPE_DEFAULT
+        || current.message_type != MESSAGE_TYPE_DEFAULT
+    {
+        return false;
+    }
+    let (Some(previous_time), Some(current_time)) = (
+        local_timestamp(&previous.created_at),
+        local_timestamp(&current.created_at),
+    ) else {
+        return false;
+    };
+    previous_time.date_naive() == current_time.date_naive()
+        && (current_time - previous_time).num_seconds() <= GROUP_WINDOW_SECONDS
+}
+
+pub(super) type CachedMarkdown = (String, Rc<Vec<MarkdownBlock>>);
+
+pub(super) fn markdown_blocks_for(
+    cache: &mut HashMap<String, CachedMarkdown>,
+    message_id: &str,
+    content: &str,
+) -> Rc<Vec<MarkdownBlock>> {
+    if let Some((cached_content, blocks)) = cache.get(message_id)
+        && cached_content == content
+    {
+        return blocks.clone();
+    }
+    let blocks = Rc::new(parse_markdown(content));
+    cache.insert(message_id.to_owned(), (content.to_owned(), blocks.clone()));
+    blocks
+}
+
+pub(super) fn inlines_have_mentions(inlines: &[MarkdownInline], wanted: &MentionKind) -> bool {
+    inlines.iter().any(|inline| match inline {
+        MarkdownInline::Mention { kind, .. } => kind == wanted,
+        MarkdownInline::Link { children, .. }
+        | MarkdownInline::Color { children, .. }
+        | MarkdownInline::Effect { children, .. }
+        | MarkdownInline::Spoiler(children) => inlines_have_mentions(children, wanted),
+        _ => false,
+    })
+}
+
+pub(super) fn markdown_has_mentions(blocks: &[MarkdownBlock], wanted: &MentionKind) -> bool {
+    blocks.iter().any(|block| match block {
+        MarkdownBlock::Paragraph(inlines)
+        | MarkdownBlock::Inline(inlines)
+        | MarkdownBlock::Heading {
+            children: inlines, ..
+        } => inlines_have_mentions(inlines, wanted),
+        MarkdownBlock::Blockquote(blocks) => markdown_has_mentions(blocks, wanted),
+        MarkdownBlock::List { items, .. } => {
+            items.iter().any(|item| markdown_has_mentions(item, wanted))
+        }
+        MarkdownBlock::Code { .. } | MarkdownBlock::BlankLine => false,
+    })
+}
+
+pub(super) fn space_roles(
+    chat_view: &WeakEntity<crate::routes::authenticated::ChatView>,
+    channel_id: &str,
+    cx: &App,
+) -> Vec<mutualzz_protocol::Role> {
+    chat_view
+        .upgrade()
+        .map(|chat| chat.read(cx).channel_roles(channel_id, cx))
+        .unwrap_or_default()
+}
+
+fn collect_mentioned_users(inlines: &[MarkdownInline], ids: &mut Vec<String>) {
+    for inline in inlines {
+        match inline {
+            MarkdownInline::Mention {
+                kind: MentionKind::User,
+                id,
+            } => {
+                if !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+            MarkdownInline::Link { children, .. }
+            | MarkdownInline::Color { children, .. }
+            | MarkdownInline::Effect { children, .. }
+            | MarkdownInline::Spoiler(children) => collect_mentioned_users(children, ids),
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn mentioned_user_ids(blocks: &[MarkdownBlock]) -> Vec<String> {
+    fn walk(blocks: &[MarkdownBlock], ids: &mut Vec<String>) {
+        for block in blocks {
+            match block {
+                MarkdownBlock::Paragraph(inlines)
+                | MarkdownBlock::Inline(inlines)
+                | MarkdownBlock::Heading {
+                    children: inlines, ..
+                } => collect_mentioned_users(inlines, ids),
+                MarkdownBlock::Blockquote(blocks) => walk(blocks, ids),
+                MarkdownBlock::List { items, .. } => {
+                    for item in items {
+                        walk(item, ids);
+                    }
+                }
+                MarkdownBlock::Code { .. } | MarkdownBlock::BlankLine => {}
+            }
+        }
+    }
+    let mut ids = Vec::new();
+    walk(blocks, &mut ids);
+    ids
+}
+
+pub(super) fn mention_users(
+    blocks: &[MarkdownBlock],
+    messages: &[Message],
+    client_state: &Entity<mutualzz_client::ClientState>,
+    channel_id: &str,
+    cx: &mut App,
+) -> (HashMap<String, User>, HashMap<String, String>) {
+    {
+        let ids = mentioned_user_ids(blocks);
+        let mut users = HashMap::new();
+        let mut member_names = HashMap::new();
+        if ids.is_empty() {
+            return (users, member_names);
+        }
+        let state = client_state.read(cx);
+        let space_id = state
+            .channels
+            .get(channel_id)
+            .and_then(|channel| channel.space_id.clone());
+        let recipients: Vec<User> = state
+            .channels
+            .get(channel_id)
+            .and_then(|channel| channel.recipients.clone())
+            .unwrap_or_default();
+        let mut missing = Vec::new();
+        for id in &ids {
+            let window_member = space_id.as_ref().and_then(|space_id| {
+                state
+                    .member_list_windows
+                    .get(space_id)
+                    .into_iter()
+                    .flat_map(|window| window.rows.iter().flatten())
+                    .find_map(|row| match row {
+                        mutualzz_client::MemberListRow::Member(member) if &member.user_id == id => {
+                            Some(member.as_ref().clone())
+                        }
+                        _ => None,
+                    })
+            });
+            let searched_member = space_id.as_ref().and_then(|space_id| {
+                state
+                    .searched_members
+                    .get(space_id)
+                    .and_then(|members| members.get(id))
+                    .cloned()
+            });
+            let author_message = messages.iter().find(|message| {
+                message
+                    .author
+                    .as_ref()
+                    .is_some_and(|author| &author.id == id)
+            });
+            let user = state
+                .users
+                .get(id)
+                .cloned()
+                .or_else(|| state.current_user.clone().filter(|user| &user.id == id))
+                .or_else(|| {
+                    window_member
+                        .as_ref()
+                        .and_then(|member| member.user.clone())
+                })
+                .or_else(|| {
+                    searched_member
+                        .as_ref()
+                        .and_then(|member| member.user.clone())
+                })
+                .or_else(|| author_message.and_then(|message| message.author.clone()))
+                .or_else(|| recipients.iter().find(|user| &user.id == id).cloned());
+            let nickname = window_member
+                .as_ref()
+                .and_then(|member| member.nickname.clone())
+                .or_else(|| {
+                    searched_member
+                        .as_ref()
+                        .and_then(|member| member.nickname.clone())
+                })
+                .or_else(|| {
+                    author_message
+                        .and_then(|message| message.member.as_ref())
+                        .and_then(|member| member.nickname.clone())
+                })
+                .filter(|nickname| !nickname.is_empty());
+            if let Some(nickname) = nickname {
+                member_names.insert(id.clone(), nickname);
+            }
+            match user {
+                Some(user) => {
+                    users.insert(id.clone(), user);
+                }
+                None => missing.push(id.clone()),
+            }
+        }
+        if let (Some(space_id), false) = (space_id, missing.is_empty()) {
+            crate::stores::member_search::request_members(client_state, &space_id, missing, cx);
+        }
+        (users, member_names)
+    }
+}
+
+const EPHEMERAL_ICON_SIZE: f32 = 14.0;
+
+pub(super) fn is_system_message(message: &Message) -> bool {
+    message.message_type != MESSAGE_TYPE_DEFAULT && message.message_type != MESSAGE_TYPE_REPLY
+}
+
+pub(super) fn is_call_notice_message(message: &Message) -> bool {
+    if message.message_type == MESSAGE_TYPE_CALL_MISSED
+        || message.message_type == MESSAGE_TYPE_CALL_ENDED
+    {
+        return true;
+    }
+    let content = message
+        .content
+        .as_deref()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if content.is_empty() || message.message_type != MESSAGE_TYPE_SYSTEM {
+        return false;
+    }
+    [
+        "call ended",
+        "you missed a call",
+        "missed a call",
+        "missed call",
+    ]
+    .iter()
+    .any(|prefix| {
+        content.starts_with(prefix)
+            && content[prefix.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| !next.is_alphanumeric() && next != '_')
+    })
+}
+
+const PENDING_MAX_WIDTH: f32 = 300.0;
+const PENDING_IMAGE_MAX_HEIGHT: f32 = 200.0;
+const PENDING_IMAGE_RADIUS: f32 = 6.0;
+const PENDING_IMAGE_OPACITY: f32 = 0.5;
+const PENDING_CARD_RADIUS: f32 = 8.0;
+const PENDING_CARD_MIN_WIDTH: f32 = 180.0;
+const PENDING_CARD_PADDING_X: f32 = 10.0;
+const PENDING_CARD_PADDING_Y: f32 = 7.0;
+const PENDING_ICON_BOX: f32 = 30.0;
+const PENDING_ICON_RADIUS: f32 = 6.0;
+const PENDING_ICON_SIZE: f32 = 15.0;
+const PENDING_ICON_BACKGROUND_ALPHA: f32 = 34.0 / 255.0;
+const PENDING_TRACK_ALPHA: f32 = 136.0 / 255.0;
+const PENDING_BAR_HEIGHT: f32 = 3.0;
+const PENDING_BAR_RADIUS: f32 = 2.0;
+const PENDING_BAR_MARGIN_TOP: f32 = 6.0;
+
+fn pending_progress_fill(progress: u8, primary: Hsla) -> gpui::Div {
+    div()
+        .h_full()
+        .w(gpui::relative(f32::from(progress.min(100)) / 100.0))
+        .bg(primary)
+        .rounded(px(PENDING_BAR_RADIUS))
+}
+
+fn pending_attachments_element(
+    attachments: &[mutualzz_client::PendingAttachment],
+    progress: u8,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let colors = theme.colors;
+    let surface = colors.surface.solid();
+    let muted = theme.typography.colors.muted;
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme_spacing(1.0))
+        .pb(theme_spacing(0.25))
+        .children(attachments.iter().map(|attachment| {
+            let preview = attachment
+                .preview_path
+                .clone()
+                .filter(|_| attachment.content_type.starts_with("image/"));
+            match preview {
+                Some(preview_path) => {
+                    let (width, height) = crate::components::message::message_attachment::fit_within(
+                        attachment.preview_size.map(|size| size.0),
+                        attachment.preview_size.map(|size| size.1),
+                        PENDING_MAX_WIDTH,
+                        PENDING_IMAGE_MAX_HEIGHT,
+                    );
+                    paper(
+                        PaperProps {
+                            ..paper::default_props()
+                        },
+                        cx,
+                    )
+                    .relative()
+                    .w_full()
+                    .max_w(px(PENDING_MAX_WIDTH))
+                    .max_h(px(PENDING_IMAGE_MAX_HEIGHT))
+                    .rounded(px(PENDING_IMAGE_RADIUS))
+                    .overflow_hidden()
+                    .child(
+                        gpui::img(preview_path).rounded(px(PENDING_IMAGE_RADIUS))
+                            .w(px(width))
+                            .h(px(height))
+                            .object_fit(gpui::ObjectFit::Contain)
+                            .opacity(PENDING_IMAGE_OPACITY),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(PENDING_BAR_HEIGHT))
+                            .bg(Hsla {
+                                a: PENDING_TRACK_ALPHA,
+                                ..surface
+                            })
+                            .child(pending_progress_fill(progress, colors.primary)),
+                    )
+                    .into_any_element()
+                }
+                None => div()
+                    .relative()
+                    .w_full()
+                    .min_w(px(PENDING_CARD_MIN_WIDTH))
+                    .max_w(px(PENDING_MAX_WIDTH))
+                    .rounded(px(PENDING_CARD_RADIUS))
+                    .border_1()
+                    .border_color(surface)
+                    .px(px(PENDING_CARD_PADDING_X))
+                    .py(px(PENDING_CARD_PADDING_Y))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme_spacing(0.75))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(PENDING_ICON_BOX))
+                                    .rounded(px(PENDING_ICON_RADIUS))
+                                    .bg(Hsla {
+                                        a: PENDING_ICON_BACKGROUND_ALPHA,
+                                        ..colors.info
+                                    })
+                                    .child(
+                                        Icon::new(IconName::File)
+                                            .weight(Weight::Fill)
+                                            .size(px(PENDING_ICON_SIZE))
+                                            .color(colors.info),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .typography(TypographyLevel::BodySm)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .whitespace_nowrap()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .child(attachment.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .typography(TypographyLevel::BodyXs)
+                                            .text_color(muted)
+                                            .child(
+                                                crate::components::message::message_attachment::format_bytes(
+                                                    attachment.size,
+                                                ),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt(px(PENDING_BAR_MARGIN_TOP))
+                            .h(px(PENDING_BAR_HEIGHT))
+                            .rounded(px(PENDING_BAR_RADIUS))
+                            .bg(surface)
+                            .overflow_hidden()
+                            .child(pending_progress_fill(progress, colors.primary)),
+                    )
+                    .into_any_element(),
+            }
+        }))
+        .into_any_element()
+}

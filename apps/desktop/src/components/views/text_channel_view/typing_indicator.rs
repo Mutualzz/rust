@@ -1,0 +1,156 @@
+use super::*;
+use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use mutualzz_i18n::t;
+
+impl MessagePane {
+    pub(super) fn typing_indicator(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !account_settings_store::messages(cx).show_typing_indicators {
+            return None;
+        }
+        let chat = self.chat_view.upgrade()?;
+        let (user_ids, mut users, next_expiry) =
+            chat.read(cx).typing_in_channel(&self.channel_id, cx);
+        if let Some(expires_at) = next_expiry
+            && self.typing_refresh_at != Some(expires_at)
+        {
+            self.typing_refresh_at = Some(expires_at);
+            self._typing_refresh = cx.spawn(async move |pane, cx| {
+                let wait = expires_at.saturating_duration_since(Instant::now());
+                cx.background_executor().timer(wait).await;
+                let _ = pane.update(cx, |pane, cx| {
+                    pane.typing_refresh_at = None;
+                    cx.notify();
+                });
+            });
+        }
+        for author in self
+            .messages
+            .messages()
+            .iter()
+            .filter_map(|message| message.author.as_ref())
+        {
+            users
+                .entry(author.id.clone())
+                .or_insert_with(|| author.clone());
+        }
+        let typists: Vec<User> = user_ids
+            .iter()
+            .filter_map(|user_id| users.get(user_id).cloned())
+            .collect();
+        let segments = typing_segments(typists.len())?;
+        let secondary = cx.theme().typography.colors.secondary;
+        let mut text_parts = Vec::new();
+        for segment in segments {
+            match segment {
+                TypingSegment::Text(text) => {
+                    text_parts.push(div().whitespace_nowrap().child(text).into_any_element())
+                }
+                TypingSegment::Name(index) => {
+                    let Some(user) = typists.get(index) else {
+                        continue;
+                    };
+                    text_parts.push(user_display_name(
+                        UserDisplayNameProps {
+                            id: SharedString::from(format!(
+                                "typing-name-{}-{}",
+                                self.channel_id, user.id
+                            )),
+                            text: user.display_name(),
+                            user_id: Some(&user.id),
+                            style: user.display_name_style.as_ref(),
+                            fallback_color: None,
+                        },
+                        div,
+                        window,
+                        cx,
+                    ));
+                }
+            }
+        }
+        let avatars =
+            typists
+                .iter()
+                .take(TYPING_MAX_AVATARS)
+                .enumerate()
+                .map(|(position, user)| {
+                    div()
+                        .flex_none()
+                        .when(position > 0, |avatar| avatar.ml(theme_spacing(-2.5)))
+                        .child(avatar::user_avatar(
+                            Some(user),
+                            &self.rest,
+                            TYPING_AVATAR_SIZE,
+                            false,
+                            cx,
+                        ))
+                });
+        Some(
+            paper(
+                PaperProps {
+                    elevation: crate::components::paper::embossed(
+                        TYPING_ELEVATION_EMBOSSED,
+                        TYPING_ELEVATION,
+                    ),
+                    ..paper::default_props()
+                },
+                cx,
+            )
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(0.75))
+            .p(theme_spacing(1.25))
+            .rounded_t(px(COMPOSER_RADIUS))
+            .child(div().flex().flex_row().items_center().children(avatars))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .text_size(px(chat_text_size(cx)))
+                    .text_color(secondary)
+                    .children(text_parts),
+            )
+            .into_any_element(),
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum TypingSegment {
+    Name(usize),
+    Text(String),
+}
+
+fn template_segments(template: &str) -> Vec<TypingSegment> {
+    let mut segments = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        let Some(length) = rest[start..].find("}}") else {
+            break;
+        };
+        if start > 0 {
+            segments.push(TypingSegment::Text(rest[..start].to_owned()));
+        }
+        let placeholder = rest[start + 2..start + length].trim();
+        segments.push(TypingSegment::Name(usize::from(placeholder == "name2")));
+        rest = &rest[start + length + 2..];
+    }
+    if !rest.is_empty() {
+        segments.push(TypingSegment::Text(rest.to_owned()));
+    }
+    segments
+}
+
+pub(super) fn typing_segments(count: usize) -> Option<Vec<TypingSegment>> {
+    let key = match count {
+        0 => return None,
+        1 => "chat:typing.one",
+        2 => "chat:typing.two",
+        _ => "chat:typing.many",
+    };
+    Some(template_segments(&t(key)))
+}
