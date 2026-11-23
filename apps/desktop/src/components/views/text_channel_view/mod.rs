@@ -90,7 +90,7 @@ const TYPING_MAX_AVATARS: usize = 3;
 const TYPING_AVATAR_SIZE: f32 = 28.0;
 const TYPING_ELEVATION: u8 = 1;
 const TYPING_ELEVATION_EMBOSSED: u8 = 5;
-const QUICK_DIVIDER_OPACITY: f32 = 0.5;
+pub(crate) const QUICK_DIVIDER_OPACITY: f32 = 0.5;
 const JUMP_HIGHLIGHT_DURATION: Duration = Duration::from_secs(2);
 const JUMP_HIGHLIGHT_ALPHA: u8 = 50;
 const EASE_OUT_X1: f32 = 0.0;
@@ -133,12 +133,12 @@ const HEADER_MAX_HEIGHT: f32 = 47.2;
 const HEADER_ICON_SIZE: f32 = 16.0;
 const TOPIC_DIVIDER_MARGIN: f32 = 8.0;
 const GROUP_WINDOW_SECONDS: i64 = 10 * 60;
-const TOOLBAR_ELEVATION: u8 = 2;
-const TOOLBAR_ELEVATION_EMBOSSED: u8 = 5;
-const TOOLBAR_RADIUS: f32 = 10.0;
-const TOOLBAR_INSET_RIGHT: f32 = 20.0;
-const HEADER_TOOLBAR_TOP: f32 = -36.0;
-const COMPACT_TOOLBAR_TOP: f32 = -16.0;
+pub(crate) const TOOLBAR_ELEVATION: u8 = 2;
+pub(crate) const TOOLBAR_ELEVATION_EMBOSSED: u8 = 5;
+pub(crate) const TOOLBAR_RADIUS: f32 = 10.0;
+pub(crate) const TOOLBAR_INSET_RIGHT: f32 = 20.0;
+pub(crate) const HEADER_TOOLBAR_TOP: f32 = -36.0;
+pub(crate) const COMPACT_TOOLBAR_TOP: f32 = -16.0;
 const TOOLBAR_TOOLTIP_OFFSET: f32 = 16.0;
 const COMPOSER_ELEVATION: u8 = 1;
 const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 12.0;
@@ -1561,6 +1561,7 @@ impl Render for MessagePane {
                                                         .flex_none()
                                                         .whitespace_nowrap()
                                                         .cursor_pointer()
+                                                        .user_select_none()
                                                         .typography(TypographyLevel::BodyXs)
                                                         .font_weight(FontWeight::BOLD)
                                                         .text_color(if reply_mention {

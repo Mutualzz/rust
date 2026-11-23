@@ -210,12 +210,13 @@ impl ChatView {
     pub(super) fn handle_appearance_action(
         &mut self,
         action: AppearanceAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match action {
             AppearanceAction::SelectTheme(theme_id) => self.set_theme(theme_id, cx),
             AppearanceAction::DeleteTheme(theme_id) => self.delete_user_theme(theme_id, cx),
-            AppearanceAction::CreateTheme => self.show_theme_creator(None, false, cx),
+            AppearanceAction::CreateTheme => self.open_theme_creator(None, false, window, cx),
             AppearanceAction::SetPreferEmbossed(value) => self.set_prefer_embossed(value, cx),
             AppearanceAction::SelectIcon(icon) => {
                 self.state

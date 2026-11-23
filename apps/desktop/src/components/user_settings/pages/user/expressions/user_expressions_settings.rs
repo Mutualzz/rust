@@ -107,6 +107,7 @@ pub fn expression_tabs(state: &Entity<ExpressionsPageState>, cx: &App) -> AnyEle
         div()
             .id(SharedString::from(format!("expressions-tab-{label}")))
             .cursor_pointer()
+            .user_select_none()
             .py(px(TAB_PADDING_Y))
             .px(px(TAB_PADDING_X))
             .when(selected, |tab| {

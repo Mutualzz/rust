@@ -101,6 +101,7 @@ fn flat_paper(props: PaperProps, cx: &App) -> Surface {
             shadow: None,
             background: styles.background,
             gradient: styles.gradient,
+            ..SurfaceLayers::default()
         },
     )
 }

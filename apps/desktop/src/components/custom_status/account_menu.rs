@@ -438,6 +438,36 @@ impl Render for AccountMenu {
                 cx,
             ),
         ];
+        let staff_item = mutualzz_client::staff::is_staff(&account).then(|| {
+            self.nav_item(
+                "account-menu-staff-panel",
+                &t("settings:staffPanel"),
+                IconName::Shield,
+                false,
+                |chat, window, cx| {
+                    chat.navigate(
+                        mutualzz_client::navigation::AppRoute::Staff(
+                            mutualzz_client::staff::StaffPage::Home,
+                        ),
+                        window,
+                        cx,
+                    );
+                },
+                cx,
+            )
+        });
+        let staff_divider = staff_item.as_ref().map(|_item| {
+            div()
+                .my(px(NAV_DIVIDER_MARGIN))
+                .opacity(NAV_DIVIDER_OPACITY)
+                .child(divider(
+                    DividerProps {
+                        line_color: DividerColor::Typography(TypographyColor::Muted),
+                        ..DividerProps::default()
+                    },
+                    cx,
+                ))
+        });
         let submenu = self.submenu(cx);
         let close_menu = menu.clone();
         let anchor = self.anchor;
@@ -515,7 +545,9 @@ impl Render for AccountMenu {
                                         cx,
                                     )),
                             )
-                            .children(nav_items),
+                            .children(nav_items)
+                            .children(staff_divider)
+                            .children(staff_item),
                         ),
                 )
                 .with_priority(MENU_PRIORITY),

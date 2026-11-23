@@ -20,6 +20,7 @@ const LEADING_SIZE: f32 = 36.0;
 pub enum ListRowSkeletonLeading {
     #[default]
     None,
+    Avatar,
     Icon,
 }
 
@@ -77,6 +78,17 @@ pub fn list_row_skeleton(
     .gap(theme_spacing(1.5))
     .p(theme_spacing(1.5))
     .rounded(px(ROW_RADIUS))
+    .when(props.leading == ListRowSkeletonLeading::Avatar, |row| {
+        row.child(Skeleton::new(
+            SharedString::from(format!("{id}-{index}-leading")),
+            SkeletonProps {
+                variant: SkeletonVariant::Circular,
+                width: Some(SkeletonLength::Pixels(LEADING_SIZE)),
+                height: Some(LEADING_SIZE),
+                ..SkeletonProps::default()
+            },
+        ))
+    })
     .when(props.leading == ListRowSkeletonLeading::Icon, |row| {
         row.child(Skeleton::new(
             SharedString::from(format!("{id}-{index}-leading")),

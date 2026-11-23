@@ -357,6 +357,7 @@ impl EmojiAutocomplete {
                 shadow: None,
                 background: styles.background,
                 gradient: styles.gradient,
+                ..SurfaceLayers::default()
             },
         )
         .child(row)

@@ -102,6 +102,7 @@ impl ChatView {
         crate::components::window_title_bar::PageTitleBar {
             title: t("settings:profile.customizeProfile").into(),
             back_label: t("settings:profile.close").into(),
+            back_danger: false,
             on_back: Rc::new(move |window, cx| {
                 back_chat.update(cx, |chat, cx| chat.close_profile_editor(window, cx));
             }),

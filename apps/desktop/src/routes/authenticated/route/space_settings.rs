@@ -62,7 +62,7 @@ impl ChatView {
                 match event {
                     SpaceSettingsEvent::Close => chat.close_space_settings(),
                     SpaceSettingsEvent::CreateTheme => {
-                        chat.show_theme_creator(Some(event_space_id.clone()), true, cx)
+                        chat.open_theme_creator(Some(event_space_id.clone()), true, window, cx)
                     }
                     SpaceSettingsEvent::DeleteSpace => chat.confirm_space_action(
                         SpaceConfirmAction::Delete,

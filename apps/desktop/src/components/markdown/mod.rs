@@ -7,4 +7,5 @@ pub mod markdown_input;
 pub mod markdown_renderer;
 pub mod mention;
 pub mod spoiler;
+pub mod tag_picker;
 pub mod text_effect;

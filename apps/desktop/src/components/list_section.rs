@@ -13,6 +13,7 @@ pub fn list_section_header(
 ) -> impl IntoElement {
     div()
         .id(id.into())
+        .user_select_none()
         .flex()
         .flex_row()
         .items_center()

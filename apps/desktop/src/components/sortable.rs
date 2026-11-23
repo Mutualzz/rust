@@ -369,11 +369,12 @@ pub fn pointer_capture(
         move |_bounds, (), window, _cx| {
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble {
+                    window.clear_text_selection();
                     on_move(event.position, window, cx);
                 }
             });
             window.on_mouse_event(move |_event: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble {
+                if phase == DispatchPhase::Capture {
                     on_up(window, cx);
                 }
             });

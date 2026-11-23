@@ -308,6 +308,7 @@ impl MessagePane {
             .child(
                 div()
                     .ml(theme_spacing(0.25))
+                    .user_select_none()
                     .typography(TypographyLevel::BodyXs)
                     .text_color(text_colors.muted)
                     .child("(edited)"),
@@ -1378,7 +1379,7 @@ impl MessagePane {
     }
 }
 
-pub(super) fn toolbar_action(
+pub(crate) fn toolbar_action(
     id: String,
     label: &str,
     icon: IconName,

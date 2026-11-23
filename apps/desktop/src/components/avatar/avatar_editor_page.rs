@@ -69,6 +69,7 @@ pub fn avatar_editor_title_bar(
         center_extra: None,
         title: t("settings:account.editAvatar").into(),
         back_label: t("settings:profile.close").into(),
+        back_danger: false,
         on_back: Rc::new(move |window, cx| {
             back_chat.update(cx, |chat, cx| chat.navigate_to_resume_route(window, cx));
         }),

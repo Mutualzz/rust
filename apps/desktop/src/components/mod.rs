@@ -42,6 +42,7 @@ pub mod smooth_scroll;
 pub mod sortable;
 pub mod space;
 pub mod space_settings;
+pub mod staff;
 pub mod status_badge;
 pub mod theme_creator;
 pub mod toast;

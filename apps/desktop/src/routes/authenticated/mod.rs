@@ -1,5 +1,6 @@
 mod friends;
 mod route;
+pub(crate) mod staff;
 
 pub use route::{
     ChatEvent, ChatView, MenuSpaceMember, ProfilePopoutOpener, SearchSelect, SpaceMenuAnchor,

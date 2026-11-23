@@ -40,6 +40,7 @@ pub fn user_mention(
     );
     div()
         .id(SharedString::from(format!("user-mention-{}", user.id)))
+        .user_select_none()
         .on_mouse_down(gpui::MouseButton::Right, {
             let menu_user = user.clone();
             move |event, window, cx| {
@@ -83,6 +84,7 @@ pub fn user_mention(
 pub fn default_mention(mention_id: &str, cx: &App) -> AnyElement {
     let info = cx.theme().colors.info;
     div()
+        .user_select_none()
         .flex()
         .flex_none()
         .items_center()
@@ -104,6 +106,7 @@ pub fn role_mention(role: &Role, cx: &App) -> AnyElement {
     let text_color = role_color.unwrap_or(cx.theme().typography.colors.primary);
     div()
         .id(SharedString::from(format!("role-mention-{}", role.id)))
+        .user_select_none()
         .flex()
         .flex_none()
         .items_center()

@@ -1,16 +1,19 @@
 use mutualzz_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::{
     AnyElement, Bounds, Context, Entity, Focusable, IntoElement, Pixels, Render, SharedString,
     Size, Window, anchored, deferred, div, point, prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::markdown::MARKDOWN_COLOR_PRESETS;
 use mutualzz_client::markdown::format::{
     BOLD, CODE, FormatEdit, ITALIC, SPOILER, STRIKETHROUGH, UNDERLINE, active_formats,
-    is_blockquote, toggle_blockquote, wrap_selection, wrap_selection_with_color,
+    is_blockquote, toggle_blockquote, wrap_selection, wrap_selection_with_tag,
+};
+use mutualzz_client::markdown::{
+    COLOR_TAG, EFFECT_TAG, MARKDOWN_COLOR_PRESETS, TEXT_EFFECTS, TagDefinition,
 };
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonColor, ButtonProps, DividerColor, DividerOrientation, DividerProps,
@@ -22,6 +25,8 @@ use mutualzz_ui_core::{
 };
 
 use crate::components::button;
+use crate::components::markdown::tag_picker::TagPicker;
+use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::paper::{self, paper};
 use crate::stores::account_settings_store;
 
@@ -40,30 +45,53 @@ const SWATCH_SIZE: f32 = 24.0;
 const SWATCH_RADIUS: f32 = 6.0;
 const SWATCH_BORDER_ALPHA: u8 = 27;
 const DEFAULT_CUSTOM_COLOR: &str = "#ed4245";
+const EFFECT_POPOVER_MAX_WIDTH: f32 = 240.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolbarPicker {
+    Color,
+    Effect,
+}
 
 pub struct HoverToolbar {
     input: Entity<InputState>,
+    tag_picker: Entity<TagPicker>,
     interacting: bool,
-    color_open: bool,
+    open_picker: Option<ToolbarPicker>,
     custom_color: SharedString,
+    effect_hover: Option<(usize, Instant)>,
     last_rect: Option<Bounds<Pixels>>,
     toolbar_size: Rc<Cell<Option<Size<Pixels>>>>,
     color_button_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    effect_button_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl HoverToolbar {
     pub fn new(input: Entity<InputState>, cx: &mut Context<Self>) -> Self {
         cx.observe(&input, |_toolbar, _input, cx| cx.notify())
             .detach();
+        let tag_picker = cx.new(|cx| TagPicker::new(input.clone(), cx));
         Self {
             input,
+            tag_picker,
             interacting: false,
-            color_open: false,
+            open_picker: None,
             custom_color: SharedString::new_static(DEFAULT_CUSTOM_COLOR),
+            effect_hover: None,
             last_rect: None,
             toolbar_size: Rc::new(Cell::new(None)),
             color_button_bounds: Rc::new(Cell::new(None)),
+            effect_button_bounds: Rc::new(Cell::new(None)),
         }
+    }
+
+    fn toggle_picker(&mut self, picker: ToolbarPicker, cx: &mut Context<Self>) {
+        self.open_picker = if self.open_picker == Some(picker) {
+            None
+        } else {
+            Some(picker)
+        };
+        cx.notify();
     }
 
     fn apply(&mut self, edit: Option<FormatEdit>, window: &mut Window, cx: &mut Context<Self>) {
@@ -94,6 +122,23 @@ impl HoverToolbar {
         self.apply(Some(edit), window, cx);
     }
 
+    fn apply_tag(
+        &mut self,
+        tag: &TagDefinition,
+        value: &str,
+        keep_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = self.input.read(cx);
+        let edit = wrap_selection_with_tag(input.text(), input.selected_range(), tag, value);
+        if !keep_open {
+            self.open_picker = None;
+        }
+        self.apply(edit, window, cx);
+        cx.notify();
+    }
+
     fn apply_color(
         &mut self,
         color: &str,
@@ -101,13 +146,137 @@ impl HoverToolbar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = self.input.read(cx);
-        let edit = wrap_selection_with_color(input.text(), input.selected_range(), color);
-        if !keep_open {
-            self.color_open = false;
+        self.apply_tag(&COLOR_TAG, color, keep_open, window, cx);
+    }
+
+    fn popover(
+        &self,
+        id: &'static str,
+        anchor: Bounds<Pixels>,
+        content: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        deferred(
+            anchored()
+                .position(point(
+                    anchor.left() + anchor.size.width / 2.0,
+                    anchor.top() - px(POPOVER_OFFSET),
+                ))
+                .anchor(gpui::Anchor::BottomCenter)
+                .snap_to_window()
+                .child(
+                    ui_paper(
+                        PaperProps {
+                            variant: mutualzz_ui::PaperVariant::Elevation,
+                            elevation: paper::embossed(
+                                TOOLBAR_ELEVATION_EMBOSSED,
+                                TOOLBAR_ELEVATION,
+                            ),
+                            color: ColorValue::Theme(Color::Primary),
+                            surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Popover)),
+                            ..PaperProps::default()
+                        },
+                        cx,
+                    )
+                    .flex_col()
+                    .id(id)
+                    .rounded(px(POPOVER_RADIUS))
+                    .p(theme_spacing(2.0))
+                    .occlude()
+                    .on_hover(cx.listener(|toolbar, hovered: &bool, _window, cx| {
+                        toolbar.interacting = *hovered;
+                        cx.notify();
+                    }))
+                    .child(mutualzz_ui::occluder())
+                    .child(content),
+                ),
+        )
+        .with_priority(TOOLBAR_PRIORITY + 1)
+        .into_any_element()
+    }
+
+    fn effect_popover(
+        &self,
+        anchor: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let effect_color = theme.colors.primary;
+        let base_text_color = theme.typography.colors.primary;
+        let reduced_motion = mutualzz_ui::reduced_motion();
+        let mut needs_frames = false;
+        let options: Vec<AnyElement> = TEXT_EFFECTS
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, effect)| {
+                let kind = TextEffectKind::from_name(effect)?;
+                let paint = EffectPaint {
+                    kind,
+                    effect_color,
+                    base_text_color,
+                    reduced_motion,
+                    hovered_since: self
+                        .effect_hover
+                        .filter(|(hovered, _since)| *hovered == index)
+                        .map(|(_hovered, since)| since),
+                };
+                needs_frames |= paint.needs_frames();
+                let label = t(&format!("common:markdown.effects.{effect}"));
+                let total = label.chars().count();
+                let defaults = button::default_props();
+                Some(
+                    div()
+                        .id(SharedString::from(format!(
+                            "markdown-effect-{effect}-hover"
+                        )))
+                        .on_hover(cx.listener(move |toolbar, hovered: &bool, _window, cx| {
+                            if *hovered {
+                                toolbar.effect_hover = Some((index, Instant::now()));
+                            } else if toolbar
+                                .effect_hover
+                                .is_some_and(|(hovered_index, _since)| hovered_index == index)
+                            {
+                                toolbar.effect_hover = None;
+                            }
+                            cx.notify();
+                        }))
+                        .child(
+                            Button::new(
+                                SharedString::from(format!("markdown-effect-{effect}")),
+                                "",
+                                ButtonProps {
+                                    variant: Variant::Plain,
+                                    shape: ShapeValue::Shape(Shape::Rounded),
+                                    ..defaults
+                                },
+                            )
+                            .content(paint.paint_piece(div, &label, 0, total))
+                            .on_click(cx.listener(
+                                move |toolbar, _event, window, cx| {
+                                    toolbar.apply_tag(&EFFECT_TAG, effect, false, window, cx);
+                                },
+                            )),
+                        )
+                        .into_any_element(),
+                )
+            })
+            .collect();
+        if needs_frames {
+            window.request_animation_frame();
         }
-        self.apply(edit, window, cx);
-        cx.notify();
+        self.popover(
+            "markdown-effect-popover",
+            anchor,
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(theme_spacing(1.0))
+                .max_w(px(EFFECT_POPOVER_MAX_WIDTH))
+                .children(options),
+            cx,
+        )
     }
 
     fn format_button(
@@ -171,98 +340,55 @@ impl HoverToolbar {
                     })),
             )
         });
-        deferred(
-            anchored()
-                .position(point(
-                    anchor.left() + anchor.size.width / 2.0,
-                    anchor.top() - px(POPOVER_OFFSET),
-                ))
-                .anchor(gpui::Anchor::BottomCenter)
-                .snap_to_window()
-                .child(
-                    ui_paper(
-                        PaperProps {
-                            variant: mutualzz_ui::PaperVariant::Elevation,
-                            elevation: paper::embossed(
-                                TOOLBAR_ELEVATION_EMBOSSED,
-                                TOOLBAR_ELEVATION,
-                            ),
-                            color: ColorValue::Theme(Color::Primary),
-                            surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Popover)),
-                            ..PaperProps::default()
-                        },
-                        cx,
-                    )
-                    .flex_col()
-                    .id("markdown-color-popover")
-                    .rounded(px(POPOVER_RADIUS))
-                    .p(theme_spacing(2.0))
-                    .occlude()
-                    .on_hover(cx.listener(|toolbar, hovered: &bool, _window, cx| {
-                        toolbar.interacting = *hovered;
-                        cx.notify();
-                    }))
-                    .child(mutualzz_ui::occluder())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .gap(theme_spacing(2.0))
-                            .min_w(px(POPOVER_MIN_WIDTH))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .gap(theme_spacing(1.0))
-                                    .children(swatches),
-                            )
-                            .child(
-                                InputColor::new(
-                                    "markdown-custom-color",
-                                    self.custom_color.clone(),
-                                    InputColorProps::default(),
-                                )
-                                .on_change(
-                                    move |next, window, cx| {
-                                        toolbar.update(cx, |toolbar, cx| {
-                                            toolbar.custom_color = next.clone();
-                                            toolbar.apply_color(&next, true, window, cx);
-                                        });
-                                    },
-                                ),
-                            ),
-                    ),
-                ),
-        )
-        .with_priority(TOOLBAR_PRIORITY + 1)
-        .into_any_element()
+        let content = div()
+            .flex()
+            .flex_row()
+            .gap(theme_spacing(2.0))
+            .min_w(px(POPOVER_MIN_WIDTH))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme_spacing(1.0))
+                    .children(swatches),
+            )
+            .child(
+                InputColor::new(
+                    "markdown-custom-color",
+                    self.custom_color.clone(),
+                    InputColorProps::default(),
+                )
+                .on_change(move |next, window, cx| {
+                    toolbar.update(cx, |toolbar, cx| {
+                        toolbar.custom_color = next.clone();
+                        toolbar.apply_color(&next, true, window, cx);
+                    });
+                }),
+            );
+        self.popover("markdown-color-popover", anchor, content, cx)
     }
-}
 
-impl Render for HoverToolbar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !account_settings_store::messages(cx).show_markdown_toolbar {
-            self.color_open = false;
-            return div().into_any_element();
-        }
+    fn render_toolbar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let input = self.input.read(cx);
         let text = input.text().to_owned();
         let selection = input.selected_range();
         let has_selection = !selection.is_empty();
         let focused = input.is_focused(window);
         let selection_rect = input.selection_bounds();
-        let keep_open = self.interacting || self.color_open;
+        let keep_open = self.interacting || self.open_picker.is_some();
         if (!has_selection || !focused) && !keep_open {
-            self.color_open = false;
-            return div().into_any_element();
+            self.open_picker = None;
+            return None;
         }
         if has_selection && let Some(rect) = selection_rect {
             self.last_rect = Some(rect);
         }
-        let Some(rect) = self.last_rect else {
-            return div().into_any_element();
-        };
+        let rect = self.last_rect?;
 
         let active = active_formats(&text, selection);
         let quoted = is_blockquote(&text);
@@ -275,9 +401,12 @@ impl Render for HoverToolbar {
 
         let size_cell = self.toolbar_size.clone();
         let color_cell = self.color_button_bounds.clone();
-        let color_anchor = self
-            .color_open
-            .then(|| self.color_button_bounds.get())
+        let effect_cell = self.effect_button_bounds.clone();
+        let color_open = self.open_picker == Some(ToolbarPicker::Color);
+        let effect_open = self.open_picker == Some(ToolbarPicker::Effect);
+        let color_anchor = color_open.then(|| self.color_button_bounds.get()).flatten();
+        let effect_anchor = effect_open
+            .then(|| self.effect_button_bounds.get())
             .flatten();
         let shadow = cx.theme().shadow(TOOLBAR_SHADOW);
 
@@ -359,11 +488,22 @@ impl Render for HoverToolbar {
                         "markdown-color",
                         &t("common:markdown.color"),
                         IconName::Palette,
-                        self.color_open,
-                        |toolbar, _window, cx| {
-                            toolbar.color_open = !toolbar.color_open;
-                            cx.notify();
-                        },
+                        color_open,
+                        |toolbar, _window, cx| toolbar.toggle_picker(ToolbarPicker::Color, cx),
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .on_children_prepainted(move |children_bounds, _window, _cx| {
+                        effect_cell.set(children_bounds.first().copied());
+                    })
+                    .child(self.format_button(
+                        "markdown-effect",
+                        &t("common:markdown.effect"),
+                        IconName::Sparkle,
+                        effect_open,
+                        |toolbar, _window, cx| toolbar.toggle_picker(ToolbarPicker::Effect, cx),
                         cx,
                     )),
             );
@@ -425,12 +565,28 @@ impl Render for HoverToolbar {
             .when(size.is_none(), |placed| placed.invisible())
             .child(toolbar);
 
+        Some(
+            div()
+                .child(
+                    deferred(anchored().position(point(left, top)).child(placed))
+                        .with_priority(TOOLBAR_PRIORITY),
+                )
+                .children(color_anchor.map(|anchor| self.color_popover(anchor, cx)))
+                .children(effect_anchor.map(|anchor| self.effect_popover(anchor, window, cx)))
+                .into_any_element(),
+        )
+    }
+}
+
+impl Render for HoverToolbar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !account_settings_store::messages(cx).show_markdown_toolbar {
+            self.open_picker = None;
+            return div().into_any_element();
+        }
         div()
-            .child(
-                deferred(anchored().position(point(left, top)).child(placed))
-                    .with_priority(TOOLBAR_PRIORITY),
-            )
-            .children(color_anchor.map(|anchor| self.color_popover(anchor, cx)))
+            .children(self.render_toolbar(window, cx))
+            .child(self.tag_picker.clone())
             .into_any_element()
     }
 }

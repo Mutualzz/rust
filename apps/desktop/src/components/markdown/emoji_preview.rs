@@ -221,7 +221,7 @@ fn popup_content(preview: &EmojiPreview, rest: &RestClient, cx: &App) -> AnyElem
                         .child(
                             div()
                                 .typography(TypographyLevel::BodyXs)
-                                .child(texts.from_user),
+                                .child(t(texts.from_user)),
                         )
                         .child(
                             div()

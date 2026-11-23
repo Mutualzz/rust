@@ -1,4 +1,4 @@
-use mutualzz_i18n::{t, t_args};
+use mutualzz_i18n::t;
 use std::rc::Rc;
 
 use gpui::{
@@ -31,6 +31,7 @@ pub type TitleBarAction = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct PageTitleBar {
     pub title: SharedString,
     pub back_label: SharedString,
+    pub back_danger: bool,
     pub on_back: TitleBarAction,
     pub end: Vec<AnyElement>,
     pub center_extra: Option<CenterExtra>,
@@ -173,20 +174,20 @@ impl RenderOnce for WindowTitleBar {
             .as_mut()
             .and_then(|page| page.center_extra.take())
             .map(|build| build(window, cx));
-        let page_back = page.map(|page| (page.back_label, page.on_back));
+        let page_back = page.map(|page| (page.back_label, page.back_danger, page.on_back));
 
         let left = div().relative().flex().flex_1().items_center().when_some(
             chat_view.clone(),
             |left, chat_view| {
                 let navigation = match page_back {
-                    Some((label, on_back)) => no_drag(
+                    Some((label, back_danger, on_back)) => no_drag(
                         Button::new(
                             "page-title-bar-back",
                             label.clone(),
                             ButtonProps {
                                 size: SizeValue::Size(Size::Sm),
                                 variant: Variant::Soft,
-                                color: if label.as_ref() == t("common:close") {
+                                color: if back_danger || label.as_ref() == t("common:close") {
                                     Color::Danger.into()
                                 } else {
                                     Color::Neutral.into()
@@ -221,43 +222,6 @@ impl RenderOnce for WindowTitleBar {
                         ))
                         .into_any_element(),
                 };
-                let creator = crate::stores::theme_creator_store::read(cx);
-                let preview_banner = creator.in_preview.then(|| {
-                    let name = creator.values.name.clone();
-                    let stop_chat = chat_view.clone();
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(theme_spacing(5.0))
-                        .child(
-                            div()
-                                .font_weight(gpui::FontWeight::BOLD)
-                                .ml(theme_spacing(2.0))
-                                .child(if name.is_empty() {
-                                    t("settings:themeCreator.preview.banner")
-                                } else {
-                                    t_args(
-                                        "settings:themeCreator.preview.bannerNamed",
-                                        &[("name", &name)],
-                                    )
-                                }),
-                        )
-                        .child(no_drag(
-                            Button::new(
-                                "theme-preview-stop",
-                                t("settings:themeCreator.preview.stop"),
-                                ButtonProps {
-                                    variant: Variant::Solid,
-                                    color: Color::Danger.into(),
-                                    ..ButtonProps::default()
-                                },
-                            )
-                            .on_click(move |_event, _window, cx| {
-                                stop_chat.update(cx, |chat, cx| chat.stop_theme_preview(cx));
-                            }),
-                        ))
-                });
                 left.child(
                     div()
                         .flex()
@@ -269,8 +233,7 @@ impl RenderOnce for WindowTitleBar {
                         } else {
                             theme_spacing(1.25)
                         })
-                        .child(navigation)
-                        .children(preview_banner),
+                        .child(navigation),
                 )
             },
         );
@@ -426,6 +389,7 @@ impl RenderOnce for WindowTitleBar {
             .flex_col()
             .flex_none()
             .w_full()
+            .user_select_none()
             .children(offline_banner)
             .child(bar)
     }

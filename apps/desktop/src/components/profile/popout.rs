@@ -34,14 +34,14 @@ use crate::components::small_activity_status::{SmallActivityOptions, small_activ
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
 use crate::components::user::user_badges::user_badges;
 
-pub const POPOUT_WIDTH: f32 = 320.0;
+pub const POPOUT_WIDTH: f32 = 360.0;
 const POPOUT_RADIUS: f32 = 12.0;
 const POPOUT_ELEVATION: u8 = 2;
 const POPOUT_ELEVATION_EMBOSSED: u8 = 5;
-const BANNER_HEIGHT: f32 = 96.0;
-const AVATAR_SIZE: f32 = 72.0;
+const BANNER_HEIGHT: f32 = 108.0;
+const AVATAR_SIZE: f32 = 80.0;
 const AVATAR_HOVER_DIM: f32 = 0.1;
-const BANNER_MARGIN_BOTTOM: f32 = 36.0;
+const BANNER_MARGIN_BOTTOM: f32 = 40.0;
 const SCRIM_RADIUS: f32 = 10.0;
 const SCRIM_SURFACE_ALPHA: u8 = 72;
 const SCRIM_BORDER_ALPHA: u8 = 15;

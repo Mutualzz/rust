@@ -626,6 +626,29 @@ impl ChatView {
                 ));
             }
         }
+        let viewer_is_staff = self
+            .state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .is_some_and(mutualzz_client::staff::is_staff);
+        if viewer_is_staff && !is_self {
+            let staff_user_id = user_id.clone();
+            entries.push(ContextMenuEntry::Divider);
+            entries.push(ContextMenuEntry::Item(self.user_menu_item(
+                &t("chat:contextMenu.openInStaffPanel"),
+                cx,
+                move |chat, window, cx| {
+                    chat.navigate(
+                        AppRoute::Staff(mutualzz_client::staff::StaffPage::User(
+                            staff_user_id.clone(),
+                        )),
+                        window,
+                        cx,
+                    );
+                },
+            )));
+        }
         (entries, unknown_membership)
     }
 

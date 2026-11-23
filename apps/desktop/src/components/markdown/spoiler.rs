@@ -90,7 +90,7 @@ pub fn spoiler(
                 std::time::Duration::from_millis(200),
                 mutualzz_ui::css_ease_in_out,
             )
-            .when(!revealed, |content| content.opacity(0.0))
+            .when(!revealed, |content| content.opacity(0.0).user_select_none())
             .child(content),
     )
     .into_any_element()

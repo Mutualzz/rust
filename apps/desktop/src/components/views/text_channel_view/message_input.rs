@@ -783,7 +783,7 @@ impl MessagePane {
                     .flex_wrap()
                     .typography(TypographyLevel::BodyXs)
                     .text_color(text_colors.secondary)
-                    .child(t("chat:composer.editHintEscapeTo"))
+                    .child(format!("{}\u{a0}", t("chat:composer.editHintEscapeTo")))
                     .child(
                         link("edit-cancel", &t("common:cancel"))
                             .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {

@@ -13,6 +13,7 @@ const LABEL_OPACITY: f32 = 0.8;
 const HEADER_MIN_HEIGHT: f32 = 24.0;
 const HINT_ICON_SIZE: f32 = 13.0;
 const HINT_OPACITY: f32 = 0.5;
+const HINT_NUDGE: f32 = -1.0;
 const GROUP_TITLE_SIZE: f32 = 10.5;
 
 pub type InspectorAction = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -106,11 +107,15 @@ pub fn profile_inspector_field(
                         },
                     )
                     .child(
-                        div().flex().opacity(HINT_OPACITY).child(
-                            Icon::new(IconName::Info)
-                                .size(px(HINT_ICON_SIZE))
-                                .color(primary),
-                        ),
+                        div()
+                            .flex()
+                            .opacity(HINT_OPACITY)
+                            .translate(px(0.0), px(HINT_NUDGE))
+                            .child(
+                                Icon::new(IconName::Info)
+                                    .size(px(HINT_ICON_SIZE))
+                                    .color(primary),
+                            ),
                     )
                 }))
                 .child(div().flex_1())

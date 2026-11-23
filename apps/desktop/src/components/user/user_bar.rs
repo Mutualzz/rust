@@ -109,6 +109,7 @@ impl RenderOnce for UserBar {
             cx,
         )
         .id("user-bar-account")
+        .user_select_none()
         .transition_properties(
             &[gpui::TransitionProperty::Background],
             std::time::Duration::from_millis(200),

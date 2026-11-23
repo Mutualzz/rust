@@ -129,6 +129,7 @@ fn sunken_panel(cx: &App) -> Surface {
             shadow: None,
             background,
             gradient,
+            ..SurfaceLayers::default()
         },
     )
 }

@@ -18,6 +18,7 @@ mod settings;
 mod shortcuts;
 mod space_menu;
 mod space_settings;
+mod staff_panel;
 mod status;
 mod theme_creator;
 mod user_menu;
@@ -115,7 +116,6 @@ use crate::stores::space_store::SpaceStore;
 use crate::utils::idle::{AutoIdle, IDLE_POLL_INTERVAL, IdleTransition, system_idle_state};
 
 const RESIZE_HOVER_ELEVATION: u8 = 2;
-const THEME_PREVIEW_ID: &str = "theme-creator-preview";
 
 type AppliedThemeKey = (
     Option<String>,
@@ -188,7 +188,7 @@ pub struct ChatView {
     )>,
     space_unban: Option<space_settings::SpaceUnbanState>,
     theme_creator: Option<(
-        Entity<crate::components::theme_creator::ThemeCreatorModal>,
+        Entity<crate::components::theme_creator::ThemeCreatorPage>,
         gpui::Subscription,
     )>,
     group_dm_edit: Option<(
@@ -299,6 +299,7 @@ pub struct ChatView {
     channel_sortable: crate::components::sortable::SortableList,
     channel_drag_released: bool,
     onboarding_active: bool,
+    staff_panel: Option<Entity<super::staff::StaffPanel>>,
     profile_preview: bool,
     profile_preview_requested: bool,
     user_settings_open: bool,
@@ -694,6 +695,7 @@ impl ChatView {
             channel_sortable: channel_drag::channel_sortable(),
             channel_drag_released: false,
             onboarding_active: false,
+            staff_panel: None,
             profile_preview: false,
             profile_preview_requested: false,
             user_settings_open: false,
@@ -941,6 +943,9 @@ impl ChatView {
         chat: Entity<ChatView>,
         cx: &App,
     ) -> Option<crate::components::window_title_bar::PageTitleBar> {
+        if let Some((page, _subscription)) = &self.theme_creator {
+            return Some(self.theme_creator_title_bar(page, chat, cx));
+        }
         if let Some(editor) = &self.profile_editor {
             return Some(self.profile_editor_title_bar(editor, chat, cx));
         }
@@ -987,6 +992,7 @@ impl ChatView {
                     }),
                     title: t("settings:profile.preview").into(),
                     back_label: t("common:back").into(),
+                    back_danger: false,
                     on_back: Rc::new(move |window, cx| {
                         back_chat.update(cx, |chat, cx| {
                             chat.navigate(
@@ -1033,6 +1039,7 @@ impl ChatView {
                 }),
                 title,
                 back_label: t("common:close").into(),
+                back_danger: false,
                 on_back: Rc::new(move |window, cx| {
                     back_chat.update(cx, |chat, cx| chat.navigate_to_resume_route(window, cx));
                 }),
@@ -1171,33 +1178,14 @@ impl ChatView {
 
 impl ChatView {
     fn apply_app_theme(&mut self, cx: &mut Context<Self>) {
-        let creator = crate::stores::theme_creator_store::read(cx);
-        let preview = creator.previews_app_theme().then(|| {
-            let mut theme = creator.preview_values();
-            if theme.id.is_empty() {
-                theme.id = THEME_PREVIEW_ID.to_owned();
-            }
-            theme
-        });
-        let preview_wallpaper = preview
-            .as_ref()
-            .and(creator.pending_background.as_ref())
-            .map(|pending| pending.path.to_string_lossy().into_owned());
         let state = self.state.read(cx);
-        let mut custom_themes = state.custom_themes.clone();
-        let (user_theme_id, space_theme_id) = match &preview {
-            Some(theme) => {
-                custom_themes.insert(0, theme.clone());
-                (Some(theme.id.clone()), None)
-            }
-            None => (
-                state.current_theme_id.clone(),
-                match &self.selected_section {
-                    Section::Space(space_id) => state.space_theme_id(space_id).map(str::to_owned),
-                    Section::DirectMessages => None,
-                },
-            ),
+        let custom_themes = state.custom_themes.clone();
+        let user_theme_id = state.current_theme_id.clone();
+        let space_theme_id = match &self.selected_section {
+            Section::Space(space_id) => state.space_theme_id(space_id).map(str::to_owned),
+            Section::DirectMessages => None,
         };
+        let preview_wallpaper: Option<String> = None;
         let key = (
             user_theme_id,
             space_theme_id,
@@ -1674,8 +1662,10 @@ impl Render for ChatView {
             )
         });
         let studio_page = studio_page
+            .or_else(|| self.staff_panel.clone().map(IntoElement::into_any_element))
             .or_else(|| self.onboarding_page(cx))
-            .or_else(|| self.profile_editor_page(window, cx));
+            .or_else(|| self.profile_editor_page(window, cx))
+            .or_else(|| self.theme_creator_page(window, cx));
         let studio_page = match studio_page {
             Some(page) => Some(page),
             None => self.feed_page(feed_user_bar, window, cx),
@@ -1901,9 +1891,9 @@ impl Render for ChatView {
                     appearance: self.appearance_values(cx),
                     on_appearance_action: {
                         let appearance_chat = cx.weak_entity();
-                        Rc::new(move |action, _window, cx| {
+                        Rc::new(move |action, window, cx| {
                             let _ = appearance_chat.update(cx, |chat, cx| {
-                                chat.handle_appearance_action(action, cx);
+                                chat.handle_appearance_action(action, window, cx);
                             });
                         })
                     },
@@ -1949,7 +1939,6 @@ impl Render for ChatView {
                     },
                 })
             })
-            .children(self.theme_creator_element(cx))
             .into_any_element()
     }
 }

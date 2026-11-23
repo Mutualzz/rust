@@ -183,7 +183,13 @@ impl ChatView {
             AppRoute::Avatar(method) => Some(AppRoute::Avatar(method)),
             AppRoute::UserProfile(username) => Some(AppRoute::UserProfile(username)),
             AppRoute::ProfileEditor => Some(AppRoute::ProfileEditor),
+            AppRoute::ThemeCreator => Some(AppRoute::ThemeCreator),
             AppRoute::Onboarding => Some(AppRoute::Onboarding),
+            AppRoute::Staff(page) => state
+                .current_user
+                .as_ref()
+                .and_then(|user| mutualzz_client::staff::resolve_staff_page(user, page))
+                .map(AppRoute::Staff),
         }
     }
 
@@ -224,6 +230,8 @@ impl ChatView {
             });
         }
         self.onboarding_active = matches!(route, AppRoute::Onboarding);
+        self.apply_staff_route(route, cx);
+        self.apply_theme_creator_route(route, window, cx);
         self.profile_preview = std::mem::take(&mut self.profile_preview_requested)
             && matches!(route, AppRoute::UserProfile(_));
         let wants_editor = matches!(route, AppRoute::ProfileEditor);
@@ -272,7 +280,9 @@ impl ChatView {
             | AppRoute::Avatar(_)
             | AppRoute::UserProfile(_)
             | AppRoute::ProfileEditor
-            | AppRoute::Onboarding => {}
+            | AppRoute::ThemeCreator
+            | AppRoute::Onboarding
+            | AppRoute::Staff(_) => {}
             AppRoute::DirectMessagesHome => {
                 self.set_section(Section::DirectMessages);
                 self.clear_open_channel(cx);

@@ -283,6 +283,7 @@ pub fn profile_layers_panel(state: &Entity<ProfileEditorState>, cx: &App) -> Any
                 .px(px(ROW_PADDING_X))
                 .rounded(px(ROW_RADIUS))
                 .cursor_pointer()
+                .user_select_none()
                 .relative()
                 .top(offset.y)
                 .opacity(if dragging {

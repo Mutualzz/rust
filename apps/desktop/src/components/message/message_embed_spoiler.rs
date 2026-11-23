@@ -80,7 +80,7 @@ pub fn message_embed_spoiler(
             .child(child),
     )
     .when(!revealed, |spoiler| {
-        spoiler.child(
+        spoiler.user_select_none().child(
             div()
                 .id(cover_id)
                 .absolute()

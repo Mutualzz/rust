@@ -293,6 +293,7 @@ impl AppRoot {
 
 fn wallpaper_layers(url: SharedString, cx: &App) -> gpui::AnyElement {
     let theme = cx.theme();
+    let settings = mutualzz_ui_core::wallpaper_settings(theme);
     div()
         .absolute()
         .inset_0()
@@ -300,7 +301,10 @@ fn wallpaper_layers(url: SharedString, cx: &App) -> gpui::AnyElement {
         .child(
             gpui::img(url)
                 .size_full()
-                .object_fit(gpui::ObjectFit::Cover),
+                .object_fit(gpui::ObjectFit::Cover)
+                .brightness(f32::from(settings.brightness) / 100.0)
+                .saturate(f32::from(settings.saturation) / 100.0)
+                .blur(px(f32::from(settings.blur))),
         )
         .child(
             div()
@@ -350,6 +354,7 @@ impl Render for AppRoot {
                 .size_full()
                 .flex()
                 .flex_col()
+                .on_action(mutualzz_ui::copy_selected_text)
                 .font_family(contexts::app_theme::app_font_family(cx))
                 .typography(TypographyLevel::BodyMd)
                 .letter_spacing(px(0.0))
@@ -463,6 +468,7 @@ fn main() {
             components::views::text_channel_view::bind_keys(cx);
             components::friends::add_friend_tab::bind_keys(cx);
             components::profile::editor::profile_editor_page::bind_keys(cx);
+            components::theme_creator::bind_keys(cx);
             components::post::post_comments::bind_keys(cx);
 
             let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);

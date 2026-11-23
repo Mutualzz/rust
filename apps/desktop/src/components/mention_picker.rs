@@ -355,6 +355,7 @@ impl MentionPicker {
                 shadow: None,
                 background: styles.background,
                 gradient: styles.gradient,
+                ..SurfaceLayers::default()
             },
         )
         .child(element)

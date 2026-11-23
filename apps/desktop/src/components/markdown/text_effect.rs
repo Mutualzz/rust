@@ -120,7 +120,7 @@ impl EffectPaint {
         self.kind.is_animated() && self.animating().is_some()
     }
 
-    fn character_color(&self, position: f32) -> Option<Hsla> {
+    pub fn character_color(&self, position: f32) -> Option<Hsla> {
         match self.kind {
             TextEffectKind::Rainbow => {
                 let slide = animation_fraction(self.animating(), RAINBOW_DURATION)
@@ -141,6 +141,29 @@ impl EffectPaint {
                 ))
             }
             _ => None,
+        }
+    }
+
+    pub fn layers(&self) -> Vec<(f32, f32, Hsla)> {
+        match self.kind {
+            TextEffectKind::Rainbow | TextEffectKind::Shimmer => Vec::new(),
+            TextEffectKind::Shadow => vec![(
+                SHADOW_OFFSET,
+                SHADOW_OFFSET,
+                with_alpha(self.effect_color, SHADOW_ALPHA),
+            )],
+            TextEffectKind::Outline => RING_DIRECTIONS
+                .iter()
+                .map(|(x, y)| {
+                    (
+                        (x * OUTLINE_WIDTH).round(),
+                        (y * OUTLINE_WIDTH).round(),
+                        self.effect_color,
+                    )
+                })
+                .collect(),
+            TextEffectKind::Glow => rings(&GLOW_RINGS, with_alpha(self.effect_color, GLOW_ALPHA)),
+            TextEffectKind::Neon => rings(&NEON_RINGS, self.effect_color),
         }
     }
 
@@ -174,35 +197,7 @@ impl EffectPaint {
                     .child(StyledText::new(text.to_owned()).with_highlights(highlights))
                     .into_any_element()
             }
-            TextEffectKind::Shadow => layered(
-                &styled,
-                text,
-                vec![(
-                    SHADOW_OFFSET,
-                    SHADOW_OFFSET,
-                    with_alpha(self.effect_color, SHADOW_ALPHA),
-                )],
-            ),
-            TextEffectKind::Outline => layered(
-                &styled,
-                text,
-                RING_DIRECTIONS
-                    .iter()
-                    .map(|(x, y)| {
-                        (
-                            (x * OUTLINE_WIDTH).round(),
-                            (y * OUTLINE_WIDTH).round(),
-                            self.effect_color,
-                        )
-                    })
-                    .collect(),
-            ),
-            TextEffectKind::Glow => layered(
-                &styled,
-                text,
-                rings(&GLOW_RINGS, with_alpha(self.effect_color, GLOW_ALPHA)),
-            ),
-            TextEffectKind::Neon => layered(&styled, text, rings(&NEON_RINGS, self.effect_color)),
+            _ => layered(&styled, text, self.layers()),
         }
     }
 }
