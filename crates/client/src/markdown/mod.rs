@@ -5,9 +5,12 @@ mod emoji_data;
 mod emoticons;
 pub mod format;
 pub mod highlight;
+mod input_blocks;
 mod input_code_blocks;
+mod input_decorations;
 mod nodes;
 mod plugins;
+pub mod tag_suggestions;
 mod tags;
 
 use markdown_it::parser::core::CoreRule;
@@ -36,13 +39,18 @@ pub use emoji_data::{
     emoji_for_unicode,
 };
 pub use emoticons::{EmoticonConversion, emoticon_conversion};
+pub use input_blocks::{
+    InputBlock, InputBlockKind, input_block_markers, input_block_prefixes, input_blocks,
+    is_input_block_prefix,
+};
 pub use input_code_blocks::{InputCodeLineKind, input_code_line_kinds, is_line_inside_code_block};
+pub use input_decorations::{InputLeaf, InputLeafSpan, input_leaves};
 use nodes::{
     BareLink, CustomEmojiNode, EmojiNode, EmphasisText, MentionNode, SpoilerNode,
     StrikethroughText, StrongText, TagClose, TagOpen, UnderlineText,
 };
 pub use plugins::TWEMOJI_URL;
-pub use tags::{TEXT_EFFECTS, resolve_markdown_text_effect};
+pub use tags::{COLOR_TAG, EFFECT_TAG, TEXT_EFFECTS, TagDefinition, resolve_markdown_text_effect};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MentionKind {
@@ -530,6 +538,24 @@ mod tests {
                     children: vec![MarkdownInline::Strong("hot".into())]
                 },
                 text("!"),
+            ]
+        );
+    }
+
+    #[test]
+    fn multiple_color_tags_in_one_line() {
+        assert_eq!(
+            paragraph("[color=red]hi[/color] [color=blue]jeff[/color]"),
+            vec![
+                MarkdownInline::Color {
+                    color: "#ed4245".into(),
+                    children: vec![text("hi")]
+                },
+                text(" "),
+                MarkdownInline::Color {
+                    color: "#3498db".into(),
+                    children: vec![text("jeff")]
+                },
             ]
         );
     }

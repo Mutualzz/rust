@@ -448,12 +448,14 @@ pub struct User {
 
 pub const USER_FLAG_VERIFIED: u32 = 1;
 
-pub const USER_BADGE_FLAGS: [(&str, u32); 8] = [
+pub const USER_BADGE_FLAGS: [(&str, u32); 10] = [
     ("Founder", 5),
     ("Staff", 0),
     ("Employee", 30),
     ("Developer", 31),
     ("CommunityHelper", 42),
+    ("Artist", 43),
+    ("Creator", 44),
     ("BugHunter", 41),
     ("Tester", 6),
     ("EarlySupporter", 40),

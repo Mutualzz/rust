@@ -58,13 +58,14 @@ const LIGHT_SEMANTIC: SemanticBases = SemanticBases {
 };
 const CONTRAST_STEP: f64 = 0.03;
 const CONTRAST_MAX_STEPS: u32 = 40;
+const TEXT_CONTRAST_MAX_STEPS: u32 = 100;
+const MUTED_TEXT_MIX: f64 = 0.35;
 const SEMANTIC_MIX: f64 = 0.4;
 const SEMANTIC_LIGHTNESS: f64 = 0.6;
 const DARK_SURFACE_LIGHTEN: f64 = 10.0;
 const LIGHT_SURFACE_LIGHTEN: f64 = 50.0;
 const DARK_NEUTRAL_LIGHTNESS: f64 = 0.85;
 const LIGHT_NEUTRAL_LIGHTNESS: f64 = 0.25;
-const MUTED_ALPHA: f64 = 0.7;
 const FALLBACK_GRADIENT_COLOR: &str = "#808080";
 
 struct SemanticBases {
@@ -270,10 +271,6 @@ impl Chroma {
         let mut hsl = self.hsl();
         hsl[2] = lightness;
         Self::from_hsl(hsl, self.alpha)
-    }
-
-    fn with_alpha(self, alpha: f64) -> Self {
-        Self::clipped(self.red, self.green, self.blue, alpha)
     }
 
     fn mix_lab(self, other: Self, fraction: f64) -> Self {
@@ -608,6 +605,38 @@ fn ensure_contrast(background: Chroma, foreground: Chroma, min_ratio: f64) -> St
     }
 }
 
+fn ensure_contrast_against(color: Chroma, references: &[Chroma], min_ratio: f64) -> String {
+    let lowest_contrast = |candidate: Chroma| {
+        references
+            .iter()
+            .map(|reference| candidate.contrast(*reference))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut lighter = color;
+    let mut darker = color;
+    let mut lighter_steps = 0;
+    let mut darker_steps = 0;
+    while lowest_contrast(lighter) < min_ratio && lighter_steps < TEXT_CONTRAST_MAX_STEPS {
+        lighter = lighter.brighten(CONTRAST_STEP);
+        lighter_steps += 1;
+    }
+    while lowest_contrast(darker) < min_ratio && darker_steps < TEXT_CONTRAST_MAX_STEPS {
+        darker = darker.brighten(-CONTRAST_STEP);
+        darker_steps += 1;
+    }
+    let lighter_passes = lowest_contrast(lighter) >= min_ratio;
+    let darker_passes = lowest_contrast(darker) >= min_ratio;
+    let chosen = match (lighter_passes, darker_passes) {
+        (true, true) if lighter_steps <= darker_steps => lighter,
+        (true, true) => darker,
+        (true, false) => lighter,
+        (false, true) => darker,
+        (false, false) if lowest_contrast(lighter) >= lowest_contrast(darker) => lighter,
+        (false, false) => darker,
+    };
+    chosen.hex()
+}
+
 fn blend_semantic(semantic: &str, theme_base: Chroma) -> Option<Chroma> {
     Some(
         Chroma::parse(semantic)?
@@ -668,9 +697,7 @@ pub fn adapt_colors(
         .saturate(-5.0)
         .with_hsl_lightness(neutral_lightness)
         .hex();
-    let muted = Chroma::parse(&ensure_contrast(text.saturate(-2.0), base, 3.0))?
-        .with_alpha(MUTED_ALPHA)
-        .hex();
+    let text_backgrounds = [base, surface_base];
     Some(AdaptedColors {
         colors: ApiThemeColors {
             common: Some(ApiThemeCommonColors {
@@ -687,24 +714,30 @@ pub fn adapt_colors(
             warning: ensure_contrast(blend_semantic(semantic.warning, base)?, text, 4.5),
         },
         typography: ApiThemeTypographyColors {
-            primary: ensure_contrast(text, base, 4.5),
-            secondary: ensure_contrast(text.brighten(0.5), base, 3.5),
-            accent: ensure_contrast(primary, base, 4.5),
-            muted,
+            primary: ensure_contrast_against(text, &text_backgrounds, 4.5),
+            secondary: ensure_contrast_against(text.brighten(0.5), &text_backgrounds, 4.5),
+            accent: ensure_contrast_against(primary, &text_backgrounds, 4.5),
+            muted: ensure_contrast_against(
+                text.saturate(-2.0).mix_linear(base, MUTED_TEXT_MIX),
+                &text_backgrounds,
+                3.0,
+            ),
         },
     })
 }
 
-pub fn apply_adaptive_theme_values(theme: &ApiTheme, prefers_dark: bool) -> ApiTheme {
+pub fn apply_adaptive_theme_values(theme: &ApiTheme) -> ApiTheme {
+    let generate_dark = is_dark_color(&theme.colors.background);
     let Some(adapted) = adapt_colors(
         &theme.colors.background,
         &theme.colors.primary,
         &theme.typography.colors.primary,
-        prefers_dark,
+        generate_dark,
     ) else {
         return theme.clone();
     };
     let mut adapted_theme = theme.clone();
+    adapted_theme.kind = if generate_dark { "dark" } else { "light" }.to_owned();
     adapted_theme.colors = adapted.colors;
     adapted_theme.typography.colors = adapted.typography;
     adapted_theme
@@ -721,6 +754,63 @@ pub fn is_dark_color(value: &str) -> bool {
         .is_some_and(|(red, green, blue, _alpha)| {
             (red * 2126.0 + green * 7152.0 + blue * 722.0) / 10000.0 < 128.0
         })
+}
+
+pub fn solid_color_stops(value: &str) -> Vec<String> {
+    if is_gradient(value) {
+        gradient_colors(value)
+    } else {
+        vec![value.to_owned()]
+    }
+}
+
+fn stop_position(part: &str) -> Option<f64> {
+    let color = leading_color_token(part);
+    part.trim()[color.len()..]
+        .trim()
+        .strip_suffix('%')
+        .and_then(|percent| percent.trim().parse::<f64>().ok())
+        .map(|percent| percent / 100.0)
+}
+
+pub fn visible_solid_color_stops(value: &str) -> Vec<String> {
+    if !is_gradient(value) {
+        return vec![value.to_owned()];
+    }
+
+    let stops: Vec<(String, Option<f64>)> = gradient_parts(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|part| parse_rgba(leading_color_token(part)).is_some())
+        .map(|part| (leading_color_token(part).to_owned(), stop_position(part)))
+        .collect();
+
+    let Some(positions) = stops
+        .iter()
+        .map(|(_, position)| *position)
+        .collect::<Option<Vec<f64>>>()
+    else {
+        return stops.into_iter().map(|(color, _)| color).collect();
+    };
+
+    let last_index = stops.len().saturating_sub(1);
+    stops
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            let position = positions[*index];
+            let covers_before = *index > 0 && position > positions[index - 1];
+            let covers_after = *index < last_index && positions[index + 1] > position;
+            let first_from_start = *index == 0 && position > 0.0;
+            let last_to_end = *index == last_index && position < 1.0;
+            covers_before || covers_after || first_from_start || last_to_end
+        })
+        .map(|(_, (color, _))| color)
+        .collect()
+}
+
+pub fn contrast_ratio(foreground: &str, background: &str) -> Option<f64> {
+    Some(Chroma::parse(foreground)?.contrast(Chroma::parse(background)?))
 }
 
 pub fn is_gradient_color(value: &str) -> bool {
@@ -778,7 +868,7 @@ mod tests {
                 info: "#00bdc2",
                 success: "#00c187",
                 warning: "#a2571b",
-                text: ["#cdd6f4", "#e6f0ff", "#cba6f7", "#d7d7d7b3"],
+                text: ["#cdd6f4", "#e6f0ff", "#cba6f7", "#aeaeaf"],
             },
         );
     }
@@ -798,7 +888,7 @@ mod tests {
                 info: "#00bbc2",
                 success: "#00c187",
                 warning: "#ae4a06",
-                text: ["#cdd6f4", "#e6f0ff", "#cba6f7", "#d7d7d7b3"],
+                text: ["#cdd6f4", "#e6f0ff", "#cba6f7", "#aeaeaf"],
             },
         );
     }
@@ -818,7 +908,7 @@ mod tests {
                 info: "#5bd7c4",
                 success: "#78ba8e",
                 warning: "#e58f4d",
-                text: ["#222222", "#353535", "#c93a00", "#222222b3"],
+                text: ["#222222", "#353535", "#c93a00", "#8c8a84"],
             },
         );
     }
@@ -838,8 +928,21 @@ mod tests {
                 info: "#00c1c2",
                 success: "#00c18d",
                 warning: "#9c6622",
-                text: ["#e0f7fa", "#faffff", "#00bcd4", "#f3f3f3b3"],
+                text: ["#e0f7fa", "#faffff", "#00bcd4", "#c5c7c8"],
             },
         );
+    }
+
+    #[test]
+    fn adaptive_mode_follows_the_base_color_not_the_system() {
+        let mut theme = crate::theme_creator::base_theme(false);
+        theme.colors.background = "#5a5a5a".to_owned();
+        theme.colors.primary = "#cba6f7".to_owned();
+        theme.typography.colors.primary = "#cdd6f4".to_owned();
+        theme.kind = "light".to_owned();
+        let adapted = apply_adaptive_theme_values(&theme);
+        assert_eq!(adapted.kind, "dark");
+        theme.colors.background = "#f5f0e6".to_owned();
+        assert_eq!(apply_adaptive_theme_values(&theme).kind, "light");
     }
 }

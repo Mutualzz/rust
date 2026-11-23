@@ -18,7 +18,7 @@ static EFFECT_TAG_RE: LazyLock<Regex> =
 pub struct TagDefinition {
     pub name: &'static str,
     pattern: &'static LazyLock<Regex>,
-    resolve: fn(&str) -> Option<String>,
+    pub resolve: fn(&str) -> Option<String>,
 }
 
 pub fn resolve_markdown_text_effect(input: &str) -> Option<String> {
@@ -194,5 +194,7 @@ pub fn process_tags(children: &mut Vec<Node>, definition: &TagDefinition) {
         index += 1;
         match_index += 1;
     }
+
     *children = next;
+    process_tags(children, definition);
 }

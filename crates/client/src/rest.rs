@@ -12,6 +12,8 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+mod staff;
+
 pub(crate) const USER_AGENT: &str = "MutualzzDesktop/0.1";
 
 #[derive(Clone)]
@@ -113,6 +115,8 @@ pub struct Changelog {
     pub image_url: Option<String>,
     #[serde(default)]
     pub desktop_version: Option<String>,
+    #[serde(default)]
+    pub mobile_version: Option<String>,
     pub published_at: String,
 }
 

@@ -32,7 +32,9 @@ pub enum AppRoute {
     Avatar(AvatarEditorMethod),
     UserProfile(String),
     ProfileEditor,
+    ThemeCreator,
     Onboarding,
+    Staff(crate::staff::StaffPage),
 }
 
 pub fn normalize_path(pathname: &str) -> String {
@@ -70,7 +72,9 @@ impl AppRoute {
             Self::Avatar(method) => format!("/avatar?method={}", method.as_query()),
             Self::UserProfile(username) => format!("/users/{}", username.to_lowercase()),
             Self::ProfileEditor => "/profile".to_owned(),
+            Self::ThemeCreator => "/theme-creator".to_owned(),
             Self::Onboarding => "/onboarding".to_owned(),
+            Self::Staff(page) => page.to_path(),
         }
     }
 
@@ -100,7 +104,9 @@ impl AppRoute {
             )))),
             ["users", username] => Some(Self::UserProfile(username.to_lowercase())),
             ["profile"] => Some(Self::ProfileEditor),
+            ["theme-creator"] => Some(Self::ThemeCreator),
             ["onboarding"] => Some(Self::Onboarding),
+            ["staff", rest @ ..] => crate::staff::StaffPage::parse(rest).map(Self::Staff),
             _ => None,
         }
     }
@@ -395,6 +401,11 @@ mod tests {
         );
         assert_eq!(AppRoute::parse("/profile"), Some(AppRoute::ProfileEditor));
         assert_eq!(AppRoute::ProfileEditor.to_path(), "/profile");
+        assert_eq!(
+            AppRoute::parse("/theme-creator"),
+            Some(AppRoute::ThemeCreator)
+        );
+        assert_eq!(AppRoute::ThemeCreator.to_path(), "/theme-creator");
         assert_eq!(AppRoute::parse("/onboarding"), Some(AppRoute::Onboarding));
         assert_eq!(AppRoute::Onboarding.to_path(), "/onboarding");
     }

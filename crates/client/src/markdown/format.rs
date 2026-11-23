@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use super::color::resolve_markdown_text_color;
+use super::tags::TagDefinition;
 
 pub const BOLD: &str = "**";
 pub const ITALIC: &str = "*";
@@ -11,7 +11,6 @@ pub const SPOILER: &str = "||";
 pub const CODE: &str = "`";
 
 const BLOCKQUOTE_PREFIX: &str = "> ";
-const COLOR_CLOSE: &str = "[/color]";
 
 const MARKERS: [(&str, &str); 7] = [
     ("**", BOLD),
@@ -141,43 +140,41 @@ pub fn toggle_blockquote(text: &str, selection: Range<usize>) -> FormatEdit {
     }
 }
 
-fn open_color_tag_before(before: &str) -> Option<(usize, &str)> {
+fn open_tag_before<'text>(before: &'text str, tag_name: &str) -> Option<(usize, &'text str)> {
     let without_bracket = before.strip_suffix(']')?;
-    let open_index = without_bracket.rfind("[color=")?;
-    let lowered_prefix = before[open_index..open_index + "[color=".len()].to_ascii_lowercase();
-    if lowered_prefix != "[color=" {
-        return None;
-    }
-    let value = &without_bracket[open_index + "[color=".len()..];
+    let open_marker = format!("[{tag_name}=");
+    let open_index = without_bracket.to_ascii_lowercase().rfind(&open_marker)?;
+    let value = &without_bracket[open_index + open_marker.len()..];
     if value.is_empty() || value.contains(']') {
         return None;
     }
     Some((open_index, value))
 }
 
-pub fn wrap_selection_with_color(
+pub fn wrap_selection_with_tag(
     text: &str,
     selection: Range<usize>,
-    color_input: &str,
+    tag: &TagDefinition,
+    value_input: &str,
 ) -> Option<FormatEdit> {
     if selection.is_empty() {
         return None;
     }
-    let color = color_input.trim();
-    let resolved = resolve_markdown_text_color(color)?;
+    let value = value_input.trim();
+    let resolved = (tag.resolve)(value)?;
     let selected = text.get(selection.clone())?;
     let before = &text[..selection.start];
     let after = &text[selection.end..];
-    let open_tag = format!("[color={color}]");
+    let open_tag = format!("[{}={value}]", tag.name);
+    let close_tag = format!("[/{}]", tag.name);
 
-    if let (Some((open_index, existing)), true) = (
-        open_color_tag_before(before),
-        after.starts_with(COLOR_CLOSE),
-    ) {
-        let same_color = existing.eq_ignore_ascii_case(color)
-            || resolve_markdown_text_color(existing).as_deref() == Some(resolved.as_str());
-        let rest = &after[COLOR_CLOSE.len()..];
-        if same_color {
+    if let Some((open_index, existing)) = open_tag_before(before, tag.name)
+        && after.starts_with(&close_tag)
+    {
+        let same_value = existing.eq_ignore_ascii_case(value)
+            || (tag.resolve)(existing).as_deref() == Some(resolved.as_str());
+        let rest = &after[close_tag.len()..];
+        if same_value {
             return Some(FormatEdit {
                 text: format!("{}{selected}{rest}", &text[..open_index]),
                 selection: open_index..open_index + selected.len(),
@@ -186,7 +183,7 @@ pub fn wrap_selection_with_color(
         let start = open_index + open_tag.len();
         return Some(FormatEdit {
             text: format!(
-                "{}{open_tag}{selected}{COLOR_CLOSE}{rest}",
+                "{}{open_tag}{selected}{close_tag}{rest}",
                 &text[..open_index]
             ),
             selection: start..start + selected.len(),
@@ -195,7 +192,7 @@ pub fn wrap_selection_with_color(
 
     let start = selection.start + open_tag.len();
     Some(FormatEdit {
-        text: format!("{before}{open_tag}{selected}{COLOR_CLOSE}{after}"),
+        text: format!("{before}{open_tag}{selected}{close_tag}{after}"),
         selection: start..start + selected.len(),
     })
 }
@@ -203,6 +200,7 @@ pub fn wrap_selection_with_color(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::tags::{COLOR_TAG, EFFECT_TAG};
 
     #[test]
     fn active_formats_follow_paired_markers() {
@@ -241,19 +239,48 @@ mod tests {
 
     #[test]
     fn color_tags_wrap_replace_and_unwrap() {
-        let colored = wrap_selection_with_color("hey you", 4..7, "red").unwrap();
+        let colored = wrap_selection_with_tag("hey you", 4..7, &COLOR_TAG, "red").unwrap();
         assert_eq!(colored.text, "hey [color=red]you[/color]");
         assert_eq!(colored.selection, 15..18);
 
-        let recolored =
-            wrap_selection_with_color(&colored.text, colored.selection.clone(), "#3498db").unwrap();
+        let recolored = wrap_selection_with_tag(
+            &colored.text,
+            colored.selection.clone(),
+            &COLOR_TAG,
+            "#3498db",
+        )
+        .unwrap();
         assert_eq!(recolored.text, "hey [color=#3498db]you[/color]");
 
         let removed =
-            wrap_selection_with_color(&colored.text, colored.selection, "#ED4245").unwrap();
+            wrap_selection_with_tag(&colored.text, colored.selection, &COLOR_TAG, "#ED4245")
+                .unwrap();
         assert_eq!(removed.text, "hey you");
         assert_eq!(removed.selection, 4..7);
 
-        assert!(wrap_selection_with_color("abc", 0..3, "notacolor").is_none());
+        assert!(wrap_selection_with_tag("abc", 0..3, &COLOR_TAG, "notacolor").is_none());
+    }
+
+    #[test]
+    fn effect_tags_wrap_replace_and_unwrap() {
+        let glowing = wrap_selection_with_tag("hey you", 4..7, &EFFECT_TAG, "glow").unwrap();
+        assert_eq!(glowing.text, "hey [effect=glow]you[/effect]");
+        assert_eq!(glowing.selection, 17..20);
+
+        let rainbow = wrap_selection_with_tag(
+            &glowing.text,
+            glowing.selection.clone(),
+            &EFFECT_TAG,
+            "rainbow",
+        )
+        .unwrap();
+        assert_eq!(rainbow.text, "hey [effect=rainbow]you[/effect]");
+
+        let removed =
+            wrap_selection_with_tag(&glowing.text, glowing.selection, &EFFECT_TAG, "Glow").unwrap();
+        assert_eq!(removed.text, "hey you");
+        assert_eq!(removed.selection, 4..7);
+
+        assert!(wrap_selection_with_tag("abc", 0..3, &EFFECT_TAG, "sparkle").is_none());
     }
 }

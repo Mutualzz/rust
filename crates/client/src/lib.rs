@@ -41,6 +41,7 @@ mod rest;
 pub mod roles;
 pub mod settings;
 mod snowflake;
+pub mod staff;
 mod state;
 pub mod theme_adaptation;
 pub mod theme_creator;

@@ -1,35 +1,32 @@
 mod base_themes;
+pub mod contrast;
+pub mod preview_data;
+pub mod typography_groups;
+pub mod wallpaper;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use mutualzz_protocol::ApiTheme;
 use serde::{Deserialize, Serialize};
 
 use crate::fonts::{DEFAULT_FONT_FAMILY, extract_primary_font_family};
 use crate::theme_adaptation::{apply_adaptive_theme_values, is_dark_color, is_gradient_color};
+use typography_groups::{TypographyGroup, read_text_scale, scaled_levels};
+use wallpaper::{WallpaperKey, wallpaper_value, with_wallpaper_value, without_wallpaper_value};
+
+const HISTORY_LIMIT: usize = 100;
+const HISTORY_COALESCE: Duration = Duration::from_millis(400);
 
 const BASE_THEME_IDS: [&str; 2] = ["baseDark", "baseLight"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThemeCreatorCategory {
-    General,
-    Colors,
-}
-
-impl ThemeCreatorCategory {
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::General => "settings:themeCreator.categories.general",
-            Self::Colors => "settings:themeCreator.categories.colors",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeCreatorPage {
+    Library,
     Details,
     Base,
+    Wallpaper,
     Feedback,
     Typography,
     Adaptive,
@@ -38,6 +35,8 @@ pub enum ThemeCreatorPage {
 impl ThemeCreatorPage {
     pub fn label_key(self) -> &'static str {
         match self {
+            Self::Library => "settings:themeCreator.pages.library",
+            Self::Wallpaper => "settings:themeCreator.pages.wallpaper",
             Self::Details => "settings:themeCreator.pages.details",
             Self::Base => "settings:themeCreator.pages.base",
             Self::Feedback => "settings:themeCreator.pages.feedback",
@@ -47,20 +46,24 @@ impl ThemeCreatorPage {
     }
 }
 
-pub fn creator_pages(adaptive: bool) -> [(ThemeCreatorCategory, &'static [ThemeCreatorPage]); 2] {
-    let colors: &'static [ThemeCreatorPage] = if adaptive {
-        &[ThemeCreatorPage::Adaptive]
+pub fn rail_pages(adaptive: bool) -> &'static [ThemeCreatorPage] {
+    if adaptive {
+        &[
+            ThemeCreatorPage::Library,
+            ThemeCreatorPage::Details,
+            ThemeCreatorPage::Adaptive,
+            ThemeCreatorPage::Wallpaper,
+        ]
     } else {
         &[
+            ThemeCreatorPage::Library,
+            ThemeCreatorPage::Details,
             ThemeCreatorPage::Base,
+            ThemeCreatorPage::Wallpaper,
             ThemeCreatorPage::Feedback,
             ThemeCreatorPage::Typography,
         ]
-    };
-    [
-        (ThemeCreatorCategory::General, &[ThemeCreatorPage::Details]),
-        (ThemeCreatorCategory::Colors, colors),
-    ]
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,7 +157,6 @@ pub fn serialize_theme(theme: &ApiTheme) -> ApiTheme {
             .and_then(extract_primary_font_family)
             .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_owned()),
     );
-    serialized.typography.levels = None;
     serialized
 }
 
@@ -175,13 +177,21 @@ pub fn theme_payload(theme: &ApiTheme) -> serde_json::Value {
         "type": serialized.kind,
         "style": serialized.style,
         "colors": serialized.colors,
-        "typography": {
-            "fontFamily": serialized.typography.font_family,
-            "colors": serialized.typography.colors,
-        },
+        "typography": typography_payload(&serialized),
         "backgroundImage": serialized.background_image,
         "wallpaper": serialized.wallpaper,
     })
+}
+
+fn typography_payload(theme: &ApiTheme) -> serde_json::Value {
+    let mut typography = serde_json::json!({
+        "fontFamily": theme.typography.font_family,
+        "colors": theme.typography.colors,
+    });
+    if let Some(levels) = &theme.typography.levels {
+        typography["levels"] = serde_json::json!(levels);
+    }
+    typography
 }
 
 pub fn filter_themes<'themes>(
@@ -262,11 +272,8 @@ pub fn background_file(path: &std::path::Path) -> anyhow::Result<crate::AvatarFi
 
 #[derive(Debug, Clone)]
 pub struct ThemeCreatorState {
-    pub current_category: ThemeCreatorCategory,
     pub current_page: ThemeCreatorPage,
     pub values: ApiTheme,
-    pub in_preview: bool,
-    pub theme_before_preview: Option<String>,
     pub filters: Vec<ThemeCreatorFilter>,
     pub loaded_type: ThemeCreatorLoadedType,
     pub errors: HashMap<String, String>,
@@ -274,17 +281,21 @@ pub struct ThemeCreatorState {
     pub space_id: Option<String>,
     pub pending_background: Option<PendingBackground>,
     pub clear_background_image: bool,
+    pub panel_open: bool,
+    baseline: ApiTheme,
+    past: Vec<ApiTheme>,
+    future: Vec<ApiTheme>,
+    last_change_at: Option<Instant>,
     prefers_dark: bool,
 }
 
 impl ThemeCreatorState {
     pub fn new(prefers_dark: bool) -> Self {
+        let values = blank_theme(prefers_dark);
         Self {
-            current_category: ThemeCreatorCategory::General,
             current_page: ThemeCreatorPage::Details,
-            values: blank_theme(prefers_dark),
-            in_preview: false,
-            theme_before_preview: None,
+            baseline: values.clone(),
+            values,
             filters: Vec::new(),
             loaded_type: ThemeCreatorLoadedType::Default,
             errors: HashMap::new(),
@@ -292,20 +303,55 @@ impl ThemeCreatorState {
             space_id: None,
             pending_background: None,
             clear_background_image: false,
+            panel_open: false,
+            past: Vec::new(),
+            future: Vec::new(),
+            last_change_at: None,
             prefers_dark,
         }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.values != self.baseline
+            || self.pending_background.is_some()
+            || self.clear_background_image
+    }
+
+    pub fn mark_saved(&mut self) {
+        self.baseline = self.values.clone();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.past.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.future.is_empty()
+    }
+
+    pub fn toggle_page(&mut self, page: ThemeCreatorPage) {
+        if self.panel_open && self.current_page == page {
+            self.panel_open = false;
+            return;
+        }
+        self.current_page = page;
+        self.panel_open = true;
+    }
+
+    pub fn close_panel(&mut self) {
+        self.panel_open = false;
     }
 
     pub fn name_empty(&self) -> bool {
         self.values.name.trim().is_empty()
     }
 
-    pub fn set_page(&mut self, category: ThemeCreatorCategory, page: ThemeCreatorPage) {
-        self.current_category = category;
-        self.current_page = page;
+    pub fn set_values(&mut self, values: ApiTheme) {
+        self.set_values_at(values, Instant::now());
     }
 
-    pub fn set_values(&mut self, values: ApiTheme) {
+    fn set_values_at(&mut self, values: ApiTheme, now: Instant) {
+        self.record_history(now);
         self.values = serialize_theme(&values);
         self.user_interacted = true;
         if self.loaded_type == ThemeCreatorLoadedType::Default {
@@ -314,28 +360,114 @@ impl ThemeCreatorState {
         self.errors.clear();
     }
 
+    fn record_history(&mut self, now: Instant) {
+        let coalesces = self
+            .last_change_at
+            .is_some_and(|last_change| now.duration_since(last_change) < HISTORY_COALESCE);
+        if !coalesces {
+            self.past.push(self.values.clone());
+            if self.past.len() > HISTORY_LIMIT {
+                self.past.remove(0);
+            }
+        }
+        self.future.clear();
+        self.last_change_at = Some(now);
+    }
+
+    pub fn undo(&mut self) {
+        let Some(previous) = self.past.pop() else {
+            return;
+        };
+        let current = std::mem::replace(&mut self.values, previous);
+        self.future.insert(0, current);
+        self.after_history_step();
+    }
+
+    pub fn redo(&mut self) {
+        if self.future.is_empty() {
+            return;
+        }
+        let next = self.future.remove(0);
+        let current = std::mem::replace(&mut self.values, next);
+        self.past.push(current);
+        self.after_history_step();
+    }
+
+    fn after_history_step(&mut self) {
+        self.last_change_at = None;
+        self.errors.clear();
+    }
+
+    pub fn clear_history(&mut self) {
+        self.past.clear();
+        self.future.clear();
+        self.last_change_at = None;
+    }
+
     pub fn update_values(&mut self, update: impl FnOnce(&mut ApiTheme)) {
         let mut values = self.values.clone();
         update(&mut values);
         self.set_values(values);
     }
 
-    pub fn set_adaptive(&mut self, adaptive: bool) {
-        self.update_values(|values| values.adaptive = adaptive);
-        self.set_page(ThemeCreatorCategory::General, ThemeCreatorPage::Details);
+    pub fn set_background(&mut self, color: String) {
+        self.set_values(with_background(&self.values, color));
+    }
+
+    pub fn wallpaper_value(&self, key: WallpaperKey) -> Option<u8> {
+        wallpaper_value(self.values.wallpaper.as_ref(), key)
+    }
+
+    pub fn set_wallpaper_value(&mut self, key: WallpaperKey, value: u8) {
+        let wallpaper = with_wallpaper_value(self.values.wallpaper.as_ref(), key, value);
+        self.update_values(|values| values.wallpaper = Some(wallpaper));
+    }
+
+    pub fn reset_wallpaper_value(&mut self, key: WallpaperKey) {
+        let wallpaper = without_wallpaper_value(self.values.wallpaper.as_ref(), key);
+        self.update_values(|values| values.wallpaper = wallpaper);
+    }
+
+    pub fn text_scale(&self, group: TypographyGroup) -> u32 {
+        read_text_scale(self.values.typography.levels.as_ref(), group)
+    }
+
+    pub fn set_text_scale(&mut self, group: TypographyGroup, scale_percent: u32) {
+        let levels = scaled_levels(self.values.typography.levels.as_ref(), group, scale_percent);
+        self.update_values(|values| values.typography.levels = Some(levels));
+    }
+
+    pub fn set_space_id(&mut self, space_id: Option<String>) {
+        if self.space_id == space_id {
+            return;
+        }
+        self.space_id = space_id;
+        self.reset_to_base_theme();
+    }
+
+    pub fn open_theme(&mut self, theme: &ApiTheme, source: ThemeCreatorLoadedType) {
+        self.loaded_type = source;
+        self.load_values(theme);
+    }
+
+    pub fn adapted_values(&self) -> ApiTheme {
+        apply_adaptive_theme_values(&self.values)
     }
 
     pub fn reset_to_base_theme(&mut self) {
+        self.clear_history();
         self.values = blank_theme(self.prefers_dark);
         self.loaded_type = ThemeCreatorLoadedType::Default;
         self.user_interacted = false;
         self.errors.clear();
-        self.set_page(ThemeCreatorCategory::General, ThemeCreatorPage::Details);
+        self.current_page = ThemeCreatorPage::Details;
         self.clear_pending_background();
+        self.mark_saved();
     }
 
     pub fn load_values(&mut self, theme: &ApiTheme) {
         self.clear_pending_background();
+        self.clear_history();
         if self.loaded_type == ThemeCreatorLoadedType::Default {
             let mut values = serialize_theme(theme);
             values.id = String::new();
@@ -343,22 +475,11 @@ impl ThemeCreatorState {
             values.description = Some(String::new());
             self.values = values;
             self.user_interacted = false;
-            return;
+        } else {
+            self.values = serialize_theme(theme);
+            self.user_interacted = true;
         }
-        self.values = serialize_theme(theme);
-        self.user_interacted = true;
-    }
-
-    pub fn reset_values(&mut self) {
-        self.reset_to_base_theme();
-        self.theme_before_preview = None;
-        self.in_preview = false;
-    }
-
-    pub fn reset(&mut self) {
-        self.reset_values();
-        self.filters.clear();
-        self.loaded_type = ThemeCreatorLoadedType::Default;
+        self.mark_saved();
     }
 
     pub fn toggle_filter(&mut self, filter: ThemeCreatorFilter) {
@@ -398,10 +519,7 @@ impl ThemeCreatorState {
 
     pub fn preview_values(&self) -> ApiTheme {
         let mut values = if self.values.adaptive {
-            serialize_theme(&apply_adaptive_theme_values(
-                &self.values,
-                self.prefers_dark,
-            ))
+            serialize_theme(&apply_adaptive_theme_values(&self.values))
         } else {
             self.values.clone()
         };
@@ -413,35 +531,10 @@ impl ThemeCreatorState {
 
     pub fn save_values(&self) -> ApiTheme {
         if self.values.adaptive {
-            serialize_theme(&apply_adaptive_theme_values(
-                &self.values,
-                self.prefers_dark,
-            ))
+            serialize_theme(&apply_adaptive_theme_values(&self.values))
         } else {
             serialize_theme(&self.values)
         }
-    }
-
-    pub fn start_preview(&mut self, current_theme_id: Option<String>) {
-        if self.in_preview {
-            return;
-        }
-        if self.theme_before_preview.is_none() {
-            self.theme_before_preview = current_theme_id;
-        }
-        self.in_preview = true;
-    }
-
-    pub fn stop_preview(&mut self) -> Option<String> {
-        if !self.in_preview {
-            return None;
-        }
-        self.in_preview = false;
-        self.theme_before_preview.take()
-    }
-
-    pub fn previews_app_theme(&self) -> bool {
-        self.in_preview && self.space_id.is_none()
     }
 }
 
@@ -625,5 +718,116 @@ mod tests {
         assert!(!keys.contains(&"id"));
         assert_eq!(payload["typography"]["fontFamily"], "Rubik");
         assert_eq!(payload["wallpaper"], serde_json::Value::Null);
+    }
+
+    fn renamed(state: &mut ThemeCreatorState, name: &str, now: Instant) {
+        let mut values = state.values.clone();
+        values.name = name.to_owned();
+        state.set_values_at(values, now);
+    }
+
+    #[test]
+    fn changes_within_the_coalesce_window_undo_as_one_step() {
+        let mut state = ThemeCreatorState::new(true);
+        let start = Instant::now();
+        renamed(&mut state, "A", start);
+        renamed(&mut state, "AB", start + Duration::from_millis(100));
+        renamed(&mut state, "ABC", start + Duration::from_millis(300));
+        renamed(&mut state, "Later", start + Duration::from_millis(900));
+        state.undo();
+        assert_eq!(state.values.name, "ABC");
+        state.undo();
+        assert_eq!(state.values.name, "");
+        assert!(!state.can_undo());
+        state.redo();
+        state.redo();
+        assert_eq!(state.values.name, "Later");
+        assert!(!state.can_redo());
+    }
+
+    #[test]
+    fn a_new_edit_clears_redo_and_history_is_capped() {
+        let mut state = ThemeCreatorState::new(true);
+        let start = Instant::now();
+        for step in 0..(HISTORY_LIMIT + 20) {
+            renamed(
+                &mut state,
+                &step.to_string(),
+                start + Duration::from_secs(step as u64),
+            );
+        }
+        assert_eq!(state.past.len(), HISTORY_LIMIT);
+        state.undo();
+        assert!(state.can_redo());
+        renamed(&mut state, "fresh", start + Duration::from_secs(10_000));
+        assert!(!state.can_redo());
+    }
+
+    #[test]
+    fn loading_or_resetting_clears_history_and_marks_the_baseline() {
+        let mut state = ThemeCreatorState::new(true);
+        state.update_values(|values| values.name = "Edited".to_owned());
+        assert!(state.is_dirty());
+        state.open_theme(
+            &named("Ocean", "7", "dark", "normal", false),
+            ThemeCreatorLoadedType::Custom,
+        );
+        assert!(!state.can_undo());
+        assert!(!state.is_dirty());
+        state.set_pending_background(Some(PathBuf::from("wall.png")));
+        assert!(state.is_dirty());
+        state.reset_to_base_theme();
+        assert!(!state.is_dirty());
+        assert_eq!(state.values.id, "");
+    }
+
+    #[test]
+    fn rail_pages_toggle_the_side_panel() {
+        let mut state = ThemeCreatorState::new(true);
+        assert!(!state.panel_open);
+        state.toggle_page(ThemeCreatorPage::Wallpaper);
+        assert!(state.panel_open);
+        assert_eq!(state.current_page, ThemeCreatorPage::Wallpaper);
+        state.toggle_page(ThemeCreatorPage::Library);
+        assert!(state.panel_open);
+        state.toggle_page(ThemeCreatorPage::Library);
+        assert!(!state.panel_open);
+        assert!(rail_pages(true).contains(&ThemeCreatorPage::Wallpaper));
+        assert!(!rail_pages(true).contains(&ThemeCreatorPage::Base));
+    }
+
+    #[test]
+    fn switching_space_context_starts_from_the_base_theme() {
+        let mut state = ThemeCreatorState::new(true);
+        state.open_theme(
+            &named("Space", "9", "dark", "normal", false),
+            ThemeCreatorLoadedType::Custom,
+        );
+        state.set_space_id(None);
+        assert_eq!(state.values.id, "9");
+        state.set_space_id(Some("5".to_owned()));
+        assert_eq!(state.values.id, "");
+        assert_eq!(state.space_id.as_deref(), Some("5"));
+    }
+
+    #[test]
+    fn wallpaper_and_text_scale_edits_are_undoable_and_saved() {
+        let mut state = ThemeCreatorState::new(true);
+        state.set_wallpaper_value(WallpaperKey::Blur, 12);
+        assert_eq!(state.wallpaper_value(WallpaperKey::Blur), Some(12));
+        state.reset_wallpaper_value(WallpaperKey::Blur);
+        assert_eq!(state.values.wallpaper, None);
+        state.clear_history();
+        state.set_text_scale(TypographyGroup::Body, 110);
+        assert_eq!(state.text_scale(TypographyGroup::Body), 110);
+        let payload = theme_payload(&state.values);
+        assert_eq!(payload["typography"]["levels"]["body-md"]["fontSize"], 18.0);
+        state.undo();
+        assert_eq!(state.text_scale(TypographyGroup::Body), 100);
+        assert!(
+            theme_payload(&state.values)["typography"]
+                .get("levels")
+                .is_none()
+        );
     }
 }
