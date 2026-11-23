@@ -1,107 +1,96 @@
-use gpui::{AnyElement, Context, IntoElement, Window};
-use gpui_phosphor::IconName;
+use gpui::{AnyElement, App};
 use mutualzz_i18n::t;
-use mutualzz_ui::ActiveTheme;
+use mutualzz_protocol::ApiThemeColors;
 
-use super::super::super::ThemeCreatorModal;
-use super::super::{ColorField, color_field, description_with_hints, hint_line, page_column};
+use super::super::{ColorField, color_field, hint_lines, page_stack};
+use crate::components::profile::editor::profile_inspector_field::profile_inspector_group;
 use crate::stores::theme_creator_store;
 
-impl ThemeCreatorModal {
-    pub(in crate::components::theme_creator) fn colors_feedback_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let info = cx.theme().colors.info;
-        let values = theme_creator_store::read(cx).values.colors.clone();
-        let plain = |key: &str| Some(t(key).into_any_element());
-        page_column(vec![
+type ColorSlot = fn(&mut ApiThemeColors) -> &mut String;
+
+const STATUS_COLORS: [(&str, &str, &str, ColorSlot); 4] = [
+    (
+        "theme-creator-success",
+        "settings:themeCreator.colors.success",
+        "settings:themeCreator.colors.successDescription",
+        |colors| &mut colors.success,
+    ),
+    (
+        "theme-creator-danger",
+        "settings:themeCreator.colors.danger",
+        "settings:themeCreator.colors.dangerDescription",
+        |colors| &mut colors.danger,
+    ),
+    (
+        "theme-creator-warning",
+        "settings:themeCreator.colors.warning",
+        "settings:themeCreator.colors.warningDescription",
+        |colors| &mut colors.warning,
+    ),
+    (
+        "theme-creator-info",
+        "settings:themeCreator.colors.info",
+        "settings:themeCreator.colors.infoDescription",
+        |colors| &mut colors.info,
+    ),
+];
+
+pub(in crate::components::theme_creator) fn colors_feedback_page(cx: &App) -> AnyElement {
+    let mut colors = theme_creator_store::read(cx).values.colors.clone();
+    let status_fields = STATUS_COLORS
+        .into_iter()
+        .map(|(id, label_key, hint_key, slot)| {
             color_field(
                 ColorField {
+                    id,
+                    label: t(label_key),
+                    hint: t(hint_key),
+                    value: slot(&mut colors).clone(),
                     allow_gradient: false,
-                    id: "theme-creator-primary",
-                    label_key: "settings:themeCreator.colors.primary",
-                    description: Some(description_with_hints(
-                        t("settings:themeCreator.colors.primaryDescription"),
-                        vec![hint_line(
-                            IconName::Info,
-                            info,
-                            t("settings:themeCreator.colors.primaryIconsHint"),
-                        )],
-                    )),
-                    required: true,
-                    value: values.primary.clone(),
+                    warning: None,
                 },
-                |theme, color| theme.colors.primary = color,
-                window,
+                move |state, color| state.update_values(|values| *slot(&mut values.colors) = color),
+                cx,
+            )
+        })
+        .collect();
+    page_stack(
+        4.0,
+        vec![
+            profile_inspector_group(
+                t("settings:themeCreator.groups.brand"),
+                vec![
+                    color_field(
+                        ColorField {
+                            id: "theme-creator-primary",
+                            label: t("settings:themeCreator.colors.primary"),
+                            hint: hint_lines(&[
+                                "settings:themeCreator.colors.primaryDescription",
+                                "settings:themeCreator.colors.primaryIconsHint",
+                            ]),
+                            value: colors.primary.clone(),
+                            allow_gradient: false,
+                            warning: None,
+                        },
+                        |state, color| state.update_values(|values| values.colors.primary = color),
+                        cx,
+                    ),
+                    color_field(
+                        ColorField {
+                            id: "theme-creator-neutral",
+                            label: t("settings:themeCreator.colors.neutral"),
+                            hint: t("settings:themeCreator.colors.neutralDescription"),
+                            value: colors.neutral.clone(),
+                            allow_gradient: false,
+                            warning: None,
+                        },
+                        |state, color| state.update_values(|values| values.colors.neutral = color),
+                        cx,
+                    ),
+                ],
                 cx,
             ),
-            color_field(
-                ColorField {
-                    allow_gradient: false,
-                    id: "theme-creator-neutral",
-                    label_key: "settings:themeCreator.colors.neutral",
-                    description: plain("settings:themeCreator.colors.neutralDescription"),
-                    required: true,
-                    value: values.neutral.clone(),
-                },
-                |theme, color| theme.colors.neutral = color,
-                window,
-                cx,
-            ),
-            color_field(
-                ColorField {
-                    allow_gradient: false,
-                    id: "theme-creator-success",
-                    label_key: "settings:themeCreator.colors.success",
-                    description: plain("settings:themeCreator.colors.successDescription"),
-                    required: true,
-                    value: values.success.clone(),
-                },
-                |theme, color| theme.colors.success = color,
-                window,
-                cx,
-            ),
-            color_field(
-                ColorField {
-                    allow_gradient: false,
-                    id: "theme-creator-danger",
-                    label_key: "settings:themeCreator.colors.danger",
-                    description: plain("settings:themeCreator.colors.dangerDescription"),
-                    required: false,
-                    value: values.danger.clone(),
-                },
-                |theme, color| theme.colors.danger = color,
-                window,
-                cx,
-            ),
-            color_field(
-                ColorField {
-                    allow_gradient: false,
-                    id: "theme-creator-warning",
-                    label_key: "settings:themeCreator.colors.warning",
-                    description: plain("settings:themeCreator.colors.warningDescription"),
-                    required: false,
-                    value: values.warning.clone(),
-                },
-                |theme, color| theme.colors.warning = color,
-                window,
-                cx,
-            ),
-            color_field(
-                ColorField {
-                    allow_gradient: false,
-                    id: "theme-creator-info",
-                    label_key: "settings:themeCreator.colors.info",
-                    description: plain("settings:themeCreator.colors.infoDescription"),
-                    required: false,
-                    value: values.info.clone(),
-                },
-                |theme, color| theme.colors.info = color,
-                window,
-                cx,
-            ),
-        ])
-    }
+            profile_inspector_group(t("settings:themeCreator.groups.status"), status_fields, cx),
+        ],
+    )
 }

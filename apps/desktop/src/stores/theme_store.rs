@@ -6,9 +6,9 @@ use mutualzz_protocol::{ApiTheme, ApiTypographyLevel};
 use mutualzz_themes::{ThemePlatform, build_built_in_themes};
 use mutualzz_ui_core::{
     ColorLike, CommonColors, GradientStop, LinearGradient, Theme, ThemeColors, ThemeKind,
-    ThemeStyle, ThemeTypography, TypographyColors, TypographyLevel, TypographyLevels,
-    TypographyStyle, base_dark_theme, base_light_theme, is_valid_gradient, parse_css_color,
-    parse_linear_gradient,
+    ThemeStyle, ThemeTypography, ThemeWallpaper, TypographyColors, TypographyLevel,
+    TypographyLevels, TypographyStyle, base_dark_theme, base_light_theme, is_valid_gradient,
+    parse_css_color, parse_linear_gradient,
 };
 
 static BUILT_IN_THEMES: LazyLock<Vec<Theme>> =
@@ -254,7 +254,28 @@ pub fn build_custom_theme(api: &ApiTheme) -> Theme {
             },
             ..base.typography
         },
+        wallpaper: api.wallpaper.as_ref().map(theme_wallpaper_from_json),
         ..base
+    }
+}
+
+fn theme_wallpaper_from_json(value: &serde_json::Value) -> ThemeWallpaper {
+    let setting = |key: &str| {
+        value
+            .get(key)
+            .and_then(serde_json::Value::as_f64)
+            .map(|number| number.round().clamp(0.0, 255.0) as u8)
+    };
+    ThemeWallpaper {
+        brightness: setting("brightness"),
+        saturation: setting("saturation"),
+        overlay: setting("overlay"),
+        chrome: setting("chrome"),
+        content: setting("content"),
+        card: setting("card"),
+        popout: setting("popout"),
+        composer: setting("composer"),
+        blur: setting("blur"),
     }
 }
 
