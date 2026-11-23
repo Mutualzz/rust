@@ -12,10 +12,10 @@ flate2 = "1.1"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 two-face = { version = "0.5", default-features = false, features = ["syntect-default-fancy"] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "192c5c07a060136045a5d5a4560f5863ce76fc7b" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "192c5c07a060136045a5d5a4560f5863ce76fc7b" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "192c5c07a060136045a5d5a4560f5863ce76fc7b" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "192c5c07a060136045a5d5a4560f5863ce76fc7b" }
 gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -125,4 +125,4 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "8259340dc1dacfde29320ce087f91087f4288aff", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "192c5c07a060136045a5d5a4560f5863ce76fc7b", version = "=0.2.2" }
