@@ -71,6 +71,8 @@ pub struct TooltipProps {
     pub border_color: Option<Hsla>,
     pub disable_shadow: bool,
     pub typography_level: TypographyLevel,
+    pub follow_cursor: bool,
+    pub unstyled: bool,
 }
 
 impl TooltipProps {
@@ -90,6 +92,8 @@ impl TooltipProps {
             border_color: None,
             disable_shadow: false,
             typography_level: TypographyLevel::BodyXs,
+            follow_cursor: false,
+            unstyled: false,
         }
     }
 }

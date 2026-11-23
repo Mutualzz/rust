@@ -1,9 +1,17 @@
 use std::collections::HashMap;
 
-use gpui::{AvailableSpace, Font, Hsla, Size as GpuiSize, TextStyle, TruncateFrom, px};
+use gpui::{
+    AvailableSpace, BorderStyle, Corners, Edges, Font, Hsla, Size as GpuiSize, TextStyle,
+    TruncateFrom, px, quad, transparent_black,
+};
+
+use super::decorations::{
+    InlineBox, InputLineStyle, InputTextMetrics, TextLayer, inline_boxes, text_layers,
+};
 
 const MARKDOWN_PLACEHOLDER_OPACITY: f32 = 0.75;
 const PLACEHOLDER_ELLIPSIS: &str = "…";
+const BOX_BORDER_WIDTH: f32 = 1.0;
 
 use super::*;
 
@@ -20,6 +28,12 @@ enum RowItem {
     },
 }
 
+struct RowBox {
+    left: Pixels,
+    right: Pixels,
+    style: InlineBox,
+}
+
 struct Row {
     start: usize,
     end: usize,
@@ -27,15 +41,23 @@ struct Row {
     soft: bool,
     top: Pixels,
     height: Pixels,
+    left: Pixels,
+    font_size: Pixels,
+    line_height: Pixels,
     items: Vec<RowItem>,
+    boxes: Vec<RowBox>,
 }
 
 impl Row {
     fn width(&self) -> Pixels {
-        self.items.last().map_or(px(0.0), |item| match item {
+        let item_right = self.items.last().map_or(self.left, |item| match item {
             RowItem::Text { line, x, .. } => *x + line.width,
             RowItem::Atom { x, size, .. } => *x + size.width,
-        })
+        });
+        self.boxes
+            .iter()
+            .map(|row_box| row_box.right)
+            .fold(item_right, Pixels::max)
     }
 
     fn x_for_offset(&self, offset: usize) -> Pixels {
@@ -65,7 +87,7 @@ impl Row {
             match item {
                 RowItem::Text { range, line, x } => {
                     if target < *x + line.width {
-                        let local = line.closest_index_for_x(target - *x);
+                        let local = line.closest_index_for_x((target - *x).max(px(0.0)));
                         return (range.start + local).min(self.caret_end);
                     }
                 }
@@ -93,6 +115,21 @@ struct AtomSize {
 enum Piece {
     Text(Range<usize>),
     Atom(AtomSize),
+    BoxStart(InlineBox),
+    BoxEnd,
+}
+
+struct LineBox {
+    top: Pixels,
+    bottom: Pixels,
+    style: InputLineStyle,
+}
+
+#[derive(Default)]
+pub(super) struct LayoutDecor {
+    lines: Vec<Option<InputLineStyle>>,
+    boxes: Vec<(Range<usize>, InlineBox)>,
+    layers: Vec<(Range<usize>, Vec<TextLayer>)>,
 }
 
 struct RowBuilder<'layout> {
@@ -100,12 +137,14 @@ struct RowBuilder<'layout> {
     runs: &'layout [TextRun],
     font_size: Pixels,
     line_height: Pixels,
+    left: Pixels,
     wrap_width: Pixels,
     rows: Vec<Row>,
     top: Pixels,
     start: usize,
     pieces: Vec<Piece>,
     width: Pixels,
+    open_box: Option<InlineBox>,
 }
 
 impl RowBuilder<'_> {
@@ -128,9 +167,11 @@ impl RowBuilder<'_> {
     fn finish_row(&mut self, end: usize, soft: bool, window: &mut Window) {
         let pieces = std::mem::take(&mut self.pieces);
         let mut items = Vec::new();
-        let mut x = px(0.0);
+        let mut boxes = Vec::new();
+        let mut x = self.left;
         let mut height = self.line_height;
         let mut pending_text: Option<Range<usize>> = None;
+        let mut box_start = self.open_box.map(|style| (style, self.left));
         let flush = |pending: &mut Option<Range<usize>>,
                      items: &mut Vec<RowItem>,
                      x: &mut Pixels,
@@ -165,9 +206,32 @@ impl RowBuilder<'_> {
                     });
                     x += atom.size.width;
                 }
+                Piece::BoxStart(style) => {
+                    flush(&mut pending_text, &mut items, &mut x, self, window);
+                    box_start = Some((style, x));
+                    x += style.padding_x;
+                }
+                Piece::BoxEnd => {
+                    flush(&mut pending_text, &mut items, &mut x, self, window);
+                    if let Some((style, left)) = box_start.take() {
+                        x += style.padding_x;
+                        boxes.push(RowBox {
+                            left,
+                            right: x,
+                            style,
+                        });
+                    }
+                }
             }
         }
         flush(&mut pending_text, &mut items, &mut x, self, window);
+        if let Some((style, left)) = box_start {
+            boxes.push(RowBox {
+                left,
+                right: x,
+                style,
+            });
+        }
         let caret_end = if soft {
             self.text[self.start..end]
                 .chars()
@@ -184,7 +248,11 @@ impl RowBuilder<'_> {
             soft,
             top: self.top,
             height,
+            left: self.left,
+            font_size: self.font_size,
+            line_height: self.line_height,
             items,
+            boxes,
         });
         self.top += height;
         self.start = end;
@@ -204,6 +272,12 @@ impl RowBuilder<'_> {
         }
         self.pieces.push(Piece::Text(range));
         self.width += full_width;
+    }
+
+    fn push_text(&mut self, range: Range<usize>, window: &mut Window) {
+        for unit in wrap_units(self.text, range) {
+            self.push_text_unit(unit, window);
+        }
     }
 
     fn push_broken_word(&mut self, range: Range<usize>, window: &mut Window) {
@@ -241,6 +315,19 @@ impl RowBuilder<'_> {
         self.width += atom.size.width;
         self.pieces.push(Piece::Atom(atom));
     }
+
+    fn push_box_start(&mut self, style: InlineBox) {
+        self.width += style.padding_x;
+        self.open_box = Some(style);
+        self.pieces.push(Piece::BoxStart(style));
+    }
+
+    fn push_box_end(&mut self) {
+        if let Some(style) = self.open_box.take() {
+            self.width += style.padding_x;
+            self.pieces.push(Piece::BoxEnd);
+        }
+    }
 }
 
 fn wrap_units(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
@@ -262,9 +349,54 @@ fn wrap_units(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     units
 }
 
+enum LineEvent {
+    BoxEnd,
+    BoxStart(InlineBox),
+    Atom(AtomSize),
+}
+
+impl LineEvent {
+    fn order(&self) -> u8 {
+        match self {
+            LineEvent::BoxEnd => 0,
+            LineEvent::BoxStart(_) => 1,
+            LineEvent::Atom(_) => 2,
+        }
+    }
+}
+
+fn line_events(
+    line: &Range<usize>,
+    atoms: &[AtomSize],
+    boxes: &[(Range<usize>, InlineBox)],
+) -> Vec<(usize, LineEvent)> {
+    let mut events: Vec<(usize, LineEvent)> = Vec::new();
+    for atom in atoms
+        .iter()
+        .filter(|atom| atom.range.start >= line.start && atom.range.end <= line.end)
+    {
+        events.push((atom.range.start, LineEvent::Atom(atom.clone())));
+    }
+    for (range, style) in boxes {
+        let start = range.start.max(line.start);
+        let end = range.end.min(line.end);
+        if end <= start {
+            continue;
+        }
+        events.push((start, LineEvent::BoxStart(*style)));
+        events.push((end, LineEvent::BoxEnd));
+    }
+    events.sort_by_key(|(position, event)| (*position, event.order()));
+    events
+}
+
 pub(super) struct MultilineLayout {
     pub(super) content: SharedString,
+    display_text: SharedString,
+    runs: Vec<TextRun>,
     rows: Vec<Row>,
+    line_boxes: Vec<LineBox>,
+    layers: Vec<(Range<usize>, Vec<TextLayer>)>,
     line_height: Pixels,
 }
 
@@ -275,65 +407,102 @@ impl MultilineLayout {
         display_text: SharedString,
         runs: &[TextRun],
         atoms: &[AtomSize],
+        decor: LayoutDecor,
         font_size: Pixels,
         wrap_width: Pixels,
         line_height: Pixels,
         window: &mut Window,
     ) -> Self {
+        let wrap_width = wrap_width.max(px(1.0));
         let mut builder = RowBuilder {
             text: &display_text,
             runs,
             font_size,
             line_height,
-            wrap_width: wrap_width.max(px(1.0)),
+            left: px(0.0),
+            wrap_width,
             rows: Vec::new(),
             top: px(0.0),
             start: 0,
             pieces: Vec::new(),
             width: px(0.0),
+            open_box: None,
         };
+        let mut line_boxes = Vec::new();
         let mut line_start = 0;
-        let mut remaining_atoms = atoms.iter().peekable();
-        for line in display_text.split('\n') {
+        for (line_index, line) in display_text.split('\n').enumerate() {
             let line_end = line_start + line.len();
+            let line_style = decor.lines.get(line_index).copied().flatten();
+            let style = line_style.unwrap_or_default();
+            builder.font_size = style.font_size.unwrap_or(font_size);
+            builder.line_height = style.line_height.unwrap_or(line_height);
+            builder.left = style.inset_left();
+            builder.wrap_width =
+                (wrap_width - style.inset_left() - style.inset_right()).max(px(1.0));
+            let line_top = builder.top;
+            builder.top += style.inset_top();
             builder.start = line_start;
+            builder.open_box = None;
+            let range = line_start..line_end;
             let mut cursor = line_start;
-            while let Some(atom) = remaining_atoms.peek() {
-                if atom.range.start >= line_end || atom.range.end > line_end {
-                    break;
+            for (position, event) in line_events(&range, atoms, &decor.boxes) {
+                if position > cursor {
+                    builder.push_text(cursor..position, window);
+                    cursor = position;
                 }
-                let atom = (*atom).clone();
-                remaining_atoms.next();
-                if atom.range.start < cursor {
-                    continue;
+                match event {
+                    LineEvent::BoxEnd => builder.push_box_end(),
+                    LineEvent::BoxStart(inline_box) => builder.push_box_start(inline_box),
+                    LineEvent::Atom(atom) => {
+                        if atom.range.start < cursor {
+                            continue;
+                        }
+                        cursor = atom.range.end;
+                        builder.push_atom(atom, window);
+                    }
                 }
-                for unit in wrap_units(&display_text, cursor..atom.range.start) {
-                    builder.push_text_unit(unit, window);
-                }
-                cursor = atom.range.end;
-                builder.push_atom(atom, window);
             }
-            for unit in wrap_units(&display_text, cursor..line_end) {
-                builder.push_text_unit(unit, window);
+            if cursor < line_end {
+                builder.push_text(cursor..line_end, window);
             }
+            builder.push_box_end();
             builder.finish_row(line_end, false, window);
+            builder.top += style.inset_bottom();
+            if let Some(style) = line_style {
+                line_boxes.push(LineBox {
+                    top: line_top,
+                    bottom: builder.top,
+                    style,
+                });
+            }
             line_start = line_end + 1;
         }
         Self {
             content,
+            display_text: display_text.clone(),
+            runs: runs.to_vec(),
             rows: builder.rows,
+            line_boxes,
+            layers: decor.layers,
             line_height,
         }
     }
 
-    pub(super) fn line_height(&self) -> Pixels {
-        self.line_height
+    pub(super) fn caret_height(&self, offset: usize) -> Pixels {
+        self.rows
+            .get(self.row_index_for_offset(offset))
+            .map_or(self.line_height, |row| row.line_height)
     }
 
     pub(super) fn height(&self) -> Pixels {
-        self.rows
+        let rows_bottom = self
+            .rows
             .last()
-            .map_or(self.line_height, |last| last.top + last.height)
+            .map_or(self.line_height, |last| last.top + last.height);
+        self.line_boxes
+            .iter()
+            .map(|line_box| line_box.bottom)
+            .fold(rows_bottom, Pixels::max)
     }
 
     fn row_index_for_offset(&self, offset: usize) -> usize {
@@ -343,15 +512,15 @@ impl MultilineLayout {
             .unwrap_or(0)
     }
 
-    fn text_top(&self, row: &Row) -> Pixels {
-        row.top + (row.height - self.line_height) / 2.0
+    fn text_top(row: &Row) -> Pixels {
+        row.top + (row.height - row.line_height) / 2.0
     }
 
     pub(super) fn position_for_offset(&self, offset: usize) -> Point<Pixels> {
         let Some(row) = self.rows.get(self.row_index_for_offset(offset)) else {
             return point(px(0.0), px(0.0));
         };
-        point(row.x_for_offset(offset), self.text_top(row))
+        point(row.x_for_offset(offset), Self::text_top(row))
     }
 
     pub(super) fn offset_for_position(&self, position: Point<Pixels>) -> usize {
@@ -397,7 +566,7 @@ impl MultilineLayout {
             let left = if range.start >= row.start {
                 row.x_for_offset(range.start)
             } else {
-                px(0.0)
+                row.left
             };
             let right = if range.end <= row.end {
                 row.x_for_offset(range.end)
@@ -429,19 +598,119 @@ impl MultilineLayout {
         origins
     }
 
-    fn paint(&self, origin: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    fn paint_line_boxes(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        for line_box in &self.line_boxes {
+            let style = line_box.style;
+            if style.background.is_none() && style.border_color.is_none() {
+                continue;
+            }
+            window.paint_quad(quad(
+                Bounds::from_corners(
+                    point(bounds.left(), bounds.top() + line_box.top),
+                    point(bounds.right(), bounds.top() + line_box.bottom),
+                ),
+                Corners {
+                    top_left: style.radius_top,
+                    top_right: style.radius_top,
+                    bottom_left: style.radius_bottom,
+                    bottom_right: style.radius_bottom,
+                },
+                style.background.unwrap_or(transparent_black()),
+                Edges {
+                    top: style.border_top,
+                    right: style.border_right,
+                    bottom: style.border_bottom,
+                    left: style.border_left,
+                },
+                style.border_color.unwrap_or(transparent_black()),
+                BorderStyle::Solid,
+            ));
+        }
+    }
+
+    fn paint_inline_boxes(&self, origin: Point<Pixels>, window: &mut Window) {
         for row in &self.rows {
-            let top = self.text_top(row);
+            let top = Self::text_top(row);
+            for row_box in &row.boxes {
+                let style = row_box.style;
+                window.paint_quad(quad(
+                    Bounds::from_corners(
+                        point(origin.x + row_box.left, origin.y + top),
+                        point(origin.x + row_box.right, origin.y + top + row.line_height),
+                    ),
+                    style.radius,
+                    style.background.unwrap_or(transparent_black()),
+                    if style.border.is_some() {
+                        px(BOX_BORDER_WIDTH)
+                    } else {
+                        px(0.0)
+                    },
+                    style.border.unwrap_or(transparent_black()),
+                    BorderStyle::Solid,
+                ));
+            }
+        }
+    }
+
+    fn paint_layers(
+        &self,
+        row: &Row,
+        item_range: &Range<usize>,
+        line: &ShapedLine,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for (layer_range, layers) in &self.layers {
+            let start = layer_range.start.max(item_range.start);
+            let end = layer_range.end.min(item_range.end);
+            if end <= start {
+                continue;
+            }
+            let x = position.x + line.x_for_index(start - item_range.start);
+            for layer in layers {
+                let runs: Vec<TextRun> = slice_runs(&self.runs, &(start..end))
+                    .into_iter()
+                    .map(|run| TextRun {
+                        color: layer.color,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                        ..run
+                    })
+                    .collect();
+                let shaped = window.text_system().shape_line(
+                    SharedString::from(self.display_text[start..end].to_owned()),
+                    row.font_size,
+                    &runs,
+                    None,
+                );
+                let _ = shaped.paint(
+                    point(x + layer.offset.x, position.y + layer.offset.y),
+                    row.line_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+        }
+    }
+
+    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let origin = bounds.origin;
+        self.paint_line_boxes(bounds, window);
+        self.paint_inline_boxes(origin, window);
+        for row in &self.rows {
+            let top = Self::text_top(row);
             for item in &row.items {
-                if let RowItem::Text { line, x, .. } = item {
-                    let _ = line.paint(
-                        point(origin.x + *x, origin.y + top),
-                        self.line_height,
-                        TextAlign::Left,
-                        None,
-                        window,
-                        cx,
-                    );
+                if let RowItem::Text { range, line, x } = item {
+                    let position = point(origin.x + *x, origin.y + top);
+                    if !self.layers.is_empty() {
+                        self.paint_layers(row, range, line, position, window, cx);
+                    }
+                    let _ =
+                        line.paint(position, row.line_height, TextAlign::Left, None, window, cx);
                 }
             }
         }
@@ -452,6 +721,8 @@ struct ShapeInput {
     content: SharedString,
     display_text: SharedString,
     runs: Vec<TextRun>,
+    decor: LayoutDecor,
+    animating: bool,
     font_size: Pixels,
     line_height: Pixels,
 }
@@ -539,20 +810,48 @@ fn shape_input(
         underline: None,
         strikethrough: None,
     };
-    let runs = if content.is_empty() {
-        vec![run]
-    } else {
-        crate::spellcheck::decorated_runs(
-            &run,
-            display_text.len(),
-            input.marked_range.as_ref(),
-            misspelled,
-        )
+    let mut animating = false;
+    let (runs, decor) = match input.atoms.as_ref().filter(|_atoms| !content.is_empty()) {
+        Some(atoms) => {
+            let decorations = atoms.decorations(&content, input.hover_offset, cx);
+            animating = decorations.iter().any(|(_range, style)| style.animated);
+            let runs = crate::spellcheck::decorated_runs(
+                &super::decorations::styled_runs(&run, display_text.len(), &decorations, true),
+                display_text.len(),
+                input.marked_range.as_ref(),
+                misspelled,
+            );
+            let decor = LayoutDecor {
+                lines: atoms.line_styles(
+                    &content,
+                    InputTextMetrics {
+                        font_size,
+                        line_height: style.line_height_in_pixels(window.rem_size()),
+                    },
+                    cx,
+                ),
+                boxes: inline_boxes(&decorations),
+                layers: text_layers(&decorations),
+            };
+            (runs, decor)
+        }
+        None if content.is_empty() => (vec![run], LayoutDecor::default()),
+        None => (
+            crate::spellcheck::decorated_runs(
+                std::slice::from_ref(&run),
+                display_text.len(),
+                input.marked_range.as_ref(),
+                misspelled,
+            ),
+            LayoutDecor::default(),
+        ),
     };
     ShapeInput {
         content,
         display_text,
         runs,
+        decor,
+        animating,
         font_size,
         line_height: style.line_height_in_pixels(window.rem_size()),
     }
@@ -635,6 +934,7 @@ impl Element for MultilineElement {
                     shaped.display_text,
                     &shaped.runs,
                     &atoms,
+                    shaped.decor,
                     shaped.font_size,
                     wrap_width,
                     line_height,
@@ -682,6 +982,9 @@ impl Element for MultilineElement {
                 .unwrap_or_default()
         };
         let shaped = shape_input(input, &misspelled, &style, bounds.size.width, window, cx);
+        if shaped.animating {
+            window.request_animation_frame();
+        }
 
         let mut text_fallbacks = HashSet::new();
         let mut atom_sizes = HashMap::new();
@@ -713,6 +1016,7 @@ impl Element for MultilineElement {
             shaped.display_text,
             &shaped.runs,
             &atom_layout,
+            shaped.decor,
             shaped.font_size,
             bounds.size.width,
             shaped.line_height,
@@ -720,12 +1024,14 @@ impl Element for MultilineElement {
         );
         let origins = layout.atom_origins();
         let mut atom_elements = Vec::new();
-        for (range, mut element, _size) in rendered {
-            if let Some(origin) = origins.get(&range.start) {
-                element.prepaint_at(bounds.origin + *origin, window, cx);
-                atom_elements.push(element);
+        window.with_text_style(Some(unselectable_text()), |window| {
+            for (range, mut element, _size) in rendered {
+                if let Some(origin) = origins.get(&range.start) {
+                    element.prepaint_at(bounds.origin + *origin, window, cx);
+                    atom_elements.push(element);
+                }
             }
-        }
+        });
         let origin = bounds.origin;
         let (cursor, selections) = if selected_range.is_empty() {
             let position = layout.position_for_offset(cursor_offset);
@@ -733,7 +1039,7 @@ impl Element for MultilineElement {
                 Some(fill(
                     Bounds::new(
                         point(origin.x + position.x, origin.y + position.y),
-                        size(px(CARET_WIDTH), shaped.line_height),
+                        size(px(CARET_WIDTH), layout.caret_height(cursor_offset)),
                     ),
                     style.color,
                 )),
@@ -792,7 +1098,7 @@ impl Element for MultilineElement {
             for selection in prepaint.selections.drain(..) {
                 window.paint_quad(selection);
             }
-            layout.paint(bounds.origin, window, cx);
+            layout.paint(bounds, window, cx);
             for element in atom_elements.iter_mut() {
                 element.paint(window, cx);
             }

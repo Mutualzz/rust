@@ -1,11 +1,14 @@
 mod accessibility;
 mod assets;
+mod avatar;
 mod button;
 mod button_group;
 mod checkbox;
+mod checkbox_group;
 mod circular_progress;
 mod color_picker;
 mod divider;
+mod drawer;
 mod editable_context_menu;
 mod icon_button;
 mod icon_slot;
@@ -17,9 +20,12 @@ mod input_number;
 mod input_password;
 mod input_root;
 mod linear_progress;
+mod link;
+mod list;
 mod modal;
 mod occluder;
 mod paper;
+mod popover;
 mod radio;
 mod select;
 mod skeleton;
@@ -27,6 +33,7 @@ mod slider;
 mod spellcheck;
 mod surface;
 mod switch;
+mod text_selection;
 mod textarea;
 mod theme_provider;
 mod tooltip;
@@ -50,19 +57,24 @@ pub fn css_ease_out(progress: f32) -> f32 {
 }
 
 pub use assets::UiAssets;
+pub use avatar::{Avatar, AvatarProps, AvatarStyles, avatar_initials, resolve_avatar_styles};
 pub use button::{
     Button, ButtonColor, ButtonContainerStyles, ButtonJoin, ButtonProps, HorizontalAlign,
     resolve_button_container_styles,
 };
 pub use button_group::{ButtonGroup, ButtonGroupItem, ButtonGroupProps};
 pub use checkbox::{Checkbox, CheckboxProps, CheckboxStyles, resolve_checkbox_styles};
+pub use checkbox_group::{CheckboxGroup, CheckboxGroupProps, toggle_group_value};
 pub use circular_progress::{CircularProgress, CircularProgressProps};
 pub use color_picker::{
     ColorPicker, GradientColorPicker, first_color_hex, is_gradient_value, random_linear_gradient,
 };
 pub use divider::{
-    DividerColor, DividerInset, DividerOrientation, DividerProps, DividerText, divider,
-    divider_with_text,
+    DividerColor, DividerInset, DividerOrientation, DividerProps, DividerText, DividerVariant,
+    divider, divider_with_text,
+};
+pub use drawer::{
+    Drawer, DrawerAnchor, DrawerCloseHandler, DrawerProps, drawer_extent, hidden_drawer_offset,
 };
 pub use editable_context_menu::{EditableContextMenuRequest, set_editable_context_menu_handler};
 pub use icon_button::{
@@ -71,8 +83,9 @@ pub use icon_button::{
 pub use icon_slot::icon_slot;
 pub use input::{Input, InputProps};
 pub use input_base::{
-    EnterNewlineRule, InputAtoms, InputBaseSize, InputState, InputStateEvent, InputType,
-    PastedFile, PastedFilesEvent, resolve_input_base_size,
+    EnterNewlineRule, InlineBox, InputAtoms, InputBaseSize, InputDecoration, InputLineStyle,
+    InputState, InputStateEvent, InputTextMetrics, InputTextStyle, InputType, PastedFile,
+    PastedFilesEvent, TextLayer, resolve_input_base_size,
 };
 pub use input_color::{InputColor, InputColorProps, is_valid_hex};
 pub use input_datetime::{
@@ -82,10 +95,21 @@ pub use input_datetime::{
 pub use input_number::{InputNumber, InputNumberProps, parse_float};
 pub use input_password::{password_icon_size, resolve_password_icon_color};
 pub use input_root::{InputInteractionStyles, InputRootStyles, resolve_input_root_styles};
-pub use linear_progress::{LinearProgress, LinearProgressLength, LinearProgressProps};
-pub use modal::{Modal, ModalCloseHandler};
+pub use linear_progress::{
+    BarFrame, LinearProgress, LinearProgressAnimation, LinearProgressLength, LinearProgressProps,
+    indeterminate_frame,
+};
+pub use link::{Link, LinkProps, LinkUnderline};
+pub use list::{
+    List, ListItem, ListItemButton, ListMarker, ListProps, ListSurface, resolve_list_surface,
+};
+pub use modal::{Modal, ModalCloseHandler, ModalLayout};
 pub use occluder::{begin_occluder_frame, occluder, occluder_bounds};
 pub use paper::{PaperProps, PaperStyles, PaperVariant, paper, resolve_paper_styles};
+pub use popover::{
+    Popover, PopoverAlign, PopoverOpenChangeHandler, PopoverPlacement, PopoverProps,
+    best_popover_placement,
+};
 pub use radio::{Radio, RadioProps, radio_group};
 pub use select::{
     OptionContent, OptionStyles, Select, SelectOption, SelectProps, SelectSize, SelectStyles,
@@ -104,13 +128,21 @@ pub use switch::{
     Switch, SwitchDimensions, SwitchProps, SwitchTrackStyles, resolve_switch_dimensions,
     resolve_switch_track_styles,
 };
+pub use text_selection::{CopySelectedText, copy_selected_text};
 pub use textarea::{Textarea, TextareaProps};
-pub use theme_provider::{change_theme, has_wallpaper, set_wallpaper_active, with_scoped_theme};
+pub use theme_provider::{
+    ScopedTheme, change_theme, has_wallpaper, scoped_theme, set_wallpaper_active,
+    with_scoped_theme, with_scoped_theme_and_wallpaper,
+};
 pub use tooltip::{Tooltip, TooltipPlacement, TooltipProps};
-pub use typography::{StyledNumerals, StyledTypography};
+pub use typography::{
+    StyledNumerals, StyledTypography, TypographyVariant, TypographyVariantStyles,
+    resolve_typography_variant,
+};
 pub use use_theme::ActiveTheme;
 
 pub fn init(cx: &mut App) {
     theme_provider::init(cx);
     input_base::bind_keys(cx);
+    text_selection::bind_keys(cx);
 }

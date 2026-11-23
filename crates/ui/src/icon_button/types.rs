@@ -13,6 +13,7 @@ pub struct IconButtonProps {
     pub padding: Pixels,
     pub disabled: bool,
     pub selected: bool,
+    pub loading: bool,
 }
 
 impl Default for IconButtonProps {
@@ -26,6 +27,7 @@ impl Default for IconButtonProps {
             padding: px(4.0),
             disabled: false,
             selected: false,
+            loading: false,
         }
     }
 }

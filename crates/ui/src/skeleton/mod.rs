@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, ElementId, Hsla, Pixels, Window, canvas, div, fill, linear_color_stop,
+    AnyElement, App, Bounds, ElementId, Hsla, Pixels, Window, canvas, div, fill, linear_color_stop,
     linear_gradient, point, prelude::*, px, relative, size,
 };
 use mutualzz_ui_core::with_alpha;
@@ -19,6 +19,7 @@ const ANIMATION_DURATION: Duration = Duration::from_millis(1600);
 const ANIMATION_DELAY: Duration = Duration::from_millis(400);
 const PULSE_MIN_OPACITY: f32 = 0.45;
 const EASE_IN_OUT: (f32, f32, f32, f32) = (0.42, 0.0, 0.58, 1.0);
+const LAST_LINE_FRACTION: f32 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SkeletonVariant {
@@ -51,6 +52,8 @@ pub struct SkeletonProps {
     pub height: Option<f32>,
     pub font_size: Option<f32>,
     pub radius: Option<f32>,
+    pub size: Option<f32>,
+    pub lines: usize,
 }
 
 pub fn cubic_bezier(control: (f32, f32, f32, f32), progress: f32) -> f32 {
@@ -128,6 +131,8 @@ fn paint_shimmer(bounds: Bounds<Pixels>, color: Hsla, progress: f32, window: &mu
 pub struct Skeleton {
     id: ElementId,
     props: SkeletonProps,
+    loading: bool,
+    content: Option<AnyElement>,
 }
 
 impl Skeleton {
@@ -135,13 +140,72 @@ impl Skeleton {
         Self {
             id: id.into(),
             props,
+            loading: true,
+            content: None,
         }
+    }
+
+    pub fn loading(mut self, loading: bool) -> Self {
+        self.loading = loading;
+        self
+    }
+
+    pub fn child(mut self, content: impl IntoElement) -> Self {
+        self.content = Some(content.into_any_element());
+        self
     }
 }
 
 impl RenderOnce for Skeleton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let props = self.props;
+        if !self.loading {
+            return match self.content {
+                Some(content) => content,
+                None => div().into_any_element(),
+            };
+        }
+        if self.props.lines > 1 && self.content.is_none() {
+            let line_count = self.props.lines;
+            let line_props = SkeletonProps {
+                variant: SkeletonVariant::Text,
+                lines: 1,
+                width: None,
+                height: None,
+                size: None,
+                ..self.props
+            };
+            return div()
+                .flex()
+                .flex_col()
+                .map(|lines| match self.props.width {
+                    Some(SkeletonLength::Pixels(width)) => lines.w(px(width)),
+                    Some(SkeletonLength::Fraction(fraction)) => lines.w(relative(fraction)),
+                    None => lines.w_full(),
+                })
+                .children((0..line_count).map(|index| {
+                    Skeleton::new(
+                        ElementId::NamedChild(
+                            std::sync::Arc::new(self.id.clone()),
+                            format!("line-{index}").into(),
+                        ),
+                        SkeletonProps {
+                            width: (index + 1 == line_count)
+                                .then_some(SkeletonLength::Fraction(LAST_LINE_FRACTION)),
+                            ..line_props
+                        },
+                    )
+                }))
+                .into_any_element();
+        }
+        let has_content = self.content.is_some();
+        let props = SkeletonProps {
+            width: self
+                .props
+                .width
+                .or(self.props.size.map(SkeletonLength::Pixels)),
+            height: self.props.height.or(self.props.size),
+            ..self.props
+        };
         let started_at = *window
             .use_keyed_state(self.id.clone(), cx, |_window, _cx| Instant::now())
             .read(cx);
@@ -168,7 +232,8 @@ impl RenderOnce for Skeleton {
             SkeletonVariant::Rounded => ROUNDED_RADIUS,
             SkeletonVariant::Rectangular | SkeletonVariant::Circular => 0.0,
         });
-        let is_text_line = props.variant == SkeletonVariant::Text && props.height.is_none();
+        let is_text_line =
+            props.variant == SkeletonVariant::Text && props.height.is_none() && !has_content;
         let pulse_opacity = match (animation, fraction) {
             (SkeletonAnimation::Pulse, Some(fraction)) => pulse_opacity(fraction),
             _ => 1.0,
@@ -183,6 +248,7 @@ impl RenderOnce for Skeleton {
             .map(|skeleton| match props.width {
                 Some(SkeletonLength::Pixels(width)) => skeleton.w(px(width)),
                 Some(SkeletonLength::Fraction(fraction)) => skeleton.w(relative(fraction)),
+                None if has_content => skeleton,
                 None => skeleton.w_full(),
             })
             .map(|skeleton| match props.height {
@@ -213,6 +279,10 @@ impl RenderOnce for Skeleton {
                     .inset_0(),
                 )
             })
+            .when_some(self.content, |skeleton, content| {
+                skeleton.child(div().invisible().child(content))
+            })
+            .into_any_element()
     }
 }
 

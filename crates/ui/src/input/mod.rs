@@ -19,6 +19,10 @@ const BASE_MARGIN_TOP: f32 = 1.0;
 const NATIVE_LINE_HEIGHT: f32 = 1.2;
 const DECORATOR_SPACING_EM: f32 = 0.5;
 const DISABLED_OPACITY: f32 = 0.5;
+const SEARCH_CANCEL_SIZE_EM: f32 = 0.8;
+const SEARCH_CANCEL_MARGIN_START: f32 = 1.0;
+const SEARCH_CANCEL_MARGIN_END: f32 = 3.0;
+const SEARCH_CANCEL_ALPHA: f32 = 0.6;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InputProps {
@@ -82,6 +86,7 @@ pub struct Input {
     min_height: Option<gpui::Pixels>,
     align_start: bool,
     end_decorator: Option<AnyElement>,
+    search: bool,
 }
 
 impl Input {
@@ -107,6 +112,7 @@ impl Input {
             min_height: None,
             align_start: false,
             end_decorator: None,
+            search: false,
         }
     }
 
@@ -134,6 +140,21 @@ impl Input {
         self.end_decorator = Some(element.into_any_element());
         self
     }
+
+    pub fn search(mut self) -> Self {
+        self.search = true;
+        self
+    }
+}
+
+pub fn search_cancel_visible(
+    disabled: bool,
+    read_only: bool,
+    focused: bool,
+    hovered: bool,
+    empty: bool,
+) -> bool {
+    !disabled && !read_only && (focused || hovered) && !empty
 }
 
 fn decorator_wrapper(element: AnyElement, is_start: bool, spacing: f32) -> impl IntoElement {
@@ -150,6 +171,13 @@ fn decorator_wrapper(element: AnyElement, is_start: bool, spacing: f32) -> impl 
 impl RenderOnce for Input {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let props = self.props;
+        let search_hover = self.search.then(|| {
+            window.use_keyed_state(
+                ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), "search-hover".into()),
+                cx,
+                |_window, _cx| false,
+            )
+        });
         let styles = resolve_input_root_styles(
             cx.theme(),
             props.color,
@@ -167,6 +195,14 @@ impl RenderOnce for Input {
         let focused = focus_handle.contains_focused(window, cx);
         let is_password = self.state.is_password(cx);
         let is_text = matches!(self.state, InputContent::Text(_));
+        let search_cancel = match (&self.state, &search_hover) {
+            (InputContent::Text(text_state), Some(hover_state)) => {
+                let hovered = *hover_state.read(cx);
+                let empty = text_state.read(cx).text().is_empty();
+                Some((text_state.clone(), hover_state.clone(), hovered, empty))
+            }
+            _ => None,
+        };
 
         let focus_styles = styles.focus.filter(|_| focused);
         let background = focus_styles
@@ -261,6 +297,7 @@ impl RenderOnce for Input {
             })
             .child(
                 div()
+                    .id("input-base")
                     .flex()
                     .flex_grow(1.0)
                     .items_center()
@@ -282,11 +319,74 @@ impl RenderOnce for Input {
                     .child(match self.state {
                         InputContent::Text(state) => state.into_any_element(),
                         InputContent::DateTime(state) => state.into_any_element(),
-                    }),
+                    })
+                    .when_some(
+                        search_cancel,
+                        |base, (text_state, hover_state, hovered, empty)| {
+                            let icon_color = gpui::Hsla {
+                                a: SEARCH_CANCEL_ALPHA,
+                                ..styles.text_color
+                            };
+                            let visible = search_cancel_visible(
+                                props.disabled,
+                                props.read_only,
+                                focused,
+                                hovered,
+                                empty,
+                            );
+                            base.on_hover(move |hovered, _window, cx| {
+                                let hovered = *hovered;
+                                hover_state.update(cx, |state, cx| {
+                                    if *state != hovered {
+                                        *state = hovered;
+                                        cx.notify();
+                                    }
+                                });
+                            })
+                            .child(
+                                div()
+                                    .id("input-search-cancel")
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .ml(px(SEARCH_CANCEL_MARGIN_START))
+                                    .mr(px(SEARCH_CANCEL_MARGIN_END))
+                                    .cursor(CursorStyle::Arrow)
+                                    .when(!visible, |cancel| cancel.opacity(0.0))
+                                    .when(visible, |cancel| {
+                                        cancel.on_click(move |_event, window, cx| {
+                                            cx.stop_propagation();
+                                            text_state
+                                                .update(cx, |input, cx| input.clear(window, cx));
+                                        })
+                                    })
+                                    .child(
+                                        gpui_phosphor::Icon::new(gpui_phosphor::IconName::X)
+                                            .size(px(base_size.font_size * SEARCH_CANCEL_SIZE_EM))
+                                            .color(icon_color),
+                                    ),
+                            )
+                        },
+                    ),
             )
             .when_some(end_decorator, |root, decorator| {
                 root.child(decorator_wrapper(decorator, false, decorator_spacing))
             })
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::search_cancel_visible;
+
+    #[test]
+    fn cancel_button_needs_text_and_focus_or_hover_on_an_editable_field() {
+        assert!(search_cancel_visible(false, false, true, false, false));
+        assert!(search_cancel_visible(false, false, false, true, false));
+        assert!(!search_cancel_visible(false, false, false, false, false));
+        assert!(!search_cancel_visible(false, false, true, true, true));
+        assert!(!search_cancel_visible(true, false, true, true, false));
+        assert!(!search_cancel_visible(false, true, true, true, false));
     }
 }
 

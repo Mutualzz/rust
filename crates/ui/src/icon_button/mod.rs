@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, ElementId, Window, div, prelude::*, px, relative,
 };
 use gpui_phosphor::Icon;
-use mutualzz_ui_core::{resolve_shape_value, resolve_size};
+use mutualzz_ui_core::{ColorValue, Size, SizeValue, Variant, resolve_shape_value, resolve_size};
 
 pub use helpers::{IconButtonContainerStyles, resolve_icon_button_container_styles};
 pub use types::IconButtonProps;
@@ -73,7 +73,7 @@ impl RenderOnce for IconButton {
             props.color,
             props.text_color,
             props.variant,
-            props.disabled,
+            props.disabled || props.loading,
             props.selected,
         );
         let icon_size = resolve_size(
@@ -83,7 +83,9 @@ impl RenderOnce for IconButton {
             LARGE_ICON_SIZE,
         );
         let radius = resolve_shape_value(props.shape);
-        let disabled = props.disabled;
+        let loading = props.loading;
+        let disabled = props.disabled || loading;
+        let spinner_color = crate::button::resolve_button_color(props.color, cx.theme());
 
         div()
             .id(self.id)
@@ -141,9 +143,47 @@ impl RenderOnce for IconButton {
                     })
                     .when_some(self.on_click, |button, handler| button.on_click(handler))
             })
-            .child(match self.content {
-                IconButtonContent::Icon(icon) => icon.size(px(icon_size)).into_any_element(),
-                IconButtonContent::Element(element) => element,
+            .when(loading, |button| {
+                button.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(crate::CircularProgress::new(
+                            "icon-button-loading",
+                            crate::CircularProgressProps {
+                                size: SizeValue::Size(Size::Sm),
+                                variant: if matches!(props.variant, Variant::Solid | Variant::Soft)
+                                {
+                                    Variant::Plain
+                                } else {
+                                    Variant::Soft
+                                },
+                                color: ColorValue::Custom(spinner_color),
+                                ..crate::CircularProgressProps::default()
+                            },
+                        )),
+                )
+            })
+            .map(|button| {
+                let content = match self.content {
+                    IconButtonContent::Icon(icon) => icon.size(px(icon_size)).into_any_element(),
+                    IconButtonContent::Element(element) => element,
+                };
+                if loading {
+                    button.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(0.0)
+                            .child(content),
+                    )
+                } else {
+                    button.child(content)
+                }
             })
     }
 }

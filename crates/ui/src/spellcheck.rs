@@ -65,12 +65,20 @@ fn misspelling_color() -> Hsla {
 }
 
 pub(crate) fn decorated_runs(
-    base: &TextRun,
+    base_runs: &[TextRun],
     total: usize,
     marked: Option<&Range<usize>>,
     misspelled: &[Range<usize>],
 ) -> Vec<TextRun> {
     let mut boundaries = vec![0, total];
+    let mut run_starts = Vec::with_capacity(base_runs.len());
+    let mut run_start = 0;
+    for run in base_runs {
+        run_starts.push(run_start);
+        boundaries.push(run_start.min(total));
+        run_start += run.len;
+        boundaries.push(run_start.min(total));
+    }
     for range in marked.into_iter().chain(misspelled.iter()) {
         boundaries.push(range.start.min(total));
         boundaries.push(range.end.min(total));
@@ -80,8 +88,10 @@ pub(crate) fn decorated_runs(
     boundaries
         .windows(2)
         .filter(|pair| pair[1] > pair[0])
-        .map(|pair| {
+        .filter_map(|pair| {
             let (start, end) = (pair[0], pair[1]);
+            let run_index = run_starts.partition_point(|run_start| *run_start <= start);
+            let base = base_runs.get(run_index.checked_sub(1)?)?;
             let inside = |range: &Range<usize>| range.start <= start && end <= range.end;
             let underline = if marked.is_some_and(inside) {
                 Some(UnderlineStyle {
@@ -96,13 +106,13 @@ pub(crate) fn decorated_runs(
                     wavy: true,
                 })
             } else {
-                None
+                base.underline
             };
-            TextRun {
+            Some(TextRun {
                 len: end - start,
                 underline,
                 ..base.clone()
-            }
+            })
         })
         .collect()
 }
@@ -125,7 +135,16 @@ mod tests {
 
     #[test]
     fn misspelled_words_get_wavy_runs_and_lengths_add_up() {
-        let runs = decorated_runs(&base_run(), 15, None, std::slice::from_ref(&(4..9)));
+        let base = TextRun {
+            len: 15,
+            ..base_run()
+        };
+        let runs = decorated_runs(
+            std::slice::from_ref(&base),
+            15,
+            None,
+            std::slice::from_ref(&(4..9)),
+        );
         assert_eq!(
             runs.iter().map(|run| run.len).collect::<Vec<_>>(),
             vec![4, 5, 6]
@@ -136,8 +155,12 @@ mod tests {
 
     #[test]
     fn composition_underline_wins_over_misspelling() {
+        let base = TextRun {
+            len: 10,
+            ..base_run()
+        };
         let runs = decorated_runs(
-            &base_run(),
+            std::slice::from_ref(&base),
             10,
             Some(&(0..10)),
             std::slice::from_ref(&(2..5)),

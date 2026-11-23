@@ -17,6 +17,9 @@ pub struct SurfaceLayers {
     pub shadow: Option<BoxShadow>,
     pub background: Option<Hsla>,
     pub gradient: Option<GradientFill>,
+    pub window_fixed: bool,
+    pub overlay: Option<Hsla>,
+    pub inset_shadows: Vec<BoxShadow>,
 }
 
 impl From<ResolvedColorLike> for SurfaceLayers {
@@ -38,6 +41,9 @@ struct PaintedLayers {
     shadow: Option<BoxShadow>,
     background: Option<Hsla>,
     gradient: GradientFill,
+    window_fixed: bool,
+    overlay: Option<Hsla>,
+    inset_shadows: Vec<BoxShadow>,
 }
 
 pub struct Surface {
@@ -53,6 +59,9 @@ pub fn surface(element: Div, layers: SurfaceLayers) -> Surface {
                 shadow: layers.shadow,
                 background: layers.background,
                 gradient,
+                window_fixed: layers.window_fixed,
+                overlay: layers.overlay,
+                inset_shadows: layers.inset_shadows,
             }),
         },
         None => {
@@ -202,10 +211,52 @@ fn segment_corners(
     }
 }
 
+fn window_slice(
+    stops: &[GradientFillStop],
+    start: f32,
+    length: f32,
+    total: f32,
+) -> Vec<GradientFillStop> {
+    if total <= 0.0 || length <= 0.0 {
+        return stops.to_vec();
+    }
+    let from = (start / total).clamp(0.0, 1.0);
+    let to = ((start + length) / total).clamp(0.0, 1.0);
+    if to <= from {
+        return stops.to_vec();
+    }
+    let window_gradient = GradientFill {
+        angle_degrees: 90.0,
+        stops: stops.to_vec(),
+    };
+    let edge = |position: f32, local: f32| {
+        window_gradient
+            .sample(position)
+            .map(|color| GradientFillStop {
+                color,
+                position: local,
+            })
+    };
+    let mut slice: Vec<GradientFillStop> = Vec::with_capacity(stops.len() + 2);
+    slice.extend(edge(from, 0.0));
+    slice.extend(
+        stops
+            .iter()
+            .filter(|stop| stop.position > from && stop.position < to)
+            .map(|stop| GradientFillStop {
+                color: stop.color,
+                position: (stop.position - from) / (to - from),
+            }),
+    );
+    slice.extend(edge(to, 1.0));
+    slice
+}
+
 fn paint_gradient(
     bounds: Bounds<Pixels>,
     corner_radii: Corners<Pixels>,
     gradient: &GradientFill,
+    window_fixed: bool,
     window: &mut Window,
 ) {
     let Some((axis, reversed)) = gradient_axis(gradient.angle_degrees) else {
@@ -225,7 +276,23 @@ fn paint_gradient(
         );
         return;
     };
-    let stops = normalized_stops(&gradient.stops, reversed);
+    let mut stops = normalized_stops(&gradient.stops, reversed);
+    if window_fixed {
+        let viewport = window.viewport_size();
+        let (start, length, total) = match axis {
+            GradientAxis::Horizontal => (
+                f32::from(bounds.origin.x),
+                f32::from(bounds.size.width),
+                f32::from(viewport.width),
+            ),
+            GradientAxis::Vertical => (
+                f32::from(bounds.origin.y),
+                f32::from(bounds.size.height),
+                f32::from(viewport.height),
+            ),
+        };
+        stops = window_slice(&stops, start, length, total);
+    }
     let extent = match axis {
         GradientAxis::Horizontal => bounds.size.width,
         GradientAxis::Vertical => bounds.size.height,
@@ -292,7 +359,27 @@ impl Surface {
             window.paint_quad(fill(bounds, fade(background)).corner_radii(corner_radii));
         }
         let gradient = painted.gradient.clone().map_colors(fade);
-        paint_gradient(bounds, corner_radii, &gradient, window);
+        paint_gradient(
+            bounds,
+            corner_radii,
+            &gradient,
+            painted.window_fixed,
+            window,
+        );
+        if let Some(overlay) = painted.overlay {
+            window.paint_quad(fill(bounds, fade(overlay)).corner_radii(corner_radii));
+        }
+        if !painted.inset_shadows.is_empty() {
+            let inset_shadows: Vec<BoxShadow> = painted
+                .inset_shadows
+                .iter()
+                .map(|shadow| BoxShadow {
+                    color: fade(shadow.color),
+                    ..shadow.clone()
+                })
+                .collect();
+            window.paint_inset_shadows(bounds, corner_radii, &inset_shadows);
+        }
     }
 }
 
@@ -401,6 +488,29 @@ mod tests {
             color: hex(color),
             position,
         }
+    }
+
+    #[test]
+    fn window_slice_keeps_the_window_colors_at_the_panel_edges() {
+        let stops = vec![stop("#000000", 0.0), stop("#ffffff", 1.0)];
+        let slice = window_slice(&stops, 500.0, 250.0, 1000.0);
+        assert_eq!(slice.len(), 2);
+        assert_eq!(slice[0].position, 0.0);
+        assert_eq!(slice[1].position, 1.0);
+        assert!(
+            (slice[0].color.l - 0.5).abs() < 0.05,
+            "{:?}",
+            slice[0].color
+        );
+        assert!(slice[1].color.l > slice[0].color.l);
+        let with_middle = vec![
+            stop("#000000", 0.0),
+            stop("#ff0000", 0.6),
+            stop("#ffffff", 1.0),
+        ];
+        let middle_slice = window_slice(&with_middle, 500.0, 250.0, 1000.0);
+        assert_eq!(middle_slice.len(), 3);
+        assert!((middle_slice[1].position - 0.4).abs() < 1e-5);
     }
 
     #[test]

@@ -165,6 +165,7 @@ impl RenderOnce for Checkbox {
         let on_change = self.on_change;
         div()
             .id(self.id)
+            .user_select_none()
             .transition(crate::CONTROL_TRANSITION, gpui::css_ease)
             .group(box_group)
             .relative()

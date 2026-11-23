@@ -90,6 +90,53 @@ pub fn fraction_for_value(value: f32, min: f32, max: f32) -> f32 {
     ((value - min) / (max - min)).clamp(0.0, 1.0)
 }
 
+pub const TICK_RATIO: f32 = 0.25;
+const TICK_MIN_PERCENT: f32 = 0.01;
+const TICK_MAX_PERCENT: f32 = 0.99;
+
+pub fn mark_values(min: f32, max: f32, step: f32) -> Vec<f32> {
+    let step = if step > 0.0 { step } else { 1.0 };
+    let mut marks = Vec::new();
+    let mut index = 0u32;
+    loop {
+        let mark = min + step * index as f32;
+        if mark > max + f32::EPSILON {
+            break;
+        }
+        marks.push(mark);
+        index += 1;
+    }
+    marks
+}
+
+pub fn nearest_thumb(values: &[f32], clicked: f32) -> usize {
+    if values.len() > 1 && (values[1] - clicked).abs() < (values[0] - clicked).abs() {
+        1
+    } else {
+        0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TickPlacement {
+    pub fraction: f32,
+    pub shift: f32,
+}
+
+pub fn tick_placement(fraction: f32) -> TickPlacement {
+    let shift = if fraction <= TICK_MIN_PERCENT {
+        0.0
+    } else if fraction >= TICK_MAX_PERCENT {
+        1.0
+    } else {
+        0.5
+    };
+    TickPlacement {
+        fraction: fraction.clamp(TICK_MIN_PERCENT, TICK_MAX_PERCENT),
+        shift,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mutualzz_ui_core::Size;
@@ -108,5 +155,36 @@ mod tests {
         assert_eq!(value_for_fraction(0.33, 0.75, 1.5, 0.05), 1.0);
         assert_eq!(value_for_fraction(-1.0, 0.75, 1.5, 0.05), 0.75);
         assert_eq!(value_for_fraction(2.0, 0.75, 1.5, 0.05), 1.5);
+    }
+    #[test]
+    fn marks_cover_min_to_max_by_step() {
+        assert_eq!(mark_values(0.0, 100.0, 10.0).len(), 11);
+        assert_eq!(mark_values(0.0, 2.0, 0.0), vec![0.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn clicks_move_the_closer_thumb_and_ties_go_to_the_first() {
+        assert_eq!(nearest_thumb(&[20.0, 70.0], 60.0), 1);
+        assert_eq!(nearest_thumb(&[20.0, 70.0], 45.0), 0);
+        assert_eq!(nearest_thumb(&[40.0], 90.0), 0);
+    }
+
+    #[test]
+    fn end_ticks_stay_inside_the_track() {
+        assert_eq!(
+            tick_placement(0.0),
+            TickPlacement {
+                fraction: 0.01,
+                shift: 0.0
+            }
+        );
+        assert_eq!(
+            tick_placement(1.0),
+            TickPlacement {
+                fraction: 0.99,
+                shift: 1.0
+            }
+        );
+        assert_eq!(tick_placement(0.5).shift, 0.5);
     }
 }

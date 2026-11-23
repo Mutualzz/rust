@@ -8,19 +8,23 @@ use gpui::{
     AnyElement, App, AvailableSpace, Bounds, ClipboardEntry, ClipboardItem, ContentMask, Context,
     CursorStyle, DispatchPhase, ElementId, ElementInputHandler, Entity, EntityInputHandler,
     FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
-    TextAlign, TextRun, UTF16Selection, Window, actions, canvas, div, fill, point, prelude::*, px,
-    relative, size,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
+    SharedString, Style, TextAlign, TextRun, UTF16Selection, Window, actions, canvas, div, fill,
+    point, prelude::*, px, relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::use_theme::ActiveTheme;
 
+mod decorations;
 mod helpers;
 mod multiline;
 
 use multiline::{MultilineElement, MultilineLayout};
 
+pub use decorations::{
+    InlineBox, InputDecoration, InputLineStyle, InputTextMetrics, InputTextStyle, TextLayer,
+};
 pub use helpers::{InputBaseSize, resolve_input_base_size};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -71,6 +75,7 @@ actions!(
     ]
 );
 
+const PLACEHOLDER_OPACITY: f32 = 0.6;
 const UNDO_LIMIT: usize = 100;
 const TYPING_COALESCE: Duration = Duration::from_millis(1000);
 
@@ -233,6 +238,19 @@ fn pasted_files(item: &ClipboardItem) -> Vec<PastedFile> {
 pub trait InputAtoms {
     fn ranges(&self, text: &str) -> Vec<Range<usize>>;
     fn render(&self, source: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement>;
+
+    fn decorations(&self, _text: &str, _hovered: Option<usize>, _cx: &App) -> Vec<InputDecoration> {
+        Vec::new()
+    }
+
+    fn line_styles(
+        &self,
+        _text: &str,
+        _metrics: InputTextMetrics,
+        _cx: &App,
+    ) -> Vec<Option<InputLineStyle>> {
+        Vec::new()
+    }
 }
 
 enum LaidSegment {
@@ -352,6 +370,7 @@ pub struct InputState {
     last_layout: Option<LineLayout>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    hover_offset: Option<usize>,
     word_anchor: Option<Range<usize>>,
     scroll_x: Pixels,
     undo_stack: Vec<EditSnapshot>,
@@ -376,6 +395,13 @@ struct EditSnapshot {
     content: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
+}
+
+fn unselectable_text() -> gpui::TextStyleRefinement {
+    gpui::TextStyleRefinement {
+        selectable: Some(false),
+        ..Default::default()
+    }
 }
 
 fn is_whitespace_segment(segment: &str) -> bool {
@@ -637,6 +663,7 @@ impl InputState {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            hover_offset: None,
             word_anchor: None,
             scroll_x: px(0.0),
             undo_stack: Vec::new(),
@@ -878,7 +905,7 @@ impl InputState {
             let position = layout.position_for_offset(cursor);
             return Some(Bounds::new(
                 bounds.origin + position,
-                size(px(CARET_WIDTH), layout.line_height()),
+                size(px(CARET_WIDTH), layout.caret_height(cursor)),
             ));
         }
         let layout = self.last_layout.as_ref()?;
@@ -1041,6 +1068,7 @@ impl InputState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        window.prevent_text_selection();
         let index = self.index_for_mouse_position(event.position);
         if event.click_count >= 3 {
             self.is_selecting = false;
@@ -1178,6 +1206,33 @@ impl InputState {
             .unwrap_or_else(|| word_range_at(&self.content, index))
     }
 
+    fn track_hover(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.multiline || self.atoms.is_none() || self.content.is_empty() {
+            return;
+        }
+        let offset = Some(self.index_for_mouse_position(event.position));
+        if self.hover_offset != offset {
+            self.hover_offset = offset;
+            cx.notify();
+        }
+    }
+
+    fn clear_hover(
+        &mut self,
+        _event: &MouseExitEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hover_offset.take().is_some() {
+            cx.notify();
+        }
+    }
+
     fn stop_selecting(&mut self, cx: &mut Context<Self>) {
         self.is_selecting = false;
         self.word_anchor = None;
@@ -1244,6 +1299,10 @@ impl InputState {
     }
 
     fn copy_action(&mut self, action: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_range.is_empty() {
+            cx.propagate();
+            return;
+        }
         self.copy(action, cx);
     }
 
@@ -1521,7 +1580,7 @@ impl EntityInputHandler for InputState {
             let start = layout.position_for_offset(range.start);
             return Some(Bounds::new(
                 point(bounds.left() + start.x, bounds.top() + start.y),
-                size(px(1.0), layout.line_height()),
+                size(px(1.0), layout.caret_height(range.start)),
             ));
         }
         let last_layout = self.last_layout.as_ref()?;
@@ -1652,10 +1711,12 @@ impl Element for TextElement {
         };
         let style = window.text_style();
         let colors = cx.theme().colors;
-        let text_colors = cx.theme().typography.colors;
 
         let (display_text, text_color) = if content.is_empty() {
-            (placeholder.unwrap_or_default(), text_colors.muted)
+            (
+                placeholder.unwrap_or_default(),
+                style.color.opacity(PLACEHOLDER_OPACITY),
+            )
         } else if masked {
             (
                 MASK_CHARACTER
@@ -1680,8 +1741,12 @@ impl Element for TextElement {
         let runs = if content.is_empty() || masked {
             vec![run]
         } else {
+            let decorations = atoms
+                .as_ref()
+                .map(|atoms| atoms.decorations(&content, None, cx))
+                .unwrap_or_default();
             crate::spellcheck::decorated_runs(
-                &run,
+                &decorations::styled_runs(&run, display_text.len(), &decorations, false),
                 display_text.len(),
                 marked_range.as_ref(),
                 &misspelled,
@@ -1787,10 +1852,12 @@ impl Element for TextElement {
         }
         let max_scroll = (layout.width - visible_width).max(px(0.0));
         let scroll = scroll.clamp(px(0.0), max_scroll);
-        for (mut element, origin) in pending_atoms {
-            element.prepaint_at(point(origin.x - scroll, origin.y), window, cx);
-            atom_elements.push(element);
-        }
+        window.with_text_style(Some(unselectable_text()), |window| {
+            for (mut element, origin) in pending_atoms {
+                element.prepaint_at(point(origin.x - scroll, origin.y), window, cx);
+                atom_elements.push(element);
+            }
+        });
 
         let (selection, cursor) = if selected_range.is_empty() {
             let cursor_position = cursor_x - scroll;
@@ -1949,6 +2016,8 @@ impl Render for InputState {
             .on_action(cx.listener(Self::focus_previous))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
+            .on_mouse_move(cx.listener(Self::track_hover))
+            .on_mouse_exit(cx.listener(Self::clear_hover))
             .when(selecting, |input| {
                 let entity = cx.entity();
                 input.child(

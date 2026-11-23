@@ -11,8 +11,8 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 
 use helpers::{
-    DATE_SEGMENTS, SEGMENTS, add_months, calendar_days, first_of_month, neighbour_segment_in,
-    separator_after,
+    DATE_SEGMENTS, SEGMENTS, TIME_SEGMENTS, add_months, calendar_days, first_of_month,
+    neighbour_segment_in, separator_after,
 };
 
 const FIELD_HIGHLIGHT: u32 = 0x0078d4;
@@ -142,6 +142,7 @@ pub struct DateTimeInputState {
     field_bounds: Option<Bounds<Pixels>>,
     on_change: Option<DateTimeChangeHandler>,
     date_only: bool,
+    time_only: bool,
 }
 
 impl EventEmitter<DateTimeInputEvent> for DateTimeInputState {}
@@ -169,6 +170,7 @@ impl DateTimeInputState {
             field_bounds: None,
             on_change: None,
             date_only: false,
+            time_only: false,
         }
     }
 
@@ -177,8 +179,15 @@ impl DateTimeInputState {
         self
     }
 
+    pub fn with_time_only(mut self) -> Self {
+        self.time_only = true;
+        self
+    }
+
     fn segments(&self) -> &'static [DateTimeSegment] {
-        if self.date_only {
+        if self.time_only {
+            &TIME_SEGMENTS
+        } else if self.date_only {
             &DATE_SEGMENTS
         } else {
             &SEGMENTS
@@ -190,7 +199,11 @@ impl DateTimeInputState {
     }
 
     fn current_value(&self) -> Option<NaiveDateTime> {
-        if self.date_only {
+        if self.time_only {
+            self.fields
+                .time()
+                .map(|time| NaiveDate::default().and_time(time))
+        } else if self.date_only {
             self.fields
                 .date()
                 .map(|date| date.and_time(chrono::NaiveTime::MIN))
@@ -407,6 +420,7 @@ impl DateTimeInputState {
                 cx.stop_propagation();
                 return;
             }
+            _ if self.time_only => return,
             "left" => selected - chrono::Duration::days(1),
             "right" => selected + chrono::Duration::days(1),
             "up" => selected - chrono::Duration::days(7),
@@ -490,7 +504,9 @@ impl DateTimeInputState {
                             .rounded(px(PICKER_RADIUS))
                             .text_size(px(PICKER_FONT_SIZE))
                             .text_color(colors.text)
-                            .child(self.render_calendar(picker, colors, cx))
+                            .when(!self.time_only, |picker_box| {
+                                picker_box.child(self.render_calendar(picker, colors, cx))
+                            })
                             .when(!self.date_only, |picker_box| {
                                 picker_box.child(self.render_time_columns(picker, colors, cx))
                             })
@@ -993,7 +1009,14 @@ impl Render for DateTimeInputState {
                     .flex_none()
                     .ml(px(INDICATOR_GAP))
                     .cursor_pointer()
-                    .child(Icon::new(IconName::CalendarBlank).size(px(INDICATOR_SIZE)))
+                    .child(
+                        Icon::new(if self.time_only {
+                            IconName::Clock
+                        } else {
+                            IconName::CalendarBlank
+                        })
+                        .size(px(INDICATOR_SIZE)),
+                    )
                     .on_click(cx.listener(|state, _event, window, cx| {
                         state.open_picker(window, cx);
                     })),

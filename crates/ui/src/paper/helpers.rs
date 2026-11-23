@@ -14,6 +14,9 @@ pub struct PaperStyles {
     pub border_color: Option<Hsla>,
     pub text_color: Option<Hsla>,
     pub shadow: Option<BoxShadow>,
+    pub window_fixed: bool,
+    pub overlay: Option<Hsla>,
+    pub inset_shadows: Vec<BoxShadow>,
 }
 
 impl PaperStyles {
@@ -88,11 +91,39 @@ pub fn resolve_paper_styles(theme: &Theme, props: &PaperProps) -> PaperStyles {
                 background: fill.background,
                 gradient: fill.gradient,
                 shadow: wallpaper_role_has_shadow(role).then(wallpaper_shadow),
+                window_fixed: false,
+                overlay: None,
+                inset_shadows: Vec::new(),
                 ..styles
             }
         }
         None => styles,
     }
+}
+
+fn raised_edge_shadows() -> Vec<BoxShadow> {
+    let white = |alpha: f32| Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 1.0,
+        a: alpha,
+    };
+    vec![
+        BoxShadow {
+            color: white(0.16),
+            offset: point(px(0.0), px(1.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(0.0),
+            inset: true,
+        },
+        BoxShadow {
+            color: white(0.06),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: true,
+        },
+    ]
 }
 
 fn wallpaper_shadow() -> BoxShadow {
@@ -122,8 +153,15 @@ fn variant_styles(
     let elevated_color = elevated_color.clone();
     match props.variant {
         PaperVariant::Elevation => PaperStyles {
+            inset_shadows: if panel_fill.gradient.is_some() {
+                raised_edge_shadows()
+            } else {
+                Vec::new()
+            },
             background: panel_fill.background,
             gradient: panel_fill.gradient,
+            window_fixed: panel_fill.window_fixed,
+            overlay: panel_fill.overlay,
             border_color: None,
             text_color: None,
             shadow: Some(elevation_shadow(elevation)),
@@ -140,11 +178,17 @@ fn variant_styles(
                     primary_text
                 }),
                 shadow: None,
+                window_fixed: false,
+                overlay: None,
+                inset_shadows: Vec::new(),
             }
         }
         PaperVariant::Outlined => PaperStyles {
             background: panel_fill.background,
             gradient: panel_fill.gradient,
+            window_fixed: panel_fill.window_fixed,
+            overlay: panel_fill.overlay,
+            inset_shadows: Vec::new(),
             border_color: Some(with_alpha(resolved_color, 20)),
             text_color: resolved_text_color,
             shadow: None,
@@ -152,6 +196,9 @@ fn variant_styles(
         PaperVariant::Plain => PaperStyles {
             background: panel_fill.background,
             gradient: panel_fill.gradient,
+            window_fixed: panel_fill.window_fixed,
+            overlay: panel_fill.overlay,
+            inset_shadows: Vec::new(),
             border_color: None,
             text_color: resolved_text_color,
             shadow: None,
@@ -171,6 +218,9 @@ fn variant_styles(
                 border_color: None,
                 text_color: resolved_text_color,
                 shadow: None,
+                window_fixed: false,
+                overlay: None,
+                inset_shadows: Vec::new(),
             }
         }
     }

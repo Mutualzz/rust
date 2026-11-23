@@ -29,3 +29,66 @@ pub trait StyledNumerals: Styled + Sized {
 }
 
 impl<Element: Styled> StyledNumerals for Element {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TypographyVariant {
+    #[default]
+    None,
+    Solid,
+    Soft,
+    Outlined,
+    Plain,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypographyVariantStyles {
+    pub background: Option<gpui::Hsla>,
+    pub text_color: gpui::Hsla,
+    pub border_color: Option<gpui::Hsla>,
+}
+
+const SOFT_BACKGROUND_ALPHA: u8 = 40;
+
+pub fn resolve_typography_variant(
+    theme: &mutualzz_ui_core::Theme,
+    variant: TypographyVariant,
+    color: Option<mutualzz_ui_core::ColorValue>,
+) -> TypographyVariantStyles {
+    let base = mutualzz_ui_core::resolve_color(
+        color.unwrap_or(mutualzz_ui_core::ColorValue::Theme(
+            mutualzz_ui_core::Color::Primary,
+        )),
+        theme,
+    );
+    match variant {
+        TypographyVariant::Solid => TypographyVariantStyles {
+            background: Some(base),
+            text_color: mutualzz_ui_core::contrast_color(theme, base),
+            border_color: None,
+        },
+        TypographyVariant::Outlined => TypographyVariantStyles {
+            background: None,
+            text_color: base,
+            border_color: Some(base),
+        },
+        TypographyVariant::Plain => TypographyVariantStyles {
+            background: None,
+            text_color: base,
+            border_color: None,
+        },
+        TypographyVariant::Soft => TypographyVariantStyles {
+            background: Some(mutualzz_ui_core::with_alpha(base, SOFT_BACKGROUND_ALPHA)),
+            text_color: base,
+            border_color: None,
+        },
+        TypographyVariant::None => TypographyVariantStyles {
+            background: None,
+            text_color: if color.is_some() {
+                base
+            } else {
+                theme.typography.colors.primary
+            },
+            border_color: None,
+        },
+    }
+}

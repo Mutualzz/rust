@@ -87,6 +87,7 @@ impl RenderOnce for Switch {
 
         div()
             .id(self.id)
+            .user_select_none()
             .group(group.clone())
             .relative()
             .flex()

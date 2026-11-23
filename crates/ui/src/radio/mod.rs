@@ -105,6 +105,7 @@ impl RenderOnce for Radio {
         let on_select = self.on_select;
         div()
             .id(self.id)
+            .user_select_none()
             .transition(crate::CONTROL_TRANSITION, gpui::css_ease)
             .group(control_group)
             .relative()

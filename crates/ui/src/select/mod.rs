@@ -9,8 +9,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, CursorStyle, ElementId, Pixels, SharedString, Window,
-    anchored, deferred, div, hsla, point, prelude::*, px, svg,
+    AnyElement, App, Bounds, BoxShadow, Context, CursorStyle, ElementId, FocusHandle, KeyDownEvent,
+    Pixels, SharedString, Window, anchored, deferred, div, hsla, point, prelude::*, px, svg,
 };
 use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant};
 
@@ -60,12 +60,42 @@ pub struct SelectOption {
 }
 
 type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+type MultipleChangeHandler = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App)>;
 
 #[derive(Default)]
 struct SelectState {
     open: bool,
     highlighted: Option<SharedString>,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    listbox_focus: Option<FocusHandle>,
+    return_focus: Option<FocusHandle>,
+}
+
+impl SelectState {
+    fn open_listbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = true;
+        self.highlighted = None;
+        self.return_focus = window.focused(cx);
+        let handle = cx.focus_handle();
+        window.focus(&handle, cx);
+        self.listbox_focus = Some(handle);
+        cx.notify();
+    }
+
+    fn close_listbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = false;
+        self.highlighted = None;
+        let listbox_focused = self
+            .listbox_focus
+            .take()
+            .is_some_and(|handle| handle.is_focused(window));
+        if let Some(previous) = self.return_focus.take()
+            && listbox_focused
+        {
+            window.focus(&previous, cx);
+        }
+        cx.notify();
+    }
 }
 
 #[derive(IntoElement)]
@@ -73,9 +103,11 @@ pub struct Select {
     id: ElementId,
     props: SelectProps,
     options: Vec<SelectOption>,
-    value: Option<SharedString>,
+    selected: Vec<SharedString>,
+    multiple: bool,
     placeholder: Option<SharedString>,
     on_change: Option<ChangeHandler>,
+    on_change_multiple: Option<MultipleChangeHandler>,
 }
 
 impl Select {
@@ -89,9 +121,24 @@ impl Select {
             id: id.into(),
             props,
             options,
-            value,
+            selected: value.into_iter().collect(),
+            multiple: false,
             placeholder: None,
             on_change: None,
+            on_change_multiple: None,
+        }
+    }
+
+    pub fn multiple(
+        id: impl Into<ElementId>,
+        props: SelectProps,
+        options: Vec<SelectOption>,
+        values: Vec<SharedString>,
+    ) -> Self {
+        Self {
+            selected: values,
+            multiple: true,
+            ..Self::new(id, props, options, None)
         }
     }
 
@@ -107,6 +154,30 @@ impl Select {
         self.on_change = Some(Rc::new(handler));
         self
     }
+
+    pub fn on_change_multiple(
+        mut self,
+        handler: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_change_multiple = Some(Rc::new(handler));
+        self
+    }
+}
+
+fn toggle_value(selected: &[SharedString], value: &SharedString) -> Vec<SharedString> {
+    if selected.contains(value) {
+        selected
+            .iter()
+            .filter(|selected_value| *selected_value != value)
+            .cloned()
+            .collect()
+    } else {
+        selected
+            .iter()
+            .cloned()
+            .chain(std::iter::once(value.clone()))
+            .collect()
+    }
 }
 
 impl RenderOnce for Select {
@@ -119,11 +190,22 @@ impl RenderOnce for Select {
         let open = state.read(cx).open;
         let highlighted = state.read(cx).highlighted.clone();
         let bounds_cell = state.read(cx).bounds.clone();
-        let selected_label = self
-            .options
-            .iter()
-            .find(|option| Some(&option.value) == self.value.as_ref())
-            .map(|option| option.label.clone());
+        let listbox_focus = state.read(cx).listbox_focus.clone();
+        let selected_label = if self.multiple {
+            let joined: String = self
+                .options
+                .iter()
+                .filter(|option| self.selected.contains(&option.value))
+                .map(|option| option.label.as_ref())
+                .collect();
+            (!joined.is_empty()).then(|| SharedString::from(joined))
+        } else {
+            self.options
+                .iter()
+                .find(|option| self.selected.contains(&option.value))
+                .map(|option| option.label.clone())
+        };
+        let multiple = self.multiple;
         let hover_background = styles.hover_background;
         let hover_border = styles.hover_border_color;
 
@@ -145,7 +227,7 @@ impl RenderOnce for Select {
             };
             let close_state = state.clone();
             let options = self.options.iter().map(|option| {
-                let selected = Some(&option.value) == self.value.as_ref();
+                let selected = self.selected.contains(&option.value);
                 let option_styles = resolve_option_styles(
                     theme,
                     props.color,
@@ -159,6 +241,8 @@ impl RenderOnce for Select {
                 let select_state = state.clone();
                 let hover_state = state.clone();
                 let on_change = self.on_change.clone();
+                let on_change_multiple = self.on_change_multiple.clone();
+                let current_selection = self.selected.clone();
                 div()
                     .id(SharedString::from(format!(
                         "{}-option-{}",
@@ -199,11 +283,14 @@ impl RenderOnce for Select {
                     })
                     .on_click(move |_event, window, cx| {
                         cx.stop_propagation();
-                        select_state.update(cx, |state, cx| {
-                            state.open = false;
-                            state.highlighted = None;
-                            cx.notify();
-                        });
+                        if multiple {
+                            let next_selection = toggle_value(&current_selection, &value);
+                            if let Some(on_change_multiple) = &on_change_multiple {
+                                on_change_multiple(next_selection, window, cx);
+                            }
+                            return;
+                        }
+                        select_state.update(cx, |state, cx| state.close_listbox(window, cx));
                         if let Some(on_change) = &on_change {
                             on_change(value.clone(), window, cx);
                         }
@@ -217,6 +304,7 @@ impl RenderOnce for Select {
                 anchored().position(point(bounds.left(), px(top))).child(
                     div()
                         .id(SharedString::from(format!("{}-listbox", self.id)))
+                        .user_select_none()
                         .occlude()
                         .child(crate::occluder::occluder())
                         .flex()
@@ -237,12 +325,21 @@ impl RenderOnce for Select {
                             spread_radius: px(0.0),
                             inset: false,
                         }])
-                        .on_mouse_down_out(move |_event, _window, cx| {
-                            close_state.update(cx, |state, cx| {
-                                state.open = false;
-                                state.highlighted = None;
-                                cx.notify();
-                            });
+                        .when_some(listbox_focus.clone(), |listbox, handle| {
+                            let escape_state = close_state.clone();
+                            listbox.track_focus(&handle).on_key_down(
+                                move |event: &KeyDownEvent, window, cx| {
+                                    if event.keystroke.key == "escape" {
+                                        cx.stop_propagation();
+                                        escape_state.update(cx, |state, cx| {
+                                            state.close_listbox(window, cx)
+                                        });
+                                    }
+                                },
+                            )
+                        })
+                        .on_mouse_down_out(move |_event, window, cx| {
+                            close_state.update(cx, |state, cx| state.close_listbox(window, cx));
                         })
                         .children(options),
                 ),
@@ -299,11 +396,13 @@ impl RenderOnce for Select {
                         }
                     })
                     .when(!disabled, |select| {
-                        select.on_click(move |_event, _window, cx| {
+                        select.on_click(move |_event, window, cx| {
                             toggle_state.update(cx, |state, cx| {
-                                state.open = !state.open;
-                                state.highlighted = None;
-                                cx.notify();
+                                if state.open {
+                                    state.close_listbox(window, cx);
+                                } else {
+                                    state.open_listbox(window, cx);
+                                }
                             });
                         })
                     })

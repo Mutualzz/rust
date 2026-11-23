@@ -56,6 +56,12 @@ fn numeric_range(segment: DateTimeSegment) -> Option<NumericRange> {
     })
 }
 
+pub const TIME_SEGMENTS: [DateTimeSegment; 3] = [
+    DateTimeSegment::Hour,
+    DateTimeSegment::Minute,
+    DateTimeSegment::Meridiem,
+];
+
 pub const DATE_SEGMENTS: [DateTimeSegment; 3] = [
     DateTimeSegment::Month,
     DateTimeSegment::Day,

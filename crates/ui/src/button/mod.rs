@@ -6,8 +6,8 @@ pub use helpers::{ButtonContainerStyles, resolve_button_container_styles};
 pub use types::ButtonColor;
 
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, Hsla, Pixels, SharedString, Window, div,
-    prelude::*, px, relative,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, Hsla, MouseButton, Pixels, SharedString,
+    Window, div, prelude::*, px, relative,
 };
 use gpui_phosphor::Icon;
 use mutualzz_ui_core::{
@@ -176,6 +176,9 @@ impl RenderOnce for Button {
 
         let button = div()
             .id(self.id)
+            .on_mouse_down(MouseButton::Left, |_event, window, _cx| {
+                window.prevent_text_selection()
+            })
             .transition(crate::CONTROL_TRANSITION, gpui::css_ease)
             .relative()
             .flex()
@@ -294,6 +297,7 @@ impl RenderOnce for Button {
                                     Variant::Soft
                                 },
                                 color: mutualzz_ui_core::ColorValue::Custom(spinner_color),
+                                ..crate::CircularProgressProps::default()
                             },
                         )),
                 )

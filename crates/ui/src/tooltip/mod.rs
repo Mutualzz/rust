@@ -5,10 +5,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, ElementId, Pixels, Task, Window, anchored, deferred, div,
-    prelude::*, px,
+    AnyElement, App, Bounds, Context, ElementId, MouseMoveEvent, Pixels, Point, Task, Window,
+    anchored, deferred, div, prelude::*, px, relative, size,
 };
-use mutualzz_ui_core::{OverlaySurfaceRole, SurfaceRole, theme_spacing};
+use mutualzz_ui_core::{OverlaySurfaceRole, SurfaceRole, TypographyLevel, theme_spacing};
 
 pub use types::{TooltipPlacement, TooltipProps};
 
@@ -18,11 +18,24 @@ use crate::use_theme::ActiveTheme;
 
 const VIEWPORT_PADDING: f32 = 8.0;
 const TOOLTIP_PRIORITY: usize = 100;
+const UNSTYLED_LINE_HEIGHT: f32 = 1.2;
 
 struct TooltipState {
     open: bool,
     target_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    cursor: Option<Point<Pixels>>,
     pending_change: Option<Task<()>>,
+}
+
+pub fn floating_target(
+    element_bounds: Bounds<Pixels>,
+    cursor: Option<Point<Pixels>>,
+    follow_cursor: bool,
+) -> Bounds<Pixels> {
+    match cursor.filter(|_| follow_cursor) {
+        Some(position) => Bounds::new(position, size(px(0.0), px(0.0))),
+        None => element_bounds,
+    }
 }
 
 impl TooltipState {
@@ -68,50 +81,62 @@ impl RenderOnce for Tooltip {
         let state = window.use_keyed_state(self.id.clone(), cx, |_window, _cx| TooltipState {
             open: default_open,
             target_bounds: Rc::default(),
+            cursor: None,
             pending_change: None,
         });
         let open = props.open.unwrap_or(state.read(cx).open);
         let target_bounds = state.read(cx).target_bounds.clone();
+        let cursor = state.read(cx).cursor;
 
         let floating = (open && !props.title.is_empty())
             .then(|| target_bounds.get())
             .flatten()
-            .map(|target| {
+            .map(|element_bounds| {
+                let target = floating_target(element_bounds, cursor, props.follow_cursor);
                 let position = props.placement.floating_position(props.offset);
                 let text_color = cx.theme().typography.colors.primary;
+                let surface = if props.unstyled {
+                    div()
+                        .typography(TypographyLevel::BodyMd)
+                        .text_color(text_color)
+                        .line_height(relative(UNSTYLED_LINE_HEIGHT))
+                        .whitespace_nowrap()
+                        .child(crate::occluder::occluder())
+                        .child(props.title.clone())
+                        .into_any_element()
+                } else {
+                    paper(
+                        PaperProps {
+                            variant: props.paper_variant,
+                            elevation: props.elevation,
+                            surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Tooltip)),
+                            ..PaperProps::default()
+                        },
+                        cx,
+                    )
+                    .p(theme_spacing(2.0))
+                    .rounded(props.border_radius)
+                    .when_some(props.border_color, |surface, border_color| {
+                        surface.border_1().border_color(border_color)
+                    })
+                    .when(props.disable_shadow, |surface| surface.shadow_none())
+                    .child(crate::occluder::occluder())
+                    .child(
+                        div()
+                            .typography(props.typography_level)
+                            .text_color(text_color)
+                            .whitespace_nowrap()
+                            .child(props.title.clone()),
+                    )
+                    .into_any_element()
+                };
                 deferred(
                     anchored()
                         .attach(target, position.target_corner)
                         .anchor(position.anchor)
                         .offset(position.offset)
                         .snap_to_window_with_margin(px(VIEWPORT_PADDING))
-                        .child(
-                            paper(
-                                PaperProps {
-                                    variant: props.paper_variant,
-                                    elevation: props.elevation,
-                                    surface_role: Some(SurfaceRole::Overlay(
-                                        OverlaySurfaceRole::Tooltip,
-                                    )),
-                                    ..PaperProps::default()
-                                },
-                                cx,
-                            )
-                            .p(theme_spacing(2.0))
-                            .rounded(props.border_radius)
-                            .when_some(props.border_color, |surface, border_color| {
-                                surface.border_1().border_color(border_color)
-                            })
-                            .when(props.disable_shadow, |surface| surface.shadow_none())
-                            .child(crate::occluder::occluder())
-                            .child(
-                                div()
-                                    .typography(props.typography_level)
-                                    .text_color(text_color)
-                                    .whitespace_nowrap()
-                                    .child(props.title.clone()),
-                            ),
-                        ),
+                        .child(surface),
                 )
                 .with_priority(TOOLTIP_PRIORITY)
             });
@@ -119,6 +144,7 @@ impl RenderOnce for Tooltip {
         let bounds_cell = target_bounds;
         let enter_delay = props.enter_delay;
         let leave_delay = props.leave_delay;
+        let cursor_state = state.clone();
 
         div()
             .on_children_prepainted(move |children_bounds, _window, _cx| {
@@ -131,6 +157,14 @@ impl RenderOnce for Tooltip {
                     state.update(cx, |state, cx| {
                         let delay = if hovered { enter_delay } else { leave_delay };
                         state.schedule(hovered, delay, cx);
+                    });
+                })
+            })
+            .when(props.follow_cursor, |wrapper| {
+                wrapper.on_mouse_move(move |event: &MouseMoveEvent, _window, cx| {
+                    cursor_state.update(cx, |state, cx| {
+                        state.cursor = Some(event.position);
+                        cx.notify();
                     });
                 })
             })

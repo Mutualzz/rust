@@ -26,6 +26,9 @@ pub fn paper(props: PaperProps, cx: &App) -> Surface {
             shadow: styles.shadow,
             background: styles.background,
             gradient: styles.gradient,
+            window_fixed: styles.window_fixed,
+            overlay: styles.overlay,
+            inset_shadows: styles.inset_shadows,
         },
     )
 }

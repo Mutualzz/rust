@@ -2,7 +2,10 @@ mod helpers;
 
 pub use helpers::{SliderDimensions, resolve_slider_dimensions};
 
-use helpers::{fraction_for_value, resolve_slider_styles, value_for_fraction};
+use helpers::{
+    TICK_RATIO, fraction_for_value, mark_values, nearest_thumb, resolve_slider_styles,
+    tick_placement, value_for_fraction,
+};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -53,6 +56,7 @@ pub struct SliderProps {
     pub disabled: bool,
     pub value_label_display: SliderValueLabelDisplay,
     pub orientation: SliderOrientation,
+    pub marks: bool,
 }
 
 impl Default for SliderProps {
@@ -67,27 +71,70 @@ impl Default for SliderProps {
             disabled: false,
             value_label_display: SliderValueLabelDisplay::Off,
             orientation: SliderOrientation::Horizontal,
+            marks: false,
         }
     }
 }
 
 type ValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+type RangeHandler = Rc<dyn Fn([f32; 2], &mut Window, &mut App)>;
 type ValueFormatter = Rc<dyn Fn(f32) -> SharedString>;
 
 #[derive(Default)]
 struct SliderState {
-    dragging: bool,
-    thumb_hovered: bool,
+    dragging: Option<usize>,
+    hovered_thumb: Option<usize>,
     track_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+#[derive(Clone)]
+enum SliderHandlers {
+    Single {
+        on_change: Option<ValueHandler>,
+        on_change_committed: Option<ValueHandler>,
+    },
+    Range {
+        on_change: Option<RangeHandler>,
+        on_change_committed: Option<RangeHandler>,
+    },
+}
+
+impl SliderHandlers {
+    fn change(&self, values: &[f32], window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Single {
+                on_change: Some(handler),
+                ..
+            } => handler(values[0], window, cx),
+            Self::Range {
+                on_change: Some(handler),
+                ..
+            } => handler([values[0], values[1]], window, cx),
+            _ => {}
+        }
+    }
+
+    fn commit(&self, values: &[f32], window: &mut Window, cx: &mut App) {
+        match self {
+            Self::Single {
+                on_change_committed: Some(handler),
+                ..
+            } => handler(values[0], window, cx),
+            Self::Range {
+                on_change_committed: Some(handler),
+                ..
+            } => handler([values[0], values[1]], window, cx),
+            _ => {}
+        }
+    }
 }
 
 #[derive(IntoElement)]
 pub struct Slider {
     id: ElementId,
     props: SliderProps,
-    value: f32,
-    on_change: Option<ValueHandler>,
-    on_change_committed: Option<ValueHandler>,
+    values: Vec<f32>,
+    handlers: SliderHandlers,
     value_label_format: Option<ValueFormatter>,
 }
 
@@ -96,9 +143,24 @@ impl Slider {
         Self {
             id: id.into(),
             props,
-            value,
-            on_change: None,
-            on_change_committed: None,
+            values: vec![value],
+            handlers: SliderHandlers::Single {
+                on_change: None,
+                on_change_committed: None,
+            },
+            value_label_format: None,
+        }
+    }
+
+    pub fn range(id: impl Into<ElementId>, props: SliderProps, values: [f32; 2]) -> Self {
+        Self {
+            id: id.into(),
+            props,
+            values: values.to_vec(),
+            handlers: SliderHandlers::Range {
+                on_change: None,
+                on_change_committed: None,
+            },
             value_label_format: None,
         }
     }
@@ -109,7 +171,9 @@ impl Slider {
     }
 
     pub fn on_change(mut self, handler: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Rc::new(handler));
+        if let SliderHandlers::Single { on_change, .. } = &mut self.handlers {
+            *on_change = Some(Rc::new(handler));
+        }
         self
     }
 
@@ -117,7 +181,37 @@ impl Slider {
         mut self,
         handler: impl Fn(f32, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change_committed = Some(Rc::new(handler));
+        if let SliderHandlers::Single {
+            on_change_committed,
+            ..
+        } = &mut self.handlers
+        {
+            *on_change_committed = Some(Rc::new(handler));
+        }
+        self
+    }
+
+    pub fn on_range_change(
+        mut self,
+        handler: impl Fn([f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let SliderHandlers::Range { on_change, .. } = &mut self.handlers {
+            *on_change = Some(Rc::new(handler));
+        }
+        self
+    }
+
+    pub fn on_range_change_committed(
+        mut self,
+        handler: impl Fn([f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let SliderHandlers::Range {
+            on_change_committed,
+            ..
+        } = &mut self.handlers
+        {
+            *on_change_committed = Some(Rc::new(handler));
+        }
         self
     }
 }
@@ -236,65 +330,149 @@ fn value_at(
     ))
 }
 
+fn with_value(values: &[f32], index: usize, value: f32) -> Vec<f32> {
+    let mut next = values.to_vec();
+    if let Some(slot) = next.get_mut(index) {
+        *slot = value;
+    }
+    next
+}
+
+fn segment(
+    start: f32,
+    end: f32,
+    vertical: bool,
+    background: Option<Hsla>,
+    border: Option<Hsla>,
+) -> AnyElement {
+    div()
+        .absolute()
+        .map(|segment| {
+            if vertical {
+                segment
+                    .left_0()
+                    .right_0()
+                    .bottom(relative(start))
+                    .h(relative((end - start).max(0.0)))
+            } else {
+                segment
+                    .top_0()
+                    .bottom_0()
+                    .left(relative(start))
+                    .w(relative((end - start).max(0.0)))
+            }
+        })
+        .rounded_full()
+        .when_some(background, |segment, background| segment.bg(background))
+        .when_some(border, |segment, border_color| {
+            segment.border_1().border_color(border_color)
+        })
+        .into_any_element()
+}
+
+fn tick(fraction: f32, vertical: bool, track: f32, size: f32, color: Hsla) -> AnyElement {
+    let placement = tick_placement(fraction);
+    let cross_offset = (track - size) / 2.0;
+    div()
+        .absolute()
+        .map(|tick| {
+            if vertical {
+                tick.left(px(cross_offset))
+                    .bottom(relative(placement.fraction))
+                    .mb(px(-size / 2.0))
+            } else {
+                tick.top(px(cross_offset))
+                    .left(relative(placement.fraction))
+                    .ml(px(-size * placement.shift))
+            }
+        })
+        .size(px(size))
+        .rounded_full()
+        .bg(color)
+        .into_any_element()
+}
+
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let props = self.props;
         let state =
             window.use_keyed_state(self.id.clone(), cx, |_window, _cx| SliderState::default());
         let dragging = state.read(cx).dragging;
-        let thumb_hovered = state.read(cx).thumb_hovered;
+        let hovered_thumb = state.read(cx).hovered_thumb;
         let track_bounds = state.read(cx).track_bounds.clone();
         let dimensions = resolve_slider_dimensions(props.size);
-        let styles = resolve_slider_styles(cx.theme(), props.color, props.variant, thumb_hovered);
-        let fraction = fraction_for_value(self.value, props.min, props.max);
-        let current_value = self.value;
-        let show_label = match props.value_label_display {
-            SliderValueLabelDisplay::Off => false,
-            SliderValueLabelDisplay::On => true,
-            SliderValueLabelDisplay::Auto => dragging || thumb_hovered,
-        };
-        let label = show_label.then(|| {
-            let text = match &self.value_label_format {
-                Some(format) => format(current_value),
-                None => SharedString::from(format!("{current_value:.0}")),
-            };
-            value_label(text, fraction, props, dimensions.thumb, cx)
-        });
+        let theme = cx.theme();
+        let styles = resolve_slider_styles(theme, props.color, props.variant, false);
+        let hovered_styles = resolve_slider_styles(theme, props.color, props.variant, true);
+        let tick_color = theme.colors.common.white;
+        let values: Rc<Vec<f32>> = Rc::new(self.values);
+        let fractions: Vec<f32> = values
+            .iter()
+            .map(|value| fraction_for_value(*value, props.min, props.max))
+            .collect();
+        let mut sorted_fractions = fractions.clone();
+        sorted_fractions.sort_by(|first, second| first.total_cmp(second));
+        let is_range = values.len() > 1;
+        let vertical = props.orientation == SliderOrientation::Vertical;
+        let handlers = self.handlers;
+
+        let labels: Vec<AnyElement> = values
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| match props.value_label_display {
+                SliderValueLabelDisplay::Off => false,
+                SliderValueLabelDisplay::On => true,
+                SliderValueLabelDisplay::Auto => {
+                    dragging == Some(*index) || hovered_thumb == Some(*index)
+                }
+            })
+            .map(|(index, value)| {
+                let text = match &self.value_label_format {
+                    Some(format) => format(*value),
+                    None => SharedString::from(format!("{value:.0}")),
+                };
+                value_label(text, fractions[index], props, dimensions.thumb, cx)
+            })
+            .collect();
 
         let track_recorder = {
             let track_bounds = track_bounds.clone();
             let drag_state = state.clone();
-            let on_change = self.on_change.clone();
-            let on_change_committed = self.on_change_committed.clone();
+            let handlers = handlers.clone();
+            let values = values.clone();
             canvas(
                 move |bounds, _window, _cx| bounds,
                 move |bounds, _prepaint, window, _cx| {
                     track_bounds.set(Some(bounds));
-                    if !dragging {
+                    let Some(index) = dragging else {
                         return;
-                    }
+                    };
                     let move_bounds = track_bounds.clone();
+                    let move_handlers = handlers.clone();
+                    let move_values = values.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                         if phase != DispatchPhase::Bubble {
                             return;
                         }
-                        if let (Some(value), Some(on_change)) =
-                            (value_at(event.position, &move_bounds, props), &on_change)
-                        {
-                            on_change(value, window, cx);
+                        if let Some(value) = value_at(event.position, &move_bounds, props) {
+                            move_handlers.change(
+                                &with_value(&move_values, index, value),
+                                window,
+                                cx,
+                            );
                         }
                     });
+                    let up_handlers = handlers.clone();
+                    let up_values = values.clone();
                     window.on_mouse_event(move |_event: &MouseUpEvent, phase, window, cx| {
                         if phase != DispatchPhase::Bubble {
                             return;
                         }
                         drag_state.update(cx, |state, cx| {
-                            state.dragging = false;
+                            state.dragging = None;
                             cx.notify();
                         });
-                        if let Some(on_change_committed) = &on_change_committed {
-                            on_change_committed(current_value, window, cx);
-                        }
+                        up_handlers.commit(&up_values, window, cx);
                     });
                 },
             )
@@ -302,56 +480,139 @@ impl RenderOnce for Slider {
             .inset_0()
         };
 
-        let thumb_state = state.clone();
-        let hover_state = state.clone();
-        let vertical = props.orientation == SliderOrientation::Vertical;
         let thumb_offset = dimensions.track / 2.0 - dimensions.thumb / 2.0;
-        let thumb = div()
-            .id("slider-thumb")
-            .absolute()
-            .map(|thumb| {
-                if vertical {
-                    thumb
-                        .top(relative(1.0 - fraction))
-                        .left(px(thumb_offset))
-                        .mt(px(-dimensions.thumb / 2.0))
+        let thumbs: Vec<AnyElement> = fractions
+            .iter()
+            .enumerate()
+            .map(|(index, fraction)| {
+                let fraction = *fraction;
+                let thumb_styles = if hovered_thumb == Some(index) {
+                    &hovered_styles
                 } else {
-                    thumb
-                        .left(relative(fraction))
-                        .top(px(thumb_offset))
-                        .ml(px(-dimensions.thumb / 2.0))
-                }
+                    &styles
+                };
+                let thumb_state = state.clone();
+                let hover_state = state.clone();
+                div()
+                    .id(("slider-thumb", index))
+                    .absolute()
+                    .map(|thumb| {
+                        if vertical {
+                            thumb
+                                .top(relative(1.0 - fraction))
+                                .left(px(thumb_offset))
+                                .mt(px(-dimensions.thumb / 2.0))
+                        } else {
+                            thumb
+                                .left(relative(fraction))
+                                .top(px(thumb_offset))
+                                .ml(px(-dimensions.thumb / 2.0))
+                        }
+                    })
+                    .size(px(dimensions.thumb))
+                    .rounded_full()
+                    .bg(thumb_styles.thumb_background)
+                    .when_some(thumb_styles.thumb_border, |thumb, border_color| {
+                        thumb
+                            .border(px(THUMB_BORDER_WIDTH))
+                            .border_color(border_color)
+                    })
+                    .on_hover(move |hovered, _window, cx| {
+                        let hovered = *hovered;
+                        hover_state.update(cx, |state, cx| {
+                            if hovered {
+                                state.hovered_thumb = Some(index);
+                            } else if state.hovered_thumb == Some(index) {
+                                state.hovered_thumb = None;
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .when(!props.disabled, |thumb| {
+                        thumb.on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                            cx.stop_propagation();
+                            thumb_state.update(cx, |state, cx| {
+                                state.dragging = Some(index);
+                                cx.notify();
+                            });
+                        })
+                    })
+                    .into_any_element()
             })
-            .size(px(dimensions.thumb))
-            .rounded_full()
-            .bg(styles.thumb_background)
-            .when_some(styles.thumb_border, |thumb, border_color| {
-                thumb
-                    .border(px(THUMB_BORDER_WIDTH))
-                    .border_color(border_color)
-            })
-            .on_hover(move |hovered, _window, cx| {
-                let hovered = *hovered;
-                hover_state.update(cx, |state, cx| {
-                    state.thumb_hovered = hovered;
-                    cx.notify();
-                });
-            })
-            .when(!props.disabled, |thumb| {
-                thumb.on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
-                    cx.stop_propagation();
-                    thumb_state.update(cx, |state, cx| {
-                        state.dragging = true;
-                        cx.notify();
-                    });
+            .collect();
+
+        let filled_style = |index: usize| {
+            if hovered_thumb == Some(index) {
+                (hovered_styles.filled_track, hovered_styles.filled_border)
+            } else {
+                (styles.filled_track, styles.filled_border)
+            }
+        };
+        let (first_filled, first_border) = filled_style(0);
+        let (second_filled, second_border) = filled_style(1);
+        let empty_background = Some(styles.empty_track);
+        let segments: Vec<AnyElement> = if is_range {
+            vec![
+                segment(
+                    0.0,
+                    sorted_fractions[0],
+                    vertical,
+                    first_filled,
+                    first_border,
+                ),
+                segment(
+                    sorted_fractions[0],
+                    sorted_fractions[1],
+                    vertical,
+                    empty_background,
+                    None,
+                ),
+                segment(
+                    sorted_fractions[1],
+                    1.0,
+                    vertical,
+                    second_filled,
+                    second_border,
+                ),
+            ]
+        } else {
+            vec![
+                segment(sorted_fractions[0], 1.0, vertical, empty_background, None),
+                segment(
+                    0.0,
+                    sorted_fractions[0],
+                    vertical,
+                    first_filled,
+                    first_border,
+                ),
+            ]
+        };
+
+        let tick_size = (dimensions.thumb * TICK_RATIO).round();
+        let ticks: Vec<AnyElement> = if props.marks {
+            mark_values(props.min, props.max, props.step)
+                .into_iter()
+                .map(|mark| {
+                    tick(
+                        fraction_for_value(mark, props.min, props.max),
+                        vertical,
+                        dimensions.track,
+                        tick_size,
+                        tick_color,
+                    )
                 })
-            });
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let press_state = state.clone();
         let press_bounds = track_bounds.clone();
-        let press_change = self.on_change.clone();
+        let press_handlers = handlers.clone();
+        let press_values = values.clone();
         div()
             .id(self.id)
+            .user_select_none()
             .relative()
             .map(|root| {
                 if vertical {
@@ -371,14 +632,17 @@ impl RenderOnce for Slider {
                     root.cursor_pointer().on_mouse_down(
                         MouseButton::Left,
                         move |event, window, cx| {
-                            if let (Some(value), Some(on_change)) = (
-                                value_at(event.position, &press_bounds, props),
-                                &press_change,
-                            ) {
-                                on_change(value, window, cx);
-                            }
+                            let Some(value) = value_at(event.position, &press_bounds, props) else {
+                                return;
+                            };
+                            let index = nearest_thumb(&press_values, value);
+                            press_handlers.change(
+                                &with_value(&press_values, index, value),
+                                window,
+                                cx,
+                            );
                             press_state.update(cx, |state, cx| {
-                                state.dragging = true;
+                                state.dragging = Some(index);
                                 cx.notify();
                             });
                         },
@@ -397,39 +661,10 @@ impl RenderOnce for Slider {
                     })
                     .rounded_full()
                     .child(track_recorder)
-                    .child(
-                        div()
-                            .absolute()
-                            .map(|empty| {
-                                if vertical {
-                                    empty.left_0().right_0().top_0().bottom(relative(fraction))
-                                } else {
-                                    empty.top_0().bottom_0().left(relative(fraction)).right_0()
-                                }
-                            })
-                            .rounded_full()
-                            .bg(styles.empty_track),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .map(|filled| {
-                                if vertical {
-                                    filled.left_0().right_0().bottom_0().h(relative(fraction))
-                                } else {
-                                    filled.top_0().bottom_0().left_0().w(relative(fraction))
-                                }
-                            })
-                            .rounded_full()
-                            .when_some(styles.filled_track, |filled, background| {
-                                filled.bg(background)
-                            })
-                            .when_some(styles.filled_border, |filled, border_color| {
-                                filled.border_1().border_color(border_color)
-                            }),
-                    )
-                    .child(thumb)
-                    .children(label),
+                    .children(segments)
+                    .children(ticks)
+                    .children(thumbs)
+                    .children(labels),
             )
     }
 }

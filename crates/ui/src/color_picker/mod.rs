@@ -42,7 +42,9 @@ const GRADIENT_BAR_HEIGHT: f32 = 32.0;
 const GRADIENT_BAR_RADIUS: f32 = 10.0;
 const STOP_SIZE: f32 = 24.0;
 const STOP_RADIUS: f32 = 5.0;
-const STOP_LABEL_OFFSET: f32 = 40.0;
+const STOP_LABEL_OFFSET: f32 = 32.0;
+const GRADIENT_BAR_TOP_SPACING: f32 = 7.0;
+const ADD_ROW_SPACING: f32 = 1.5;
 const STOP_LABEL_WIDTH: f32 = 124.0;
 const STOP_LABEL_PADDING_X: f32 = 8.0;
 const STOP_LABEL_PADDING_Y: f32 = 4.0;
@@ -346,9 +348,32 @@ fn hsva_controls(
     }
 }
 
+fn remembered_or_incoming(remembered: Hsva, incoming: Hsva) -> Hsva {
+    if remembered.to_hex() == incoming.to_hex() && remembered.alpha == incoming.alpha {
+        remembered
+    } else {
+        incoming
+    }
+}
+
 impl RenderOnce for ColorPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let controls = hsva_controls(&self.id, self.hsva, self.on_change, None, window, cx);
+        let incoming = self.hsva;
+        let memory = window.use_keyed_state(
+            ElementId::from((self.id.clone(), "color-memory")),
+            cx,
+            |_window, _cx| incoming,
+        );
+        let shown = remembered_or_incoming(*memory.read(cx), incoming);
+        memory.update(cx, |remembered, _cx| *remembered = shown);
+        let on_change = self.on_change.map(|handler| {
+            let memory = memory.clone();
+            Rc::new(move |next: Hsva, window: &mut Window, cx: &mut App| {
+                memory.update(cx, |remembered, _cx| *remembered = next);
+                handler(next, window, cx);
+            }) as ChangeHandler
+        });
+        let controls = hsva_controls(&self.id, shown, on_change, None, window, cx);
         div()
             .relative()
             .flex()
@@ -420,6 +445,14 @@ impl GradientPickerState {
         }
         self.last_synced = value.clone();
         if allow_gradient && self.stops.len() > 1 {
+            return;
+        }
+        let same_single_color = !is_gradient_value(value)
+            && self.stops.len() == 1
+            && parsed.colors.first().zip(self.stops.first()).is_some_and(
+                |((incoming, _position), current)| incoming.to_hex() == current.hsva.to_hex(),
+            );
+        if same_single_color {
             return;
         }
         let existing_ids: Vec<u64> = self.stops.iter().map(|stop| stop.id).collect();
@@ -563,6 +596,23 @@ fn gradient_bar(
     } else {
         SurfaceLayers::default()
     };
+    let mut ordered = stops.clone();
+    sort_stops(&mut ordered);
+    let edge_fill = (ordered.len() > 1).then(|| {
+        let first = ordered
+            .first()
+            .map(|stop| stop.hsva.to_hsla())
+            .unwrap_or_default();
+        let last = ordered
+            .last()
+            .map(|stop| stop.hsva.to_hsla())
+            .unwrap_or_default();
+        linear_gradient(
+            90.0,
+            linear_color_stop(first, 0.5),
+            linear_color_stop(last, 0.5),
+        )
+    });
     let solid = stops
         .get(current)
         .map(|stop| stop.hsva.to_hsla())
@@ -650,16 +700,15 @@ fn gradient_bar(
     } else {
         Vec::new()
     };
-    surface(
+    let track = surface(
         div()
-            .relative()
-            .w_full()
-            .h(px(GRADIENT_BAR_HEIGHT))
-            .rounded(px(GRADIENT_BAR_RADIUS))
-            .when(stops.len() <= 1, |bar| bar.bg(solid)),
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(STOP_SIZE / 2.0))
+            .right(px(STOP_SIZE / 2.0)),
         fill_layers,
     )
-    .id(ElementId::from((id.clone(), "gradient-bar")))
     .child(
         canvas(
             |_bounds, _window, _cx| {},
@@ -668,8 +717,20 @@ fn gradient_bar(
         .absolute()
         .inset_0(),
     )
-    .children(handles)
-    .into_any_element()
+    .children(handles);
+    div()
+        .id(ElementId::from((id.clone(), "gradient-bar")))
+        .relative()
+        .w_full()
+        .h(px(GRADIENT_BAR_HEIGHT))
+        .rounded(px(GRADIENT_BAR_RADIUS))
+        .when(stops.len() > 1, |bar| {
+            bar.mt(theme_spacing(GRADIENT_BAR_TOP_SPACING))
+        })
+        .when_some(edge_fill, |bar, edge_fill| bar.bg(edge_fill))
+        .when(stops.len() <= 1, |bar| bar.bg(solid))
+        .child(track)
+        .into_any_element()
 }
 
 fn stop_drag_listeners(
@@ -797,10 +858,9 @@ impl RenderOnce for GradientColorPicker {
                 ElementId::from((self.id.clone(), "remove-stop")),
                 Icon::new(IconName::X),
                 IconButtonProps {
-                    size: SizeValue::Size(Size::Lg),
-                    variant: Variant::Plain,
+                    size: SizeValue::Size(Size::Sm),
+                    variant: Variant::Soft,
                     color: Color::Danger.into(),
-                    padding: px(0.0),
                     ..IconButtonProps::default()
                 },
             )
@@ -830,7 +890,7 @@ impl RenderOnce for GradientColorPicker {
             &ElementId::from((self.id.clone(), "controls")),
             hsva,
             Some(on_hsva),
-            remove_button,
+            None,
             window,
             cx,
         );
@@ -846,7 +906,9 @@ impl RenderOnce for GradientColorPicker {
                 ADD_COLOR_LABEL,
                 ButtonProps {
                     color: Color::Primary.into(),
-                    size: SizeValue::Size(Size::Lg),
+                    variant: Variant::Soft,
+                    size: SizeValue::Size(Size::Sm),
+                    expand: true,
                     disabled: stops.len() >= MAX_GRADIENT_STOPS,
                     ..ButtonProps::default()
                 },
@@ -937,7 +999,15 @@ impl RenderOnce for GradientColorPicker {
             .children(gradient_bar)
             .child(controls.saturation)
             .child(controls.hue_row)
-            .children(add_button)
+            .children(add_button.map(|add_button| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(ADD_ROW_SPACING))
+                    .child(add_button)
+                    .children(remove_button)
+            }))
             .children(rotation_controls)
     }
 }
@@ -945,6 +1015,36 @@ impl RenderOnce for GradientColorPicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembered_color_keeps_hue_and_saturation_for_the_same_hex() {
+        let remembered = Hsva {
+            h: 210.0,
+            s: 80.0,
+            v: 0.4,
+            alpha: 1.0,
+        };
+        let incoming = Hsva::from_hex(&remembered.to_hex()).expect("hex");
+        assert_eq!(remembered_or_incoming(remembered, incoming), remembered);
+        let other = Hsva::from_hex("#ff0000").expect("hex");
+        assert_eq!(remembered_or_incoming(remembered, other), other);
+    }
+
+    #[test]
+    fn gradient_state_ignores_the_echo_of_its_own_single_color() {
+        let mut state = GradientPickerState::new(&SharedString::from("#336699"));
+        state.stops[0].hsva = Hsva {
+            h: 210.0,
+            s: 80.0,
+            v: 0.4,
+            alpha: 1.0,
+        };
+        let echo: SharedString = state.stops[0].hsva.to_hex().into();
+        state.sync(&echo, true);
+        assert_eq!(state.stops[0].hsva.h, 210.0);
+        state.sync(&SharedString::from("#ff0000"), true);
+        assert_eq!(state.stops[0].hsva.to_hex(), "#ff0000");
+    }
 
     #[test]
     fn saturation_maps_left_to_s_and_top_to_inverse_v() {

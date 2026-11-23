@@ -1,6 +1,9 @@
 use std::cell::Cell;
 
-use gpui::{App, Global, Hsla, WindowAppearance};
+use gpui::{
+    AnyElement, App, Bounds, Element, ElementId, Global, GlobalElementId, Hsla, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Window, WindowAppearance,
+};
 use mutualzz_ui_core::{Theme, ThemeKind, TypographyLevels, base_dark_theme, base_light_theme};
 
 pub(crate) struct GlobalTheme {
@@ -90,4 +93,88 @@ pub fn with_scoped_theme<Output>(
     sync_typography_primary(&previous);
     cx.global_mut::<GlobalTheme>().theme = previous;
     output
+}
+
+pub fn with_scoped_theme_and_wallpaper<Output>(
+    theme: &Theme,
+    wallpaper: bool,
+    cx: &mut App,
+    build: impl FnOnce(&mut App) -> Output,
+) -> Output {
+    let previous_wallpaper = WALLPAPER_ACTIVE.with(|current| current.replace(wallpaper));
+    let output = with_scoped_theme(Some(theme.clone()), cx, build);
+    WALLPAPER_ACTIVE.with(|current| current.set(previous_wallpaper));
+    output
+}
+
+pub struct ScopedTheme {
+    theme: Theme,
+    wallpaper: bool,
+    child: AnyElement,
+}
+
+pub fn scoped_theme(theme: Theme, wallpaper: bool, child: impl IntoElement) -> ScopedTheme {
+    ScopedTheme {
+        theme,
+        wallpaper,
+        child: child.into_any_element(),
+    }
+}
+
+impl Element for ScopedTheme {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let child = &mut self.child;
+        let layout_id = with_scoped_theme_and_wallpaper(&self.theme, self.wallpaper, cx, |cx| {
+            child.request_layout(window, cx)
+        });
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let child = &mut self.child;
+        with_scoped_theme_and_wallpaper(&self.theme, self.wallpaper, cx, |cx| {
+            child.prepaint(window, cx)
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let child = &mut self.child;
+        with_scoped_theme_and_wallpaper(&self.theme, self.wallpaper, cx, |cx| {
+            child.paint(window, cx)
+        });
+    }
 }
