@@ -689,18 +689,20 @@ impl MessagePane {
                     linear_color_stop(transparent_black(), 1.0),
                 ))
             })
-            .on_mouse_down(
+            .on_mouse_up(
                 MouseButton::Left,
                 cx.listener({
                     let message_id = message_id.clone();
                     let message_content = message_content.clone();
-                    move |pane, event: &MouseDownEvent, window, cx| {
+                    move |pane, event: &MouseUpEvent, window, cx| {
                         if !is_sent
                             || event.click_count != 2
+                            || window.is_over_text(event.position)
                             || pane.editing_message_id.as_deref() == Some(message_id.as_str())
                         {
                             return;
                         }
+                        window.clear_text_selection();
                         if is_own_message {
                             pane.begin_edit(
                                 message_id.clone(),

@@ -41,8 +41,8 @@ use chrono::{DateTime, Local, NaiveDate};
 use gpui::{
     AnyElement, App, Context, Entity, Focusable, FollowMode, FontWeight, Hsla, KeyBinding,
     ListAlignment, ListOffset, ListScrollEvent, ListState, MouseButton, MouseDownEvent,
-    SharedString, Task, WeakEntity, Window, actions, anchored, deferred, div, linear_color_stop,
-    linear_gradient, list, prelude::*, px, transparent_black,
+    MouseUpEvent, SharedString, Task, WeakEntity, Window, actions, anchored, deferred, div,
+    linear_color_stop, linear_gradient, list, prelude::*, px, transparent_black,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;

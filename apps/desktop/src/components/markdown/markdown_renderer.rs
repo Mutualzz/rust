@@ -579,6 +579,7 @@ fn flow_line(line: FlowLine, measure: Option<Rc<RefCell<ClampMeasure>>>) -> AnyE
         .flex_wrap()
         .items_baseline()
         .min_w_0()
+        .selection_block()
         .when_some(measure, |row, measure| {
             row.on_children_prepainted(move |children_bounds, _window, _cx| {
                 let mut measure = measure.borrow_mut();
