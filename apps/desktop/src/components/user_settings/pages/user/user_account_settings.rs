@@ -113,7 +113,8 @@ pub struct AccountProps {
     pub toast: ToastHandler,
     pub page_state: Entity<UserSettingsPage>,
     pub on_log_out: SettingsAction,
-    pub on_open_studio: crate::components::avatar::avatar_editor_page::OpenAvatarStudio,
+    pub on_open_studio:
+        crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
 }
 
 fn sunken_panel(cx: &App) -> Surface {

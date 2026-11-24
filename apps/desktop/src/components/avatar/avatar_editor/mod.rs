@@ -1,0 +1,17 @@
+pub mod avatar_default_color_controls;
+pub mod avatar_default_grid;
+pub mod avatar_defaults_studio;
+pub mod avatar_draw;
+pub mod avatar_draw_canvas;
+pub mod avatar_draw_controls;
+pub mod avatar_draw_draft_picker;
+pub mod avatar_draw_studio;
+pub mod avatar_editor_page;
+pub mod avatar_editor_rail;
+pub mod avatar_editor_workspace;
+pub mod avatar_previous_grid;
+pub mod avatar_previous_studio;
+pub mod avatar_upload;
+pub mod avatar_upload_canvas;
+pub mod avatar_upload_studio;
+pub mod avatars;

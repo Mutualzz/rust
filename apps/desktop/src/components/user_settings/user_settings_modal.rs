@@ -46,8 +46,10 @@ pub struct UserSettingsModal {
     pub privacy: PrivacyValues,
     pub on_privacy_action: PrivacyHandler,
     pub on_toast: crate::components::user_settings::ToastHandler,
-    pub on_previous_avatar_removed: crate::components::avatar::avatars::PreviousAvatarRemoved,
-    pub on_open_avatar_studio: crate::components::avatar::avatar_editor_page::OpenAvatarStudio,
+    pub on_previous_avatar_removed:
+        crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved,
+    pub on_open_avatar_studio:
+        crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
     pub on_customize_profile: SettingsAction,
     pub on_discord_unlinked:
         crate::components::user_settings::pages::app::app_connections_settings::DiscordUnlinked,

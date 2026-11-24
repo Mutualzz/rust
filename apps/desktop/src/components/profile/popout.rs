@@ -457,8 +457,8 @@ pub fn user_profile_popout(
                             profile.badge_settings.as_ref()
                         }),
                         BADGE_SIZE,
+                        crate::components::user::user_badges::MAX_VISIBLE_BADGES,
                         rest,
-                        cx,
                     ))
                     .children(custom_status),
             )

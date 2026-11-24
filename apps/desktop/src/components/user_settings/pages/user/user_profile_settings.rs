@@ -18,10 +18,11 @@ use mutualzz_ui_core::{
     parse_css_color, theme_spacing,
 };
 
-use crate::components::avatar::avatar_draw::{AvatarDrawProps, avatar_draw};
-use crate::components::avatar::avatar_editor_page::OpenAvatarStudio;
-use crate::components::avatar::avatar_upload::{AvatarUploadProps, avatar_upload};
-use crate::components::avatar::avatars::{AvatarsProps, PreviousAvatarRemoved, avatars};
+use crate::components::avatar::avatar_editor::avatar_draw::{AvatarDrawProps, avatar_draw};
+use crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio;
+use crate::components::avatar::avatar_editor::avatar_upload::{AvatarUploadProps, avatar_upload};
+use crate::components::avatar::avatar_editor::avatars::{AvatarsProps, avatars};
+use crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved;
 use crate::components::modals::modal_form::FormDone;
 use crate::components::paper::embossed;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge};
@@ -416,7 +417,7 @@ pub fn user_profile_settings(
         QuickModal::Draw => avatar_draw(
             AvatarDrawProps {
                 rest: rest.clone(),
-                on_close: Some(close_quick.clone()),
+                on_close: close_quick.clone(),
                 on_saved: Rc::new(move |cx| {
                     let close = close_settings_after_draw.clone();
                     let _ = draw_handle.update(cx, move |_view, window, cx| close(window, cx));
@@ -429,7 +430,7 @@ pub fn user_profile_settings(
             AvatarUploadProps {
                 rest: rest.clone(),
                 account: account.clone(),
-                on_close: Some(close_quick.clone()),
+                on_close: close_quick.clone(),
                 on_saved: Rc::new(move |cx| {
                     let close = close_settings_after_upload.clone();
                     let _ = upload_handle.update(cx, move |_view, window, cx| close(window, cx));
@@ -442,7 +443,7 @@ pub fn user_profile_settings(
             AvatarsProps {
                 rest: rest.clone(),
                 account: account.clone(),
-                on_close: Some(close_quick.clone()),
+                on_close: close_quick.clone(),
                 on_saved: Rc::new(move |cx| {
                     let close = close_settings_after_save.clone();
                     let _ = saved_handle.update(cx, move |_view, window, cx| close(window, cx));

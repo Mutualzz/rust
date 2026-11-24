@@ -67,8 +67,10 @@ pub struct SettingsPageData {
     pub current_status: String,
     pub page_state: gpui::Entity<UserSettingsPage>,
     pub on_log_out: crate::components::user_settings::user_settings_sidebar::SettingsAction,
-    pub on_previous_avatar_removed: crate::components::avatar::avatars::PreviousAvatarRemoved,
-    pub on_open_avatar_studio: crate::components::avatar::avatar_editor_page::OpenAvatarStudio,
+    pub on_previous_avatar_removed:
+        crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved,
+    pub on_open_avatar_studio:
+        crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
     pub on_customize_profile: SettingsAction,
     pub expressions: Vec<mutualzz_protocol::Expression>,
     pub discord_import:

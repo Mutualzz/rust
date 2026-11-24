@@ -113,6 +113,13 @@ impl SketchState {
         self.history_position += 1;
     }
 
+    pub fn reset_canvas(&mut self) {
+        *self = Self {
+            history: Vec::new(),
+            ..Self::default()
+        };
+    }
+
     pub fn load_paths(&mut self, paths: Vec<CanvasPath>) {
         self.sync_history();
         self.current_paths.extend(paths);
@@ -512,6 +519,20 @@ mod tests {
             state.pointer_move(*next);
         }
         state.pointer_up(end);
+    }
+
+    #[test]
+    fn reset_canvas_drops_paths_history_and_erase_mode() {
+        let mut state = SketchState::default();
+        stroke(&mut state, &[point(1.0, 1.0)], 0, 5);
+        state.set_erase_mode(true);
+        state.reset_canvas();
+        assert!(state.current_paths().is_empty());
+        state.undo();
+        state.redo();
+        assert!(state.current_paths().is_empty());
+        stroke(&mut state, &[point(2.0, 2.0)], 10, 20);
+        assert!(state.current_paths()[0].draw_mode);
     }
 
     #[test]

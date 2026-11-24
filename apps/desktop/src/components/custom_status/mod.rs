@@ -340,8 +340,8 @@ pub fn custom_status_card(
                         props.account,
                         props.account.badge_settings.as_ref(),
                         BADGE_SIZE,
+                        crate::components::user::user_badges::MAX_VISIBLE_BADGES,
                         rest,
-                        cx,
                     ))
                 }),
         )

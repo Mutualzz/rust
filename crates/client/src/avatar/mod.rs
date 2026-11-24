@@ -6,16 +6,18 @@ pub enum AvatarEditorMethod {
     Upload,
     Draw,
     Avatars,
+    Previous,
 }
 
 impl AvatarEditorMethod {
-    pub const ALL: [Self; 3] = [Self::Upload, Self::Draw, Self::Avatars];
+    pub const ALL: [Self; 4] = [Self::Upload, Self::Draw, Self::Avatars, Self::Previous];
 
     pub fn as_query(self) -> &'static str {
         match self {
             Self::Upload => "upload",
             Self::Draw => "draw",
             Self::Avatars => "avatars",
+            Self::Previous => "previous",
         }
     }
 
@@ -23,6 +25,7 @@ impl AvatarEditorMethod {
         match value {
             Some("draw") => Self::Draw,
             Some("avatars") => Self::Avatars,
+            Some("previous") => Self::Previous,
             _ => Self::Upload,
         }
     }

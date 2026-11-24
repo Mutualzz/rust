@@ -1075,7 +1075,7 @@ impl ChatView {
             .as_ref()
             .is_some_and(|user| user.avatar.is_some());
         Some(
-            crate::components::avatar::avatar_editor_page::avatar_editor_title_bar(
+            crate::components::avatar::avatar_editor::avatar_editor_page::avatar_editor_title_bar(
                 chat,
                 self.avatar_removing,
                 has_avatar,
@@ -1636,8 +1636,8 @@ impl Render for ChatView {
             let method_chat = cx.weak_entity();
             let avatar_chat = cx.weak_entity();
             Some(
-                crate::components::avatar::avatar_editor_page::avatar_editor_page(
-                    crate::components::avatar::avatar_editor_page::AvatarEditorProps {
+                crate::components::avatar::avatar_editor::avatar_editor_page::avatar_editor_page(
+                    crate::components::avatar::avatar_editor::avatar_editor_page::AvatarEditorProps {
                         method,
                         account,
                         status: self.own_status(cx),
