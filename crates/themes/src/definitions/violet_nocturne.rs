@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialTypographyColors, PlatformTheme,
-    PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients, ThemePlatforms,
-    ThemeTypographyColors,
+    PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const VIOLET_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const VIOLET_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Gothic,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -58,9 +59,9 @@ pub const VIOLET_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
-            secondary: "#3A3A3A",
-            accent: "#5C6FE6",
-            muted: "#5A5A5F",
+            secondary: "#1F1F1F",
+            accent: "#192BA0",
+            muted: "#3B3B3E",
         },
     },
     platforms: ThemePlatforms {

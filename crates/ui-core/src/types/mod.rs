@@ -208,6 +208,7 @@ pub struct Theme {
     pub colors: ThemeColors,
     pub typography: ThemeTypography,
     pub shadows: &'static [&'static str],
+    pub wallpaper: Option<crate::utils::ThemeWallpaper>,
 }
 
 impl Theme {

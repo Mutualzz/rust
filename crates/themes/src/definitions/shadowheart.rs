@@ -2,7 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     PartialSemanticColors, PartialTypographyColors, PlatformTheme, PlatformTypography,
-    ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms, ThemeTypographyColors,
+    ThemeCollection, ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms,
+    ThemeTypographyColors,
 };
 
 pub const SHADOWHEART_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -12,6 +13,7 @@ pub const SHADOWHEART_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Normal,
+    collection: ThemeCollection::Industrial,
     colors: PartialSemanticColors {
         background: Some("#181B1F"),
         surface: Some("#232A36"),

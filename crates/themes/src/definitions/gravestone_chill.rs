@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const GRAVESTONE_CHILL_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const GRAVESTONE_CHILL_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Gothic,
     colors: PartialSemanticColors {
         primary: Some("#AEB6CF"),
         neutral: Some("#8C9BAA"),
@@ -54,6 +55,10 @@ pub const GRAVESTONE_CHILL_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#384052",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#353D59",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
@@ -61,7 +66,7 @@ pub const GRAVESTONE_CHILL_DEFINITION: ThemeDefinition = ThemeDefinition {
             primary: "#F3F6FA",
             secondary: "#C3C9D1",
             accent: "#AEB6CF",
-            muted: "#7C8B9C",
+            muted: "#95A1AF",
         },
     },
     platforms: ThemePlatforms {

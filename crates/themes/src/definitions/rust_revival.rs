@@ -2,7 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     PartialSemanticColors, PartialTypographyColors, PlatformTheme, PlatformTypography,
-    ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms, ThemeTypographyColors,
+    ThemeCollection, ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms,
+    ThemeTypographyColors,
 };
 
 pub const RUST_REVIVAL_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -12,6 +13,7 @@ pub const RUST_REVIVAL_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Normal,
+    collection: ThemeCollection::Industrial,
     colors: PartialSemanticColors {
         background: Some("#FBF7F5"),
         surface: Some("#F5EEE9"),

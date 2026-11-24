@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialTypographyColors, PlatformTheme,
-    PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients, ThemePlatforms,
-    ThemeTypographyColors,
+    PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const VELVET_DREAM_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const VELVET_DREAM_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Romance,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -53,14 +54,18 @@ pub const VELVET_DREAM_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#B86F88",
                 percent: 92.0,
             },
+            GradientStop {
+                color: "#C19FEA",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
-            secondary: "#3A3A3A",
-            accent: "#A06DDF",
-            muted: "#5A5A5F",
+            secondary: "#1B1B1B",
+            accent: "#4C1D86",
+            muted: "#3A3A3D",
         },
     },
     platforms: ThemePlatforms {
@@ -76,7 +81,7 @@ pub const VELVET_DREAM_DEFINITION: ThemeDefinition = ThemeDefinition {
             gradients: None,
             typography: PlatformTypography {
                 colors: PartialTypographyColors {
-                    accent: Some("#B25574"),
+                    accent: Some("#5C293A"),
                     ..PartialTypographyColors::EMPTY
                 },
             },

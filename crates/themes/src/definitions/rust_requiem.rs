@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const RUST_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const RUST_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Industrial,
     colors: PartialSemanticColors {
         primary: Some("#FF9B5A"),
         neutral: Some("#B8A47A"),
@@ -54,14 +55,18 @@ pub const RUST_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#3A2A1E",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#742D00",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
-            secondary: "#D8C6B0",
+            secondary: "#DDCDBA",
             accent: "#FF9B5A",
-            muted: "#A88B67",
+            muted: "#BDA78C",
         },
     },
     platforms: ThemePlatforms {
@@ -90,7 +95,7 @@ pub const RUST_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
                         percent: 75.0,
                     },
                     GradientStop {
-                        color: "#905E3F",
+                        color: "#794F35",
                         percent: 100.0,
                     },
                 ]),

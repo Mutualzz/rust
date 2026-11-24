@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const ETHEREAL_WHISPER_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const ETHEREAL_WHISPER_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Ethereal,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -59,7 +60,7 @@ pub const ETHEREAL_WHISPER_DEFINITION: ThemeDefinition = ThemeDefinition {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
             secondary: "#3A3A3A",
-            accent: "#2AA8A3",
+            accent: "#1A6764",
             muted: "#5A5A5F",
         },
     },

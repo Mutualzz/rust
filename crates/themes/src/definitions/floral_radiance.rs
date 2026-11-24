@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const FLORAL_RADIANCE_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const FLORAL_RADIANCE_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Nature,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -59,7 +60,7 @@ pub const FLORAL_RADIANCE_DEFINITION: ThemeDefinition = ThemeDefinition {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
             secondary: "#3A3A3A",
-            accent: "#D6A23A",
+            accent: "#7E5D1A",
             muted: "#5A5A5F",
         },
     },
@@ -96,7 +97,7 @@ pub const FLORAL_RADIANCE_DEFINITION: ThemeDefinition = ThemeDefinition {
             }),
             typography: PlatformTypography {
                 colors: PartialTypographyColors {
-                    accent: Some("#C08A2A"),
+                    accent: Some("#7F5B1C"),
                     ..PartialTypographyColors::EMPTY
                 },
             },

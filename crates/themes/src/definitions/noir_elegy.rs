@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const NOIR_ELEGY_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const NOIR_ELEGY_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Gothic,
     colors: PartialSemanticColors {
         primary: Some("#A06DDF"),
         neutral: Some("#B3A3D6"),
@@ -54,14 +55,18 @@ pub const NOIR_ELEGY_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#2E2738",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#4B1D84",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
             secondary: "#CFC3E6",
-            accent: "#A06DDF",
-            muted: "#8B7CA8",
+            accent: "#B68EE6",
+            muted: "#A69BBC",
         },
     },
     platforms: ThemePlatforms {
@@ -117,7 +122,7 @@ pub const NOIR_ELEGY_DEFINITION: ThemeDefinition = ThemeDefinition {
                 colors: PartialTypographyColors {
                     primary: Some("#F5F5F7"),
                     secondary: Some("#E1D2F2"),
-                    accent: Some("#B884F0"),
+                    accent: Some("#BC8BF1"),
                     muted: Some("#B7A8CC"),
                 },
             },

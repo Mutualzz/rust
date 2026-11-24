@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const OBSIDIAN_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const OBSIDIAN_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Gothic,
     colors: PartialSemanticColors {
         danger: Some("#E04B5A"),
         warning: Some("#D1A24A"),
@@ -51,13 +52,17 @@ pub const OBSIDIAN_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#2C2A38",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#3621BA",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
             secondary: "#B6B8C8",
-            accent: "#6D5AE2",
+            accent: "#9081E9",
             muted: "#8B8CA8",
         },
     },
@@ -111,7 +116,7 @@ pub const OBSIDIAN_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
                 colors: PartialTypographyColors {
                     primary: Some("#F5F5F7"),
                     secondary: Some("#C7C9D2"),
-                    accent: Some("#8365E2"),
+                    accent: Some("#967DE6"),
                     muted: Some("#9AA0AE"),
                 },
             },

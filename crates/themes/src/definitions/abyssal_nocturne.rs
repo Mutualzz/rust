@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const ABYSSAL_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const ABYSSAL_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Ocean,
     colors: PartialSemanticColors {
         primary: Some("#2491c5"),
         neutral: Some("#8CA3B7"),
@@ -54,14 +55,18 @@ pub const ABYSSAL_NOCTURNE_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#26405A",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#104259",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
             secondary: "#B6C3D1",
-            accent: "#2491c5",
-            muted: "#7C8B9C",
+            accent: "#269BD2",
+            muted: "#8593A3",
         },
     },
     platforms: ThemePlatforms {

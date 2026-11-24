@@ -61,6 +61,19 @@ pub fn is_gradient_theme(theme: &Theme) -> bool {
         || matches!(theme.colors.background, ColorLike::LinearGradient(_))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ThemeWallpaper {
+    pub brightness: Option<u8>,
+    pub saturation: Option<u8>,
+    pub overlay: Option<u8>,
+    pub chrome: Option<u8>,
+    pub content: Option<u8>,
+    pub card: Option<u8>,
+    pub popout: Option<u8>,
+    pub composer: Option<u8>,
+    pub blur: Option<u8>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WallpaperSettings {
     pub brightness: u8,
@@ -71,10 +84,11 @@ pub struct WallpaperSettings {
     pub card: u8,
     pub popout: u8,
     pub composer: u8,
+    pub blur: u8,
 }
 
 pub const DEFAULT_WALLPAPER_DARK: WallpaperSettings = WallpaperSettings {
-    brightness: 102,
+    brightness: 100,
     saturation: 100,
     overlay: 28,
     chrome: 76,
@@ -82,10 +96,11 @@ pub const DEFAULT_WALLPAPER_DARK: WallpaperSettings = WallpaperSettings {
     card: 52,
     popout: 88,
     composer: 74,
+    blur: 0,
 };
 
 pub const DEFAULT_WALLPAPER_LIGHT: WallpaperSettings = WallpaperSettings {
-    brightness: 106,
+    brightness: 100,
     saturation: 100,
     overlay: 12,
     chrome: 80,
@@ -93,12 +108,27 @@ pub const DEFAULT_WALLPAPER_LIGHT: WallpaperSettings = WallpaperSettings {
     card: 56,
     popout: 92,
     composer: 78,
+    blur: 0,
 };
 
 pub fn wallpaper_settings(theme: &Theme) -> WallpaperSettings {
-    match theme.kind {
+    let defaults = match theme.kind {
         crate::types::ThemeKind::Light => DEFAULT_WALLPAPER_LIGHT,
         crate::types::ThemeKind::Dark => DEFAULT_WALLPAPER_DARK,
+    };
+    let Some(stored) = theme.wallpaper else {
+        return defaults;
+    };
+    WallpaperSettings {
+        brightness: stored.brightness.unwrap_or(defaults.brightness),
+        saturation: stored.saturation.unwrap_or(defaults.saturation),
+        overlay: stored.overlay.unwrap_or(defaults.overlay),
+        chrome: stored.chrome.unwrap_or(defaults.chrome),
+        content: stored.content.unwrap_or(defaults.content),
+        card: stored.card.unwrap_or(defaults.card),
+        popout: stored.popout.unwrap_or(defaults.popout),
+        composer: stored.composer.unwrap_or(defaults.composer),
+        blur: stored.blur.unwrap_or(defaults.blur),
     }
 }
 
@@ -202,6 +232,8 @@ pub fn resolve_opaque_surface_base(theme: &Theme, elevated_color: &ResolvedColor
 pub struct PanelFill {
     pub background: Option<Hsla>,
     pub gradient: Option<GradientFill>,
+    pub window_fixed: bool,
+    pub overlay: Option<Hsla>,
 }
 
 impl PanelFill {
@@ -209,13 +241,23 @@ impl PanelFill {
         match color {
             ResolvedColorLike::Solid(color) => Self {
                 background: Some(color),
-                gradient: None,
+                ..Self::default()
             },
             ResolvedColorLike::Gradient(gradient) => Self {
-                background: None,
                 gradient: Some(gradient),
+                ..Self::default()
             },
         }
+    }
+}
+
+pub fn elevation_overlay(elevation: u8) -> Hsla {
+    let strength = (0.04 + f32::from(elevation) * 0.025).min(0.2);
+    Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 1.0,
+        a: strength,
     }
 }
 
@@ -232,7 +274,15 @@ pub fn resolve_panel_fill(
     }
     let opacity = resolve_surface_opacity(theme, variant, elevation, surface_role, has_wallpaper);
     if opacity >= 100 {
-        return Some(PanelFill::from_color(elevated_color.clone()));
+        return Some(match elevated_color.clone() {
+            ResolvedColorLike::Gradient(gradient) => PanelFill {
+                gradient: Some(gradient),
+                window_fixed: true,
+                overlay: Some(elevation_overlay(elevation)),
+                ..PanelFill::default()
+            },
+            solid => PanelFill::from_color(solid),
+        });
     }
     let tinted = elevated_color
         .clone()
@@ -240,11 +290,13 @@ pub fn resolve_panel_fill(
     Some(match tinted {
         ResolvedColorLike::Solid(color) => PanelFill {
             background: Some(color),
-            gradient: None,
+            ..PanelFill::default()
         },
         ResolvedColorLike::Gradient(gradient) => PanelFill {
             background: Some(resolve_opaque_surface_base(theme, elevated_color)),
             gradient: Some(gradient),
+            window_fixed: true,
+            overlay: Some(elevation_overlay(elevation)),
         },
     })
 }
@@ -296,5 +348,20 @@ mod tests {
             100
         );
         assert!(resolve_surface_opacity(&dark, PaperVariant::Elevation, 1, None, true) < 100);
+    }
+
+    #[test]
+    fn stored_wallpaper_values_override_the_defaults() {
+        let mut theme = base_dark_theme();
+        assert_eq!(wallpaper_settings(&theme), DEFAULT_WALLPAPER_DARK);
+        theme.wallpaper = Some(ThemeWallpaper {
+            blur: Some(12),
+            chrome: Some(40),
+            ..ThemeWallpaper::default()
+        });
+        let settings = wallpaper_settings(&theme);
+        assert_eq!(settings.blur, 12);
+        assert_eq!(settings.chrome, 40);
+        assert_eq!(settings.overlay, DEFAULT_WALLPAPER_DARK.overlay);
     }
 }

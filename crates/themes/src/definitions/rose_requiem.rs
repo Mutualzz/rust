@@ -2,7 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     PartialSemanticColors, PartialTypographyColors, PlatformTheme, PlatformTypography,
-    ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms, ThemeTypographyColors,
+    ThemeCollection, ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms,
+    ThemeTypographyColors,
 };
 
 pub const ROSE_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -12,6 +13,7 @@ pub const ROSE_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Normal,
+    collection: ThemeCollection::Romance,
     colors: PartialSemanticColors {
         background: Some("#F9F6F7"),
         surface: Some("#F3EDF0"),
@@ -23,7 +25,7 @@ pub const ROSE_REQUIEM_DEFINITION: ThemeDefinition = ThemeDefinition {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
             secondary: "#3A3A3A",
-            accent: "#F48CA7",
+            accent: "#EE4B75",
             muted: "#5A5A5F",
         },
     },

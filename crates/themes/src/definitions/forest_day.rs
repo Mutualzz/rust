@@ -1,8 +1,8 @@
 use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
-    PartialSemanticColors, ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms,
-    ThemeTypographyColors,
+    PartialSemanticColors, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const FOREST_DAY_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -12,6 +12,7 @@ pub const FOREST_DAY_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Normal,
+    collection: ThemeCollection::Nature,
     colors: PartialSemanticColors {
         primary: Some("#2F8F5B"),
         neutral: Some("#6B8F7A"),

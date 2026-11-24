@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialTypographyColors, PlatformTheme,
-    PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients, ThemePlatforms,
-    ThemeTypographyColors,
+    PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const TRANQUIL_DEPTHS_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const TRANQUIL_DEPTHS_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Ocean,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -59,8 +60,8 @@ pub const TRANQUIL_DEPTHS_DEFINITION: ThemeDefinition = ThemeDefinition {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
             secondary: "#3A3A3A",
-            accent: "#3CA9C8",
-            muted: "#5A5A5F",
+            accent: "#1F5C6D",
+            muted: "#545458",
         },
     },
     platforms: ThemePlatforms {
@@ -76,7 +77,7 @@ pub const TRANQUIL_DEPTHS_DEFINITION: ThemeDefinition = ThemeDefinition {
             gradients: None,
             typography: PlatformTypography {
                 colors: PartialTypographyColors {
-                    accent: Some("#2F8B72"),
+                    accent: Some("#205F4E"),
                     ..PartialTypographyColors::EMPTY
                 },
             },

@@ -12,6 +12,15 @@ pub use definitions::{
 };
 pub use snapshots::{BUILT_IN_THEME_SNAPSHOTS, ThemeSnapshot};
 pub use types::{
-    GradientStop, PartialSemanticColors, PartialTypographyColors, ThemeDefinition, ThemePlatform,
-    ThemeTypographyColors,
+    GradientStop, PartialSemanticColors, PartialTypographyColors, ThemeCollection, ThemeDefinition,
+    ThemePlatform, ThemeTypographyColors,
 };
+
+const BASE_THEME_IDS: [&str; 2] = ["baseDark", "baseLight"];
+
+pub fn theme_collection(theme_id: &str) -> Option<ThemeCollection> {
+    if BASE_THEME_IDS.contains(&theme_id) {
+        return Some(ThemeCollection::Classic);
+    }
+    built_in_theme_definition_by_id(theme_id).map(|definition| definition.collection)
+}

@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const VINTAGE_SORROW_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const VINTAGE_SORROW_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Romance,
     colors: PartialSemanticColors {
         primary: Some("#F48CA7"),
         neutral: Some("#CDAFB9"),
@@ -54,6 +55,10 @@ pub const VINTAGE_SORROW_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#3C2430",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#8B0D2E",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
@@ -61,7 +66,7 @@ pub const VINTAGE_SORROW_DEFINITION: ThemeDefinition = ThemeDefinition {
             primary: "#F3F6FA",
             secondary: "#E1B7C8",
             accent: "#F48CA7",
-            muted: "#A88B97",
+            muted: "#B197A1",
         },
     },
     platforms: ThemePlatforms {
@@ -116,7 +121,7 @@ pub const VINTAGE_SORROW_DEFINITION: ThemeDefinition = ThemeDefinition {
             typography: PlatformTypography {
                 colors: PartialTypographyColors {
                     primary: Some("#F5F5F7"),
-                    secondary: Some("#EBCDD7"),
+                    secondary: Some("#EDD2DB"),
                     accent: Some("#FF95AB"),
                     muted: Some("#CDAFB9"),
                 },

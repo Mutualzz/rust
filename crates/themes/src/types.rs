@@ -139,8 +139,47 @@ pub struct ThemeDefinition {
     pub adaptive: bool,
     pub kind: ThemeKind,
     pub style: ThemeStyle,
+    pub collection: ThemeCollection,
     pub colors: PartialSemanticColors,
     pub gradients: Option<ThemeGradients>,
     pub typography: ThemeDefinitionTypography,
     pub platforms: ThemePlatforms,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeCollection {
+    Classic,
+    Gothic,
+    Romance,
+    Ethereal,
+    Arcane,
+    Ocean,
+    Nature,
+    Industrial,
+}
+
+impl ThemeCollection {
+    pub const ORDER: [Self; 8] = [
+        Self::Classic,
+        Self::Gothic,
+        Self::Romance,
+        Self::Ethereal,
+        Self::Arcane,
+        Self::Ocean,
+        Self::Nature,
+        Self::Industrial,
+    ];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Classic => "settings:themeCreator.library.collections.classic",
+            Self::Gothic => "settings:themeCreator.library.collections.gothic",
+            Self::Romance => "settings:themeCreator.library.collections.romance",
+            Self::Ethereal => "settings:themeCreator.library.collections.ethereal",
+            Self::Arcane => "settings:themeCreator.library.collections.arcane",
+            Self::Ocean => "settings:themeCreator.library.collections.ocean",
+            Self::Nature => "settings:themeCreator.library.collections.nature",
+            Self::Industrial => "settings:themeCreator.library.collections.industrial",
+        }
+    }
 }

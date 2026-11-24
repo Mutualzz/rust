@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const SPECTRAL_VEIL_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const SPECTRAL_VEIL_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Ethereal,
     colors: PartialSemanticColors {
         primary: Some("#5A8FE6"),
         neutral: Some("#8CA3B7"),
@@ -54,14 +55,18 @@ pub const SPECTRAL_VEIL_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#2A3A4B",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#133B7D",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
-            secondary: "#B6C3D1",
-            accent: "#5A8FE6",
-            muted: "#7C8B9C",
+            secondary: "#B8C4D2",
+            accent: "#72A0EA",
+            muted: "#93A0AE",
         },
     },
     platforms: ThemePlatforms {
@@ -117,8 +122,8 @@ pub const SPECTRAL_VEIL_DEFINITION: ThemeDefinition = ThemeDefinition {
                 colors: PartialTypographyColors {
                     primary: Some("#F5F5F7"),
                     secondary: Some("#CBD5E8"),
-                    accent: Some("#6E9EF0"),
-                    muted: Some("#97A9B8"),
+                    accent: Some("#85ADF2"),
+                    muted: Some("#9DAEBC"),
                 },
             },
         }),

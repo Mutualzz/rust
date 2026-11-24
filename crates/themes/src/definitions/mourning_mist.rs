@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const MOURNING_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const MOURNING_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Gothic,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -58,9 +59,9 @@ pub const MOURNING_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
-            secondary: "#3A3A3A",
-            accent: "#7A4A4A",
-            muted: "#5A5A5F",
+            secondary: "#212121",
+            accent: "#573535",
+            muted: "#3E3E41",
         },
     },
     platforms: ThemePlatforms {

@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const BLOOD_MOON_SERENADE_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const BLOOD_MOON_SERENADE_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Romance,
     colors: PartialSemanticColors {
         primary: Some("#F45A6A"),
         neutral: Some("#B89CA9"),
@@ -54,14 +55,18 @@ pub const BLOOD_MOON_SERENADE_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#3A1E2A",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#8F0A17",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
             secondary: "#E8B7C1",
-            accent: "#F45A6A",
-            muted: "#A88B97",
+            accent: "#F56473",
+            muted: "#A98C98",
         },
     },
     platforms: ThemePlatforms {

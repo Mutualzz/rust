@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const PHANTOM_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const PHANTOM_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Ethereal,
     colors: PartialSemanticColors {
         primary: Some("#3CA9C8"),
         neutral: Some("#8CA3B7"),
@@ -37,7 +38,7 @@ pub const PHANTOM_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
                 percent: 70.0,
             },
             GradientStop {
-                color: "#3A6B82",
+                color: "#244251",
                 percent: 100.0,
             },
         ],
@@ -53,6 +54,10 @@ pub const PHANTOM_MIST_DEFINITION: ThemeDefinition = ThemeDefinition {
             GradientStop {
                 color: "#2B3638",
                 percent: 80.0,
+            },
+            GradientStop {
+                color: "#16434F",
+                percent: 100.0,
             },
         ],
     }),

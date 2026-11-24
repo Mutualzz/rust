@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const FOREST_NIGHT_GRADIENT_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const FOREST_NIGHT_GRADIENT_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Nature,
     colors: PartialSemanticColors {
         primary: Some("#6BCB8A"),
         neutral: Some("#8FAE9A"),
@@ -53,6 +54,10 @@ pub const FOREST_NIGHT_GRADIENT_DEFINITION: ThemeDefinition = ThemeDefinition {
             GradientStop {
                 color: "#244A34",
                 percent: 75.0,
+            },
+            GradientStop {
+                color: "#1C4E2C",
+                percent: 100.0,
             },
         ],
     }),

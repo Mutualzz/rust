@@ -2,7 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     PartialSemanticColors, PartialTypographyColors, PlatformTheme, PlatformTypography,
-    ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms, ThemeTypographyColors,
+    ThemeCollection, ThemeDefinition, ThemeDefinitionTypography, ThemePlatforms,
+    ThemeTypographyColors,
 };
 
 pub const VICTORIAN_BLOOM_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -12,6 +13,7 @@ pub const VICTORIAN_BLOOM_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Normal,
+    collection: ThemeCollection::Romance,
     colors: PartialSemanticColors {
         background: Some("#FBFCF9"),
         surface: Some("#F4F7F2"),
@@ -23,7 +25,7 @@ pub const VICTORIAN_BLOOM_DEFINITION: ThemeDefinition = ThemeDefinition {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
             secondary: "#3A3A3A",
-            accent: "#D6A23A",
+            accent: "#B58526",
             muted: "#5A5A5F",
         },
     },

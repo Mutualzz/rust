@@ -20,6 +20,10 @@ const snakeCase = (value) => value.replace(/-/g, "_").replace(/([a-z0-9])([A-Z])
 const screamingCase = (value) => snakeCase(value).toUpperCase();
 const kindVariant = (type) => (type === "dark" ? "ThemeKind::Dark" : "ThemeKind::Light");
 const styleVariant = (style) => (style === "gradient" ? "ThemeStyle::Gradient" : "ThemeStyle::Normal");
+const collectionVariant = (collection) => {
+  if (!collection) throw new Error("Theme definition is missing a collection");
+  return `ThemeCollection::${collection[0].toUpperCase()}${collection.slice(1)}`;
+};
 const indent = (text, depth) => text.split("\n").map((line) => (line ? " ".repeat(depth) + line : line)).join("\n");
 
 function letterSpacingEm(value) {
@@ -77,6 +81,7 @@ function definitionSource(definition) {
     adaptive: ${definition.adaptive},
     kind: ${kindVariant(definition.type)},
     style: ${styleVariant(definition.style)},
+    collection: ${collectionVariant(definition.collection)},
     colors: ${indent(partialStruct("PartialSemanticColors", definition.colors, SEMANTIC_KEYS), 4).trimStart()},
     gradients: ${indent(gradients, 4).trimStart()},
     typography: ThemeDefinitionTypography {
@@ -97,6 +102,7 @@ ${typographyColors}
     "PartialTypographyColors",
     "PlatformTheme",
     "PlatformTypography",
+    "ThemeCollection",
     "ThemeDefinition",
     "ThemeDefinitionTypography",
     "ThemeGradients",
@@ -157,6 +163,7 @@ ${typographyColors}
         shadows: &[
 ${shadows}
         ],
+        wallpaper: None,
     }
 }
 `;
@@ -282,6 +289,8 @@ await writeFile(
   `${GENERATED_HEADER}pub const BASE_DARK_THEME_JSON: &str = ${rustString(creatorBaseThemeJson(uiCore.baseDarkTheme))};
 
 pub const BASE_LIGHT_THEME_JSON: &str = ${rustString(creatorBaseThemeJson(uiCore.baseLightTheme))};
+
+pub const BASE_TYPOGRAPHY_LEVELS_JSON: &str = ${rustString(JSON.stringify(uiCore.baseDarkTheme.typography.levels))};
 `,
 );
 

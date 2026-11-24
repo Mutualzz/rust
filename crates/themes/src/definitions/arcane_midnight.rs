@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const ARCANE_MIDNIGHT_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const ARCANE_MIDNIGHT_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Arcane,
     colors: PartialSemanticColors {
         primary: Some("#A06DDF"),
         neutral: Some("#B3A3D6"),
@@ -53,6 +54,10 @@ pub const ARCANE_MIDNIGHT_DEFINITION: ThemeDefinition = ThemeDefinition {
             GradientStop {
                 color: "#3A2C5A",
                 percent: 80.0,
+            },
+            GradientStop {
+                color: "#4B1D84",
+                percent: 100.0,
             },
         ],
     }),

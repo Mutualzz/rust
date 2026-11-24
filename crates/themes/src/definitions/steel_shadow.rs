@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialThemeGradients, PartialTypographyColors,
-    PlatformTheme, PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients,
-    ThemePlatforms, ThemeTypographyColors,
+    PlatformTheme, PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const STEEL_SHADOW_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const STEEL_SHADOW_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Dark,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Industrial,
     colors: PartialSemanticColors {
         primary: Some("#7C8B9C"),
         neutral: Some("#A0A0AA"),
@@ -54,14 +55,18 @@ pub const STEEL_SHADOW_DEFINITION: ThemeDefinition = ThemeDefinition {
                 color: "#2E3350",
                 percent: 80.0,
             },
+            GradientStop {
+                color: "#454F5B",
+                percent: 100.0,
+            },
         ],
     }),
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#F3F6FA",
-            secondary: "#B6C3D1",
-            accent: "#7C8B9C",
-            muted: "#A0A0AA",
+            secondary: "#C7D1DC",
+            accent: "#A2ACB9",
+            muted: "#ABABB4",
         },
     },
     platforms: ThemePlatforms {

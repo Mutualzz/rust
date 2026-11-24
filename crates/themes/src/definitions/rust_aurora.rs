@@ -2,8 +2,8 @@ use mutualzz_ui_core::{ThemeKind, ThemeStyle};
 
 use crate::types::{
     GradientStop, PartialSemanticColors, PartialTypographyColors, PlatformTheme,
-    PlatformTypography, ThemeDefinition, ThemeDefinitionTypography, ThemeGradients, ThemePlatforms,
-    ThemeTypographyColors,
+    PlatformTypography, ThemeCollection, ThemeDefinition, ThemeDefinitionTypography,
+    ThemeGradients, ThemePlatforms, ThemeTypographyColors,
 };
 
 pub const RUST_AURORA_DEFINITION: ThemeDefinition = ThemeDefinition {
@@ -13,6 +13,7 @@ pub const RUST_AURORA_DEFINITION: ThemeDefinition = ThemeDefinition {
     adaptive: false,
     kind: ThemeKind::Light,
     style: ThemeStyle::Gradient,
+    collection: ThemeCollection::Industrial,
     colors: PartialSemanticColors {
         danger: Some("#B3261E"),
         ..PartialSemanticColors::EMPTY
@@ -58,9 +59,9 @@ pub const RUST_AURORA_DEFINITION: ThemeDefinition = ThemeDefinition {
     typography: ThemeDefinitionTypography {
         colors: ThemeTypographyColors {
             primary: "#1A1A1A",
-            secondary: "#3A3A3A",
-            accent: "#A76B3C",
-            muted: "#5A5A5F",
+            secondary: "#212121",
+            accent: "#56371F",
+            muted: "#3D3D41",
         },
     },
     platforms: ThemePlatforms {
