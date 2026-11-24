@@ -14,7 +14,7 @@ const AVATAR_SIZE: f32 = 72.0;
 const DEFAULT_BANNER_HEIGHT: f64 = 58.0;
 const DEFAULT_BANNER_FOCUS_Y: f64 = 50.0;
 const BANNER_MIN_HEIGHT: f32 = 64.0;
-const BADGE_SIZE: f32 = 20.0;
+const BADGE_SIZE: f32 = 22.0;
 const NAME_LINE_HEIGHT: f32 = 1.25;
 const BIO_MARGIN_TOP: f32 = 4.0;
 const SCRIM_SURFACE_ALPHA: u8 = 72;
@@ -117,8 +117,10 @@ pub fn header_block(
     let badges = user_badges(
         &element_key(context, "header-badges"),
         owner,
+        profile.badge_settings.as_ref(),
         BADGE_SIZE * scale.0,
         context.rest,
+        cx,
     );
     let avatar = user_avatar_with_badge(
         Some(owner),

@@ -1,5 +1,6 @@
 pub mod compact_font_picker;
 pub mod profile_asset_upload;
+pub mod profile_badges_panel;
 pub mod profile_block_appearance_inspector;
 pub mod profile_block_background_color_inspector;
 pub mod profile_block_context_menu;

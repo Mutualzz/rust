@@ -12,6 +12,10 @@ pub use member_list::{
     MemberListWindowPayload, SpaceMemberPayload,
 };
 pub use models::{
+    ALWAYS_VISIBLE_BADGES, BadgeSettings, is_always_visible_badge, is_badge,
+    normalize_badge_settings,
+};
+pub use models::{
     ApiTheme, ApiThemeColors, ApiThemeCommonColors, ApiThemeTypography, ApiThemeTypographyColors,
     ApiTypographyLevel, Attachment, BitfieldValue, CHANNEL_FLAG_ROUNDED_ICON, Channel,
     ChannelDeletePayload, ChannelType, DefaultAvatar, EmbedAuthor, EmbedFooter, Expression,

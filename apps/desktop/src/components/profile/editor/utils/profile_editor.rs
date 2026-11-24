@@ -2,7 +2,9 @@ use mutualzz_i18n::{t, t_count};
 use std::collections::HashMap;
 
 use mutualzz_client::profile::music::{MusicTrack, ProfileMusic};
-use mutualzz_protocol::{DisplayNameStyle, ProfileBlock, ProfileBlockContent, UserProfile};
+use mutualzz_protocol::{
+    BadgeSettings, DisplayNameStyle, ProfileBlock, ProfileBlockContent, UserProfile,
+};
 use mutualzz_ui_core::profile_canvas::{BlockRect, ProfileBlockKind, clamp_block};
 use serde::Serialize;
 
@@ -21,6 +23,7 @@ pub struct ProfileDraft {
     pub page_font_family: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub display_name_style: Option<DisplayNameStyle>,
+    pub badge_settings: Option<BadgeSettings>,
     pub profile_music_url: Option<String>,
     pub profile_music_track_id: Option<String>,
     pub profile_music_track_source: Option<String>,
@@ -42,6 +45,7 @@ pub struct ProfileSavePayload {
     pub page_font_family: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub display_name_style: Option<DisplayNameStyle>,
+    pub badge_settings: Option<BadgeSettings>,
     pub profile_music_url: Option<String>,
     pub profile_music_track_id: Option<String>,
     pub profile_music_track_source: Option<String>,
@@ -162,6 +166,7 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
         page_font_family: profile.page_font_family.clone(),
         theme: profile.theme.clone(),
         display_name_style: profile.display_name_style.clone(),
+        badge_settings: profile.badge_settings.clone(),
         profile_music_url: music_url,
         profile_music_track_id: track_id,
         profile_music_track_source: resolved_source,
@@ -308,6 +313,7 @@ pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSaveP
         page_font_family: draft.page_font_family.clone(),
         theme: draft.theme.clone(),
         display_name_style: draft.display_name_style.clone(),
+        badge_settings: draft.badge_settings.clone(),
         profile_music_url: (!has_track)
             .then(|| draft.profile_music_url.clone())
             .flatten(),
@@ -420,13 +426,13 @@ mod tests {
         }));
         let mut draft = draft_from_profile(&source);
         draft.profile_music_track_id = Some("42".to_owned());
-        draft.profile_music_track_source = Some("deezer".to_owned());
+        draft.profile_music_track_source = Some("itunes".to_owned());
         draft.profile_music_url = Some("https://example.com".to_owned());
         draft.bio = "  ".to_owned();
         let payload = serde_json::to_value(save_payload(&draft, &source)).unwrap();
         assert_eq!(payload["mobileBlocks"][0]["id"], "m");
         assert_eq!(payload["profileMusicUrl"], serde_json::Value::Null);
-        assert_eq!(payload["profileMusicTrackSource"], "deezer");
+        assert_eq!(payload["profileMusicTrackSource"], "itunes");
         assert_eq!(payload["bio"], serde_json::Value::Null);
     }
 }
@@ -482,6 +488,7 @@ pub fn apply_preview_draft(profile: &UserProfile, draft: &ProfileDraft) -> UserP
         page_font_family: draft.page_font_family.clone(),
         theme: draft.theme.clone(),
         display_name_style: draft.display_name_style.clone(),
+        badge_settings: draft.badge_settings.clone(),
         bio: Some(draft.bio.clone()),
         banner: draft.banner.clone(),
         blocks: draft.blocks.clone(),

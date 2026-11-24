@@ -12,6 +12,7 @@ use mutualzz_ui_core::{
 use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
 use crate::components::paper::{self, paper};
 use crate::components::profile::editor::profile_asset_upload::BlockAsset;
+use crate::components::profile::editor::profile_badges_panel::profile_badges_panel;
 use crate::components::profile::editor::profile_block_music_picker::{
     MusicPickerTarget, profile_music_picker,
 };
@@ -246,7 +247,7 @@ fn profile_tab(
         .clone()
         .filter(|banner| !is_hash(banner))
         .unwrap_or_default();
-    vec![
+    let mut cards = vec![
         setting_card(cx)
             .child(inspector_field_label(t("settings:profile.editor.pronouns")))
             .child(draft_input(
@@ -325,7 +326,21 @@ fn profile_tab(
             )
             .child(field_hint(&t("settings:profile.inspector.bannerHint")))
             .into_any_element(),
-    ]
+    ];
+    if let Some(panel) = profile_badges_panel(state, cx) {
+        cards.push(
+            setting_card(cx)
+                .child(inspector_field_label(t(
+                    "settings:profile.inspector.appearance.badges.title",
+                )))
+                .child(field_hint(&t(
+                    "settings:profile.inspector.appearance.badges.hint",
+                )))
+                .child(panel)
+                .into_any_element(),
+        );
+    }
+    cards
 }
 
 fn background_tab(

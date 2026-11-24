@@ -26,6 +26,7 @@ const PAGE_BUTTON_GAP: f32 = 5.0;
 const PENCIL_ICON_SIZE: f32 = 12.0;
 const PRIVACY_URL: &str = "https://mutualzz.com/privacy";
 const TERMS_URL: &str = "https://mutualzz.com/tos";
+const CREDITS_URL: &str = "https://mutualzz.com/credits";
 
 pub type SettingsAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -316,6 +317,12 @@ pub fn user_settings_sidebar(props: SettingsSidebarProps, cx: &App) -> impl Into
                         "settings-terms",
                         &t("settings:termsOfService"),
                         TERMS_URL,
+                        cx,
+                    ))
+                    .child(footer_link(
+                        "settings-credits",
+                        &t("settings:credits"),
+                        CREDITS_URL,
                         cx,
                     )),
             ),

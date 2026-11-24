@@ -193,6 +193,7 @@ pub struct ProfileEditorState {
     pub(crate) client_state: Option<Entity<mutualzz_client::ClientState>>,
     pub(crate) patch_messages: Option<MessagesPatcher>,
     pub(crate) gallery_sortable: crate::components::sortable::SortableList,
+    pub(crate) badges_sortable: crate::components::sortable::SortableList,
     pub(crate) gallery_url_draft: String,
     pub(crate) music_search:
         crate::components::profile::editor::profile_block_music_picker::MusicSearch,
@@ -255,6 +256,8 @@ impl ProfileEditorState {
             page_music_search: Default::default(),
             gallery_sortable:
                 crate::components::profile::editor::profile_gallery_inspector::gallery_sortable(),
+            badges_sortable:
+                crate::components::profile::editor::profile_badges_panel::badges_sortable(),
             gallery_url_draft: String::new(),
             viewport_bounds: Default::default(),
             selected_block_ids: Vec::new(),
@@ -944,6 +947,7 @@ pub fn profile_with_draft(profile: &UserProfile, draft: &ProfileDraft) -> UserPr
     previewed.page_font_family = draft.page_font_family.clone();
     previewed.theme = draft.theme.clone();
     previewed.display_name_style = draft.display_name_style.clone();
+    previewed.badge_settings = draft.badge_settings.clone();
     previewed.blocks = draft.blocks.clone();
     previewed
 }

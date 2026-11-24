@@ -10,14 +10,14 @@ use mutualzz_client::profile::music::MusicTrack;
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_protocol::ProfileBlockContent;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, InputProps, PaperProps, PaperVariant, Select, SelectOption,
-    SelectProps, StyledTypography,
+    ActiveTheme, Button, ButtonProps, InputProps, PaperProps, PaperVariant, StyledTypography,
 };
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, theme_spacing, with_alpha};
 
 use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
 use crate::components::paper::{self, paper};
 use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
+use crate::components::profile::shared::apple_music_attribution::apple_music_attribution;
 use crate::stores::query_client;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(650);
@@ -27,28 +27,12 @@ const ARTWORK_RADIUS: f32 = 8.0;
 const NEUTRAL_SOFT_ALPHA: u8 = 10;
 const OUTLINED_BORDER_ALPHA: u8 = 30;
 const RESULTS_MAX_HEIGHT: f32 = 280.0;
-const SOURCES: [(&str, &str); 3] = [
-    ("all", "settings:profile.blocks.musicSourceAll"),
-    ("itunes", "settings:profile.blocks.musicSourceApple"),
-    ("deezer", "settings:profile.blocks.musicSourceDeezer"),
-];
 
+#[derive(Default)]
 pub struct MusicSearch {
     query: String,
     debounced: String,
-    source: SharedString,
     generation: usize,
-}
-
-impl Default for MusicSearch {
-    fn default() -> Self {
-        Self {
-            query: String::new(),
-            debounced: String::new(),
-            source: "all".into(),
-            generation: 0,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,8 +57,8 @@ impl MusicPickerTarget {
     }
 }
 
-fn search_key(target: MusicPickerTarget, source: &str, query: &str) -> QueryKey {
-    QueryKey::new([target.key_prefix(), source, query])
+fn search_key(target: MusicPickerTarget, query: &str) -> QueryKey {
+    QueryKey::new([target.key_prefix(), query])
 }
 
 fn query_length(query: &str) -> usize {
@@ -103,15 +87,13 @@ impl ProfileEditorState {
         }
         let rest = self.rest().clone();
         let query = search.debounced.clone();
-        let source = search.source.to_string();
         query_client::ensure(
-            &search_key(target, &source, &query),
+            &search_key(target, &query),
             QueryOptions::stale_after(SEARCH_STALE_TIME),
             move || {
                 let rest = rest.clone();
                 let query = query.clone();
-                let source = source.clone();
-                async move { rest.search_profile_music(&query, &source).await }
+                async move { rest.search_profile_music(&query).await }
             },
             cx,
         );
@@ -146,17 +128,6 @@ impl ProfileEditorState {
             });
         })
         .detach();
-        cx.notify();
-    }
-
-    fn set_music_source(
-        &mut self,
-        target: MusicPickerTarget,
-        source: SharedString,
-        cx: &mut Context<Self>,
-    ) {
-        self.music_search_mut(target).source = source;
-        self.ensure_music_search(target, cx);
         cx.notify();
     }
 
@@ -350,7 +321,14 @@ pub fn profile_music_picker(
                                         .map(|artists| faded_text(artists, 0.7)),
                                 )
                                 .child(faded_text(t("settings:profile.music.preview30s"), 0.5)),
-                        ),
+                        )
+                        .child(apple_music_attribution(
+                            SharedString::from(format!("{}-apple-badge", target.id_prefix())),
+                            track.track_url.clone(),
+                            true,
+                            true,
+                            cx,
+                        )),
                 )
                 .child(
                     Button::new(
@@ -375,39 +353,15 @@ pub fn profile_music_picker(
     let query = search.query.clone();
     let trimmed = query.trim().to_owned();
     let debounced = search.debounced.clone();
-    let source = search.source.clone();
     let is_debouncing = query_length(&trimmed) >= MIN_SEARCH_LENGTH && trimmed != debounced;
     let show_results = query_length(&debounced) >= MIN_SEARCH_LENGTH;
-    let key = search_key(target, &source, &debounced);
+    let key = search_key(target, &debounced);
     let is_fetching = show_results && query_client::state(&key, cx).is_fetching;
     let tracks = query_client::data::<Vec<MusicTrack>>(&key, cx).cloned();
-    let source_state = state.clone();
     let query_state = state.clone();
     let clear_state = state.clone();
 
     let mut children: Vec<AnyElement> = vec![
-        Select::new(
-            SharedString::from(format!("{}-source", target.id_prefix())),
-            SelectProps {
-                size: SizeValue::Size(Size::Sm),
-                ..SelectProps::default()
-            },
-            SOURCES
-                .iter()
-                .map(|(value, label)| SelectOption {
-                    value: (*value).into(),
-                    label: t(label).into(),
-                    variant: None,
-                    content: None,
-                })
-                .collect(),
-            Some(source.clone()),
-        )
-        .placeholder(t("settings:profile.music.source"))
-        .on_change(move |value, _window, cx| {
-            source_state.update(cx, |state, cx| state.set_music_source(target, value, cx));
-        })
-        .into_any_element(),
         ControlledInput::new(
             SharedString::from(format!("{}-query", target.id_prefix())),
             ControlledInputKind::Single(InputProps::default()),
@@ -523,6 +477,14 @@ pub fn profile_music_picker(
                         .p(theme_spacing(0.25))
                         .into_any_element(),
                 );
+            } else {
+                rows.push(apple_music_attribution(
+                    SharedString::from(format!("{}-apple-credit", target.id_prefix())),
+                    None,
+                    false,
+                    true,
+                    cx,
+                ));
             }
         }
         children.push(

@@ -81,14 +81,8 @@ impl MusicBlockDisplay {
         }
     }
 
-    pub fn source_label(&self) -> Option<&'static str> {
-        self.source.as_deref().map(|source| {
-            if source == "itunes" {
-                "Apple"
-            } else {
-                "Deezer"
-            }
-        })
+    pub fn from_itunes(&self) -> bool {
+        !self.is_full_song() && self.source.as_deref() == Some("itunes")
     }
 }
 
@@ -514,7 +508,7 @@ mod tests {
         assert_eq!(display.title, "Track");
         assert_eq!(display.artists.as_deref(), Some("Artist"));
         assert_eq!(display.open_url.as_deref(), Some("https://open"));
-        assert_eq!(display.source_label(), Some("Apple"));
+        assert!(display.from_itunes());
         assert_eq!(display.source_badge(None), Some("30s preview"));
     }
 

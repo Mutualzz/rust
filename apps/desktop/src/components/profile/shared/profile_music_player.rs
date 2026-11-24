@@ -16,6 +16,7 @@ use mutualzz_ui::{
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::paper::{self, paper};
+use crate::components::profile::shared::apple_music_attribution::apple_music_attribution;
 use crate::components::profile::shared::profile_music_audio::{LoadedAudio, ProfileMusicAudio};
 use crate::stores::{profile_music_store, web_embed_store};
 
@@ -83,10 +84,27 @@ impl ProfileMusicPlayer {
             trigger_bounds: None,
             tick: None,
         };
-        if auto_play && player.playable() {
+        if auto_play && !player.is_itunes_track() && player.playable() {
             player.start_playback(true, cx);
         }
         player
+    }
+
+    fn is_itunes_track(&self) -> bool {
+        self.music.audio_hash.is_none()
+            && self
+                .music
+                .music_track
+                .as_ref()
+                .is_some_and(|track| track.source == "itunes")
+    }
+
+    fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.open = open;
+        if !open && self.is_itunes_track() && self.playing {
+            self.pause(cx);
+        }
+        cx.notify();
     }
 
     fn playable(&self) -> bool {
@@ -273,6 +291,12 @@ fn player_card(player: &Entity<ProfileMusicPlayer>, cx: &App) -> AnyElement {
     let playable = snapshot.playable();
     let label = music.label();
     let open_url = music.open_url().map(str::to_owned);
+    let from_itunes = music.audio_hash.is_none()
+        && music
+            .music_track
+            .as_ref()
+            .is_some_and(|track| track.source == "itunes");
+    let attribution_url = open_url.clone();
     let show_scrubber = music.audio_hash.is_some() && snapshot.playback_url.is_some();
     let show_volume = music.has_preview() && snapshot.playback_url.is_some();
     let duration = snapshot.duration;
@@ -385,7 +409,7 @@ fn player_card(player: &Entity<ProfileMusicPlayer>, cx: &App) -> AnyElement {
                                     },
                                 ),
                             )
-                            .children(open_url.map(|url| {
+                            .children(open_url.filter(|_url| !from_itunes).map(|url| {
                                 Button::new(
                                     "profile-music-open",
                                     t("common:open"),
@@ -401,6 +425,15 @@ fn player_card(player: &Entity<ProfileMusicPlayer>, cx: &App) -> AnyElement {
                             })),
                     ),
             )
+            .when(from_itunes, |card| {
+                card.child(apple_music_attribution(
+                    "profile-music-apple-badge",
+                    attribution_url,
+                    true,
+                    true,
+                    cx,
+                ))
+            })
             .when(show_scrubber, |card| {
                 card.child(
                     div()
@@ -523,10 +556,7 @@ pub fn profile_music_title_bar_button(
                         .occlude()
                         .w(px(PLAYER_WIDTH))
                         .on_mouse_down_out(move |_event, _window, cx| {
-                            close_player.update(cx, |player, cx| {
-                                player.open = false;
-                                cx.notify();
-                            });
+                            close_player.update(cx, |player, cx| player.set_open(false, cx));
                         })
                         .child(mutualzz_ui::occluder())
                         .child(player_card(player, cx)),
@@ -553,8 +583,8 @@ pub fn profile_music_title_bar_button(
             )
             .on_click(move |_event, _window, cx| {
                 toggle_player.update(cx, |player, cx| {
-                    player.open = !player.open;
-                    cx.notify();
+                    let open = !player.open;
+                    player.set_open(open, cx);
                 });
             }),
         )

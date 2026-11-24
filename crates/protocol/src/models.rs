@@ -444,6 +444,8 @@ pub struct User {
     pub discord_id: Option<String>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub badge_settings: Option<BadgeSettings>,
 }
 
 pub const USER_FLAG_VERIFIED: u32 = 1;
@@ -463,6 +465,41 @@ pub const USER_BADGE_FLAGS: [(&str, u32); 10] = [
 
 pub const USER_FLAG_SYSTEM: u32 = 2;
 
+pub const ALWAYS_VISIBLE_BADGES: [&str; 2] = ["Staff", "Employee"];
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadgeSettings {
+    #[serde(default)]
+    pub order: Vec<String>,
+    #[serde(default)]
+    pub hidden: Vec<String>,
+}
+
+pub fn is_badge(name: &str) -> bool {
+    USER_BADGE_FLAGS.iter().any(|(badge, _bit)| *badge == name)
+}
+
+pub fn is_always_visible_badge(name: &str) -> bool {
+    ALWAYS_VISIBLE_BADGES.contains(&name)
+}
+
+pub fn normalize_badge_settings(settings: &BadgeSettings) -> Option<BadgeSettings> {
+    let mut order: Vec<String> = Vec::new();
+    for badge in &settings.order {
+        if is_badge(badge) && !order.contains(badge) {
+            order.push(badge.clone());
+        }
+    }
+    let mut hidden: Vec<String> = Vec::new();
+    for badge in &settings.hidden {
+        if is_badge(badge) && !is_always_visible_badge(badge) && !hidden.contains(badge) {
+            hidden.push(badge.clone());
+        }
+    }
+    (!order.is_empty() || !hidden.is_empty()).then_some(BadgeSettings { order, hidden })
+}
+
 impl User {
     pub fn flag_bits(&self) -> u64 {
         self.flags.as_ref().map_or(0, BitfieldValue::bits)
@@ -477,6 +514,36 @@ impl User {
             .iter()
             .filter(|(_, bit)| self.has_flag(*bit))
             .map(|(name, _)| *name)
+            .collect()
+    }
+
+    pub fn ordered_badges(&self, order: &[String]) -> Vec<&'static str> {
+        let earned = self.badges();
+        let preferred = order
+            .iter()
+            .filter_map(|name| earned.iter().copied().find(|badge| *badge == name.as_str()));
+        let mut ordered: Vec<&'static str> = Vec::with_capacity(earned.len());
+        for badge in preferred.chain(earned.iter().copied()) {
+            if !ordered.contains(&badge) {
+                ordered.push(badge);
+            }
+        }
+        ordered
+    }
+
+    pub fn visible_badges(&self, settings: Option<&BadgeSettings>) -> Vec<&'static str> {
+        let Some(settings) = settings else {
+            return self.badges();
+        };
+        self.ordered_badges(&settings.order)
+            .into_iter()
+            .filter(|badge| {
+                is_always_visible_badge(badge)
+                    || !settings
+                        .hidden
+                        .iter()
+                        .any(|hidden| hidden.as_str() == *badge)
+            })
             .collect()
     }
 }
@@ -533,6 +600,8 @@ pub struct UserProfile {
     pub theme: Option<serde_json::Value>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
     pub background_image_fit: Option<String>,
     #[serde(default)]

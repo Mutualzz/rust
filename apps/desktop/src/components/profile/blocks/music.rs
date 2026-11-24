@@ -20,6 +20,7 @@ use mutualzz_ui_core::{Color, SizeValue, TypographyLevel, Variant, dynamic_eleva
 
 use super::{BlockContext, BlockFrame, element_key};
 use crate::components::paper::{self, paper};
+use crate::components::profile::shared::apple_music_attribution::apple_music_attribution;
 use crate::components::profile::shared::profile_music_audio::{LoadedAudio, ProfileMusicAudio};
 use crate::stores::profile_music_store;
 
@@ -34,7 +35,6 @@ const BACKDROP_OVERSCAN: f32 = 0.04;
 const BUTTON_FONT_SIZE: f32 = 12.0;
 const SEEK_STEP: f32 = 0.25;
 const PANEL_RADIUS: f32 = 10.0;
-const CHIP_RADIUS: f32 = 999.0;
 const UNKNOWN_DURATION: &str = "\u{2014}:\u{2014}\u{2014}";
 const PREVIEW_DURATION_LABEL: &str = "0:30";
 
@@ -347,7 +347,6 @@ pub fn music_block(
         );
     }
     let source_badge = display.source_badge(audio_url.as_deref());
-    let source_label = display.source_label();
     let volume = profile_music_store::volume(cx);
     let theme = cx.theme().clone();
     let image = display.image.clone();
@@ -434,19 +433,15 @@ pub fn music_block(
                         .text_color(theme.typography.colors.muted)
                         .child(badge)
                 }))
-                .children(source_label.map(|label| {
-                    div()
-                        .typography(TypographyLevel::BodyXs)
-                        .text_size(scale.font_xs())
-                        .text_color(theme.typography.colors.secondary)
-                        .px(scale.spacing(0.75))
-                        .py(scale.spacing(0.2))
-                        .rounded(scale.px(CHIP_RADIUS))
-                        .border_1()
-                        .border_color(white(0.14))
-                        .bg(white(0.06))
-                        .child(label)
-                })),
+                .when(display.from_itunes(), |row| {
+                    row.child(
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_size(scale.font_xs())
+                            .text_color(theme.typography.colors.muted)
+                            .child(t("settings:profile.music.courtesyOfItunes")),
+                    )
+                }),
         );
     let scrubber = (playback_mode == Some(MusicPlaybackMode::Audio)).then(|| {
         let seek_max = duration.unwrap_or(if display.is_full_song() {
@@ -573,20 +568,33 @@ pub fn music_block(
             });
         })
     });
-    let open_button = display.open_url.clone().map(|url| {
-        Button::new(
-            element_key(context, "music-open"),
-            t("common:open"),
-            ButtonProps {
-                color: Color::Neutral.into(),
-                variant: Variant::Plain,
-                size: button_size,
-                ..crate::components::button::default_props()
-            },
+    let attribution = display.from_itunes().then(|| {
+        apple_music_attribution(
+            element_key(context, "music-apple-badge"),
+            display.open_url.clone(),
+            true,
+            false,
+            cx,
         )
-        .start_decorator(Icon::new(IconName::ArrowSquareOut))
-        .on_click(move |_event, _window, cx| cx.open_url(&url))
     });
+    let open_button = display
+        .open_url
+        .clone()
+        .filter(|_url| !display.from_itunes())
+        .map(|url| {
+            Button::new(
+                element_key(context, "music-open"),
+                t("common:open"),
+                ButtonProps {
+                    color: Color::Neutral.into(),
+                    variant: Variant::Plain,
+                    size: button_size,
+                    ..crate::components::button::default_props()
+                },
+            )
+            .start_decorator(Icon::new(IconName::ArrowSquareOut))
+            .on_click(move |_event, _window, cx| cx.open_url(&url))
+        });
     let surface = paper(
         mutualzz_ui::PaperProps {
             elevation,
@@ -653,9 +661,11 @@ pub fn music_block(
                         .flex()
                         .flex_row()
                         .flex_wrap()
+                        .items_center()
                         .gap(scale.spacing(0.75))
                         .children(play_button)
-                        .children(open_button),
+                        .children(open_button)
+                        .children(attribution.map(|badge| div().ml_auto().child(badge))),
                 ),
         )
         .into_any_element()

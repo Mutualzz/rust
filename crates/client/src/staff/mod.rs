@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(options.first(), Some(&"Unverified"));
         assert_eq!(options.get(1), Some(&"Staff"));
         assert_eq!(options.last(), Some(&"AgeConfirmed18Plus"));
-        assert_eq!(options.len(), 14);
+        assert_eq!(options.len(), USER_FLAGS.len() + 1);
     }
 
     #[test]

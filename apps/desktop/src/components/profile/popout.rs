@@ -54,7 +54,8 @@ const ACTIVITY_ICON_SIZE: f32 = 36.0;
 const BIO_LINES: usize = 3;
 const SKELETON_LINES: usize = 2;
 const SKELETON_FONT_SIZE: f32 = 13.0;
-const BADGE_SIZE: f32 = 18.0;
+const BADGE_SIZE: f32 = 20.0;
+
 const CHIP_ICON_SIZE: f32 = 14.0;
 const CHIP_GAP: f32 = 6.0;
 const CHIP_PADDING_X: f32 = 10.0;
@@ -449,7 +450,16 @@ pub fn user_profile_popout(
                             .opacity(USERNAME_OPACITY)
                             .child(format!("@{}", user.username)),
                     )
-                    .children(user_badges("popout", user, BADGE_SIZE, rest))
+                    .children(user_badges(
+                        "popout",
+                        user,
+                        profile.map_or(user.badge_settings.as_ref(), |profile| {
+                            profile.badge_settings.as_ref()
+                        }),
+                        BADGE_SIZE,
+                        rest,
+                        cx,
+                    ))
                     .children(custom_status),
             )
             .when(loading, |identity| {

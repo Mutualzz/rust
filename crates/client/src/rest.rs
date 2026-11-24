@@ -1312,7 +1312,6 @@ impl RestClient {
     pub async fn search_profile_music(
         &self,
         query: &str,
-        source: &str,
     ) -> Result<Vec<crate::profile::music::MusicTrack>> {
         #[derive(Deserialize)]
         struct SearchResult {
@@ -1321,7 +1320,7 @@ impl RestClient {
         }
         let url = reqwest::Url::parse_with_params(
             &format!("{}/@me/profile/music/search", self.base_url),
-            [("q", query), ("limit", "8"), ("source", source)],
+            [("q", query), ("limit", "8")],
         )?;
         let response = self.http.get(url).send().await?;
         let result: SearchResult = read_json(response).await?;

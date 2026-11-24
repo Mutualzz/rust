@@ -41,7 +41,7 @@ const BUBBLE_BORDER_ALPHA: u8 = 18;
 const ACTIONS_BORDER_ALPHA: u8 = 22;
 const ACTION_BUTTON_SIZE: f32 = 20.0;
 const CARD_RADIUS: f32 = 10.0;
-const BADGE_SIZE: f32 = 18.0;
+const BADGE_SIZE: f32 = 20.0;
 
 pub type CardAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -335,7 +335,14 @@ pub fn custom_status_card(
                         .child(props.account.username.clone()),
                 )
                 .when(props.show_badges, |name| {
-                    name.children(user_badges(&props.id, props.account, BADGE_SIZE, rest))
+                    name.children(user_badges(
+                        &props.id,
+                        props.account,
+                        props.account.badge_settings.as_ref(),
+                        BADGE_SIZE,
+                        rest,
+                        cx,
+                    ))
                 }),
         )
     })
