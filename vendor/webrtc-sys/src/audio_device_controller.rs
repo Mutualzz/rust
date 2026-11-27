@@ -62,6 +62,14 @@ pub mod ffi {
         fn set_adm_playout_enabled(self: &AudioDeviceController, enabled: bool);
         fn adm_playout_enabled(self: &AudioDeviceController) -> bool;
 
+        fn set_external_playout(self: &AudioDeviceController, enabled: bool);
+        fn pull_playout_audio(
+            self: &AudioDeviceController,
+            data: &mut [i16],
+            sample_rate: u32,
+            channels: u32,
+        ) -> bool;
+
         fn acquire_platform_adm(self: &AudioDeviceController) -> bool;
         fn release_platform_adm(self: &AudioDeviceController);
         fn platform_adm_ref_count(self: &AudioDeviceController) -> i32;

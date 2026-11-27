@@ -102,11 +102,10 @@ impl MicTest {
             factory.set_recording_device(0);
         }
         if let Some(output_device_id) = options.output_device_id.as_deref() {
-            factory.set_adm_playout_enabled(false);
-            factory.set_playout_device_by_guid(output_device_id);
+            crate::playout::set_playout_device(&factory, Some(output_device_id));
         }
         factory.set_adm_recording_enabled(true);
-        factory.set_adm_playout_enabled(true);
+        crate::playout::set_playout_enabled(&factory, true);
 
         let sender = factory
             .create_peer_connection(RtcConfiguration::default())
@@ -244,7 +243,7 @@ impl Drop for MicTest {
         self.sender.close();
         self.receiver.close();
         self.factory.set_adm_recording_enabled(self.keep_recording);
-        self.factory.set_adm_playout_enabled(self.keep_playout);
+        crate::playout::set_playout_enabled(&self.factory, self.keep_playout);
     }
 }
 

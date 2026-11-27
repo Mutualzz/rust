@@ -85,6 +85,45 @@ bool AdmProxy::IsPlatformPlayoutActive() const {
   return platform_adm_ && platform_adm_ref_count_ > 0 && playout_enabled_;
 }
 
+void AdmProxy::UpdateExternalPlayoutActive() {
+  external_playout_active_.store(external_playout_ && IsPlatformPlayoutActive(),
+                                 std::memory_order_release);
+}
+
+void AdmProxy::set_external_playout(bool enabled) {
+  RunOnWorker([this, enabled] {
+    RTC_DCHECK_RUN_ON(worker_thread_);
+    if (external_playout_ == enabled) {
+      return;
+    }
+    if (playing_ && IsPlatformPlayoutActive() && platform_adm_) {
+      platform_adm_->StopPlayout();
+    }
+    external_playout_ = enabled;
+    UpdateExternalPlayoutActive();
+    SwitchPlayoutMode();
+  });
+}
+
+bool AdmProxy::PullPlayoutAudio(int16_t* data,
+                                size_t samples_per_channel,
+                                size_t channels,
+                                uint32_t sample_rate) {
+  webrtc::AudioTransport* transport =
+      pull_transport_.load(std::memory_order_acquire);
+  if (!external_playout_active_.load(std::memory_order_acquire) ||
+      transport == nullptr) {
+    return false;
+  }
+  size_t samples_out = 0;
+  int64_t elapsed_time_ms = 0;
+  int64_t ntp_time_ms = 0;
+  return transport->NeedMorePlayData(samples_per_channel,
+                                     channels * sizeof(int16_t), channels,
+                                     sample_rate, data, samples_out,
+                                     &elapsed_time_ms, &ntp_time_ms) == 0;
+}
+
 webrtc::AudioDeviceModule* AdmProxy::RecordingAdm() const {
   // Recording only available through platform ADM when enabled.
   // Synthetic mode doesn't support recording (no microphone).
@@ -192,6 +231,7 @@ bool AdmProxy::AcquirePlatformAdm() {
     // If this is the first acquisition and playout/recording is enabled,
     // we may need to switch from synthetic mode to platform ADM
     if (old_ref_count == 0) {
+      UpdateExternalPlayoutActive();
       SwitchPlayoutMode();
       SwitchRecordingAdm();
     }
@@ -216,6 +256,7 @@ void AdmProxy::ReleasePlatformAdm() {
     // Note: We do NOT terminate the Platform ADM - it stays alive until destructor.
     // This avoids iOS KVO race conditions from re-creating the ADM.
     if (platform_adm_ref_count_ == 0) {
+      UpdateExternalPlayoutActive();
       SwitchPlayoutMode();
       SwitchRecordingAdm();
     }
@@ -265,6 +306,7 @@ void AdmProxy::set_playout_enabled(bool enabled) {
       return;
     }
     playout_enabled_ = enabled;
+    UpdateExternalPlayoutActive();
     SwitchPlayoutMode();
   });
 }
@@ -288,7 +330,7 @@ void AdmProxy::SwitchPlayoutMode() {
     if (synthetic_adm_) {
       synthetic_adm_->StopPlayout();
     }
-    if (platform_adm_) {
+    if (platform_adm_ && !external_playout_) {
       platform_adm_->InitPlayout();
       platform_adm_->StartPlayout();
     }
@@ -338,6 +380,7 @@ int32_t AdmProxy::RegisterAudioCallback(webrtc::AudioTransport* transport) {
   return RunOnWorker([this, transport] {
     RTC_DCHECK_RUN_ON(worker_thread_);
     audio_transport_ = transport;
+    pull_transport_.store(transport, std::memory_order_release);
 
     // Register with both ADMs so they're ready when we switch modes
     if (synthetic_adm_) {
@@ -469,7 +512,7 @@ int32_t AdmProxy::InitPlayout() {
   return RunOnWorker([this] {
     RTC_DCHECK_RUN_ON(worker_thread_);
     if (IsPlatformPlayoutActive()) {
-      return platform_adm_->InitPlayout();
+      return external_playout_ ? 0 : platform_adm_->InitPlayout();
     }
     // Synthetic mode
     if (synthetic_adm_) {
@@ -483,7 +526,7 @@ bool AdmProxy::PlayoutIsInitialized() const {
   return RunOnWorker([this] {
     RTC_DCHECK_RUN_ON(worker_thread_);
     if (IsPlatformPlayoutActive()) {
-      return platform_adm_->PlayoutIsInitialized();
+      return external_playout_ || platform_adm_->PlayoutIsInitialized();
     }
     // Synthetic mode
     return synthetic_adm_ && synthetic_adm_->PlayoutIsInitialized();
@@ -531,6 +574,12 @@ int32_t AdmProxy::StartPlayout() {
     playing_ = true;
 
     if (IsPlatformPlayoutActive()) {
+      if (external_playout_) {
+        if (synthetic_adm_) {
+          synthetic_adm_->StopPlayout();
+        }
+        return 0;
+      }
       return platform_adm_->StartPlayout();
     }
     // Synthetic mode
@@ -561,7 +610,7 @@ bool AdmProxy::Playing() const {
   return RunOnWorker([this] {
     RTC_DCHECK_RUN_ON(worker_thread_);
     if (IsPlatformPlayoutActive()) {
-      return platform_adm_->Playing();
+      return external_playout_ ? playing_ : platform_adm_->Playing();
     }
     return synthetic_adm_ && synthetic_adm_->Playing();
   });

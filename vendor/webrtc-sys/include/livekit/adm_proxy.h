@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -141,6 +143,16 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   /// @note Only effective when Platform ADM is active.
   void set_playout_enabled(bool enabled);
   bool playout_enabled() const;
+
+  // External playout: the application renders audio itself and pulls the
+  // mixed 10 ms frames with PullPlayoutAudio from its own audio thread while
+  // the platform ADM is active and playout is enabled. The platform ADM keeps
+  // handling recording; its playout and the synthetic pump stay stopped.
+  void set_external_playout(bool enabled);
+  bool PullPlayoutAudio(int16_t* data,
+                        size_t samples_per_channel,
+                        size_t channels,
+                        uint32_t sample_rate);
 
   // ===========================================================================
   // AudioDeviceModule Interface
@@ -301,6 +313,10 @@ class AdmProxy : public webrtc::AudioDeviceModule {
 
   // State tracking
   bool playing_ RTC_GUARDED_BY(worker_thread_) = false;
+  bool external_playout_ RTC_GUARDED_BY(worker_thread_) = false;
+  std::atomic<bool> external_playout_active_{false};
+  std::atomic<webrtc::AudioTransport*> pull_transport_{nullptr};
+  void UpdateExternalPlayoutActive() RTC_RUN_ON(worker_thread_);
   bool recording_ RTC_GUARDED_BY(worker_thread_) = false;
 
   // Control flags

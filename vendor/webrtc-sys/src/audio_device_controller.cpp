@@ -258,6 +258,24 @@ bool AudioDeviceController::adm_playout_enabled() const {
   return adm_proxy_->playout_enabled();
 }
 
+void AudioDeviceController::set_external_playout(bool enabled) const {
+  adm_proxy_->set_external_playout(enabled);
+}
+
+bool AudioDeviceController::pull_playout_audio(rust::Slice<int16_t> data,
+                                               uint32_t sample_rate,
+                                               uint32_t channels) const {
+  if (channels == 0 || sample_rate == 0) {
+    return false;
+  }
+  size_t samples_per_channel = sample_rate / 100;
+  if (data.size() < samples_per_channel * channels) {
+    return false;
+  }
+  return adm_proxy_->PullPlayoutAudio(data.data(), samples_per_channel,
+                                      channels, sample_rate);
+}
+
 bool AudioDeviceController::acquire_platform_adm() const {
   return adm_proxy_->AcquirePlatformAdm();
 }

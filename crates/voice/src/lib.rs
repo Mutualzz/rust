@@ -4,6 +4,7 @@ pub mod loopback;
 pub mod mediasoup;
 pub mod mic_test;
 pub mod noise;
+pub mod playout;
 pub mod screen;
 pub mod sdp_transform;
 pub mod session;

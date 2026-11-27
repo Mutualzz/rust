@@ -289,6 +289,9 @@ pub mod native {
         fn set_adm_playout_enabled(&self, enabled: bool);
         fn adm_playout_enabled(&self) -> bool;
 
+        fn set_external_playout(&self, enabled: bool);
+        fn pull_playout_audio(&self, data: &mut [i16], sample_rate: u32, channels: u32) -> bool;
+
         // Platform ADM lifecycle management
         // Call acquire_platform_adm when creating PlatformAudio.
         // Call release_platform_adm when disposing PlatformAudio.
@@ -440,6 +443,14 @@ pub mod native {
 
         fn set_adm_playout_enabled(&self, enabled: bool) {
             self.handle.set_adm_playout_enabled(enabled)
+        }
+
+        fn set_external_playout(&self, enabled: bool) {
+            self.handle.set_external_playout(enabled)
+        }
+
+        fn pull_playout_audio(&self, data: &mut [i16], sample_rate: u32, channels: u32) -> bool {
+            self.handle.pull_playout_audio(data, sample_rate, channels)
         }
 
         fn adm_playout_enabled(&self) -> bool {

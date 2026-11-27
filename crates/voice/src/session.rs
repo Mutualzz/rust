@@ -348,9 +348,9 @@ impl VoiceSession {
     ) -> SessionResult<Self> {
         let audio = PlatformAudio::acquire(&factory);
         if let Some(output_device_id) = options.output_device_id.as_deref() {
-            factory.set_playout_device_by_guid(output_device_id);
+            crate::playout::set_playout_device(&factory, Some(output_device_id));
         }
-        factory.set_adm_playout_enabled(!options.self_deaf);
+        crate::playout::set_playout_enabled(&factory, !options.self_deaf);
 
         let (socket, pushes) = VoiceSocket::connect(&options.endpoint)
             .await
@@ -805,7 +805,7 @@ impl VoiceSession {
                     track,
                     Some(&ProducerCodecOptions {
                         opus_stereo: Some(false),
-                        opus_dtx: Some(true),
+                        opus_dtx: Some(!noise_suppression),
                         ..ProducerCodecOptions::default()
                     }),
                     None,
@@ -1077,13 +1077,8 @@ impl VoiceSession {
         let Some(output_device_id) = output_device_id else {
             return;
         };
-        let state = self.inner.state.lock().await;
-        let factory = &self.inner.factory;
-        factory.set_adm_playout_enabled(false);
-        factory.set_playout_device_by_guid(&output_device_id);
-        if !state.self_deaf {
-            factory.set_adm_playout_enabled(true);
-        }
+        let _state = self.inner.state.lock().await;
+        crate::playout::set_playout_device(&self.inner.factory, Some(&output_device_id));
     }
 
     pub async fn set_self_mute(&self, muted: bool) {
@@ -1096,7 +1091,7 @@ impl VoiceSession {
         let mut state = self.inner.state.lock().await;
         state.self_deaf = deafened;
         state.apply_mic_transmission();
-        self.inner.factory.set_adm_playout_enabled(!deafened);
+        crate::playout::set_playout_enabled(&self.inner.factory, !deafened);
     }
 
     pub async fn is_self_deaf(&self) -> bool {
@@ -1196,6 +1191,7 @@ impl VoiceSession {
         self.inner.send_transport.close().await;
         self.inner.recv_transport.close().await;
         self.inner.factory.set_adm_recording_enabled(false);
+        crate::playout::set_playout_enabled(&self.inner.factory, false);
         if let Ok(mut levels) = self.inner.levels.lock() {
             levels.clear();
         }

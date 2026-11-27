@@ -73,6 +73,11 @@ class AudioDeviceController {
   void set_adm_playout_enabled(bool enabled) const;
   bool adm_playout_enabled() const;
 
+  void set_external_playout(bool enabled) const;
+  bool pull_playout_audio(rust::Slice<int16_t> data,
+                          uint32_t sample_rate,
+                          uint32_t channels) const;
+
   // Platform ADM lifecycle management
   bool acquire_platform_adm() const;
   void release_platform_adm() const;

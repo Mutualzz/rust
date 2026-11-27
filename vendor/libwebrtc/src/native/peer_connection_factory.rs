@@ -370,6 +370,16 @@ impl PeerConnectionFactory {
         self.sys_handle.audio_device().set_adm_playout_enabled(enabled)
     }
 
+    pub fn set_external_playout(&self, enabled: bool) {
+        self.sys_handle.audio_device().set_external_playout(enabled)
+    }
+
+    pub fn pull_playout_audio(&self, data: &mut [i16], sample_rate: u32, channels: u32) -> bool {
+        self.sys_handle
+            .audio_device()
+            .pull_playout_audio(data, sample_rate, channels)
+    }
+
     /// Check if ADM playout (speakers) is enabled.
     pub fn adm_playout_enabled(&self) -> bool {
         self.sys_handle.audio_device().adm_playout_enabled()
