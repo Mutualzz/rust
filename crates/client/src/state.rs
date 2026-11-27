@@ -220,6 +220,7 @@ pub struct ClientState {
     pub space_positions: Vec<String>,
     pub member_list_windows: HashMap<String, SpaceMemberWindow>,
     pub searched_members: HashMap<String, HashMap<String, mutualzz_protocol::SpaceMemberPayload>>,
+    pub member_access: crate::member_access::MemberAccess,
     pub relationships: Vec<Relationship>,
     pub users: HashMap<String, User>,
     pub expressions: Vec<Expression>,
@@ -621,6 +622,7 @@ impl ClientState {
             for channel in space.channels.take().unwrap_or_default() {
                 self.channels.insert(channel.id.clone(), channel);
             }
+            self.touch_members_of(&space);
             self.spaces.push(space);
         }
         for channel in ready.channels {
@@ -1183,6 +1185,7 @@ impl ClientState {
                 .flatten()
                 .find(|member| member.user_id == user_id)
             {
+                self.member_access.touch(&space.id, user_id);
                 return Some((space, member.role_ids()));
             }
             let window = self.member_list_windows.get(&space.id)?;
@@ -1336,7 +1339,86 @@ impl ClientState {
             .entry(space_id.to_owned())
             .or_default();
         for member in members {
+            self.member_access.touch(space_id, &member.user_id);
             known.insert(member.user_id.clone(), member);
+        }
+    }
+
+    pub fn searched_member(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Option<&mutualzz_protocol::SpaceMemberPayload> {
+        let member = self.searched_members.get(space_id)?.get(user_id)?;
+        self.member_access.touch(space_id, user_id);
+        Some(member)
+    }
+
+    fn touch_members_of(&self, space: &Space) {
+        for member in space.members.iter().flatten() {
+            self.member_access.touch(&space.id, &member.user_id);
+        }
+    }
+
+    pub fn member_sweep_keep_ids(&self, space_id: &str) -> HashSet<String> {
+        let mut keep_user_ids = HashSet::new();
+        if let Some(owner_id) = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.owner_id.clone())
+        {
+            keep_user_ids.insert(owner_id);
+        }
+        if let Some(window) = self.member_list_windows.get(space_id) {
+            for row in window.rows.iter().flatten() {
+                if let crate::MemberListRow::Member(member) = row {
+                    keep_user_ids.insert(member.user_id.clone());
+                }
+            }
+        }
+        for voice_state in self.voice_states.all() {
+            if voice_state.space_id.as_deref() == Some(space_id) {
+                keep_user_ids.insert(voice_state.user_id.clone());
+            }
+        }
+        keep_user_ids
+    }
+
+    pub fn sweep_space_members(
+        &mut self,
+        space_id: &str,
+        keep_user_ids: &HashSet<String>,
+        now: Instant,
+    ) {
+        let Some(cutoff) = now.checked_sub(crate::member_access::IDLE_EVICTION) else {
+            return;
+        };
+        let own_id = self.current_user.as_ref().map(|user| user.id.clone());
+        let access = &self.member_access;
+        let mut evicted = Vec::new();
+        let mut should_keep = |user_id: &str| {
+            let keep = own_id.as_deref() == Some(user_id)
+                || keep_user_ids.contains(user_id)
+                || access.accessed_since(space_id, user_id, cutoff);
+            if !keep {
+                evicted.push(user_id.to_owned());
+            }
+            keep
+        };
+        if let Some(searched) = self.searched_members.get_mut(space_id) {
+            searched.retain(|user_id, _member| should_keep(user_id));
+        }
+        if let Some(members) = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_mut())
+        {
+            members.retain(|member| should_keep(&member.user_id));
+        }
+        for user_id in evicted {
+            self.member_access.forget(space_id, &user_id);
         }
     }
 
@@ -1352,6 +1434,7 @@ impl ClientState {
         if let Some(searched) = self.searched_members.get_mut(space_id) {
             searched.remove(user_id);
         }
+        self.member_access.forget(space_id, user_id);
     }
 
     pub fn update_space_member(&mut self, member: SpaceMember) {
@@ -1458,6 +1541,7 @@ impl ClientState {
             self.channels.insert(channel.id.clone(), channel);
         }
         self.created_space_id = Some(space.id.clone());
+        self.touch_members_of(&space);
         match self
             .spaces
             .iter()
@@ -1470,6 +1554,7 @@ impl ClientState {
 
     pub fn update_space(&mut self, mut update: Space) {
         let channels = update.channels.take();
+        self.touch_members_of(&update);
         let Some(index) = self.spaces.iter().position(|space| space.id == update.id) else {
             for channel in channels.unwrap_or_default() {
                 self.channels.insert(channel.id.clone(), channel);
@@ -1728,6 +1813,8 @@ impl ClientState {
         self.channels
             .retain(|_id, channel| channel.space_id.as_deref() != Some(space_id));
         self.member_list_windows.remove(space_id);
+        self.searched_members.remove(space_id);
+        self.member_access.forget_space(space_id);
     }
 
     pub fn created_space_pending(&self) -> bool {
@@ -2581,6 +2668,61 @@ mod tests {
             ))
             .unwrap();
         assert!(space_ids(&state).is_empty());
+    }
+
+    #[test]
+    fn member_sweep_evicts_idle_members_outside_the_keep_set() {
+        let mut state = ClientState {
+            current_user: serde_json::from_value(json!({ "id": "1", "username": "me" })).ok(),
+            ..ClientState::default()
+        };
+        state
+            .apply(dispatch(
+                "SPACE_CREATE",
+                json!({
+                    "id": "7", "name": "Space", "icon": null, "ownerId": "9", "channels": [],
+                    "members": [{ "userId": "1" }, { "userId": "9" }, { "userId": "2" }]
+                }),
+            ))
+            .unwrap();
+        let searched = |user_id: &str| -> mutualzz_protocol::SpaceMemberPayload {
+            serde_json::from_value(json!({ "spaceId": "7", "userId": user_id })).unwrap()
+        };
+        state.receive_space_members("7", vec![searched("3"), searched("4"), searched("5")]);
+
+        let space_member_ids = |state: &ClientState| -> Vec<String> {
+            state.spaces[0]
+                .members
+                .iter()
+                .flatten()
+                .map(|member| member.user_id.clone())
+                .collect()
+        };
+        let searched_ids = |state: &ClientState| -> Vec<String> {
+            let mut ids: Vec<String> = state.searched_members["7"].keys().cloned().collect();
+            ids.sort();
+            ids
+        };
+
+        let soon = Instant::now() + Duration::from_secs(60);
+        state.sweep_space_members("7", &HashSet::new(), soon);
+        assert_eq!(space_member_ids(&state), vec!["1", "9", "2"]);
+        assert_eq!(searched_ids(&state), vec!["3", "4", "5"]);
+
+        let later = Instant::now() + crate::member_access::IDLE_EVICTION + Duration::from_secs(60);
+        state
+            .member_access
+            .touch_at("7", "4", later - Duration::from_secs(30));
+        let mut keep_user_ids = HashSet::from(["5".to_owned()]);
+        keep_user_ids.extend(state.member_sweep_keep_ids("7"));
+        state.sweep_space_members("7", &keep_user_ids, later);
+        assert_eq!(space_member_ids(&state), vec!["1", "9"]);
+        assert_eq!(searched_ids(&state), vec!["4", "5"]);
+        assert!(!state.member_access.accessed_since(
+            "7",
+            "2",
+            Instant::now() - Duration::from_secs(1)
+        ));
     }
 
     #[test]

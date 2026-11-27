@@ -1639,13 +1639,9 @@ pub(super) fn mention_users(
                         _ => None,
                     })
             });
-            let searched_member = space_id.as_ref().and_then(|space_id| {
-                state
-                    .searched_members
-                    .get(space_id)
-                    .and_then(|members| members.get(id))
-                    .cloned()
-            });
+            let searched_member = space_id
+                .as_ref()
+                .and_then(|space_id| state.searched_member(space_id, id).cloned());
             let author_message = messages.iter().find(|message| {
                 message
                     .author

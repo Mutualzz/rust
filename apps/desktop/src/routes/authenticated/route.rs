@@ -5,6 +5,7 @@ mod feed;
 mod inbox;
 mod lockdown;
 mod me_bridges;
+mod member_sweep;
 mod message_search;
 mod navigation;
 mod notifications;
@@ -296,6 +297,7 @@ pub struct ChatView {
     last_presence_hash: Option<String>,
     presence_started: bool,
     _presence_tasks: Vec<Task<()>>,
+    member_sweep_task: Option<Task<()>>,
     selected_channel_id: Option<String>,
     selected_bridge_id: Option<String>,
     me_bridges_index: bool,
@@ -686,6 +688,7 @@ impl ChatView {
                                     cx.notify();
                                 }
                                 chat.start_presence_loop(cx);
+                                chat.start_member_sweep(cx);
                                 chat.reload_open_channel(cx)
                             })?;
                         }
@@ -727,6 +730,7 @@ impl ChatView {
             last_presence_hash: None,
             presence_started: false,
             _presence_tasks: Vec::new(),
+            member_sweep_task: None,
             selected_channel_id: None,
             selected_bridge_id: None,
             me_bridges_index: false,
@@ -826,6 +830,7 @@ impl ChatView {
 
     fn log_out(&mut self, cx: &mut Context<Self>) {
         self.leave_voice(cx);
+        self.stop_member_sweep();
         cx.update_global::<AppStore, _>(|store, _cx| store.reset_on_logout());
         crate::main_process::global_shortcuts::sync(cx);
         cx.update_global::<NavigationStore, _>(|store, _cx| store.clear());

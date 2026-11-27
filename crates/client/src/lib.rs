@@ -22,6 +22,7 @@ pub mod keyboard_shortcuts;
 pub mod links;
 pub mod lyrics;
 pub mod markdown;
+pub mod member_access;
 mod member_list;
 pub mod mentions;
 pub mod message_search;

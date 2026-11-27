@@ -614,6 +614,10 @@ impl MessagePane {
         &self.channel_id
     }
 
+    pub fn author_ids(&self) -> Vec<String> {
+        self.messages.author_ids()
+    }
+
     fn scroll_anchor(&self) -> Option<ScrollAnchor> {
         if self.list_state.is_following_tail() {
             return None;

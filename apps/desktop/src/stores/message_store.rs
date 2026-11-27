@@ -63,6 +63,14 @@ pub fn apply(event: MessageEvent, current_user_id: Option<&str>, cx: &mut App) {
     }
 }
 
+pub fn author_ids_by_channel(cx: &App) -> Vec<(String, Vec<String>)> {
+    cx.global::<MessageStore>()
+        .channels
+        .iter()
+        .map(|(channel_id, messages)| (channel_id.clone(), messages.author_ids()))
+        .collect()
+}
+
 pub fn fail_queued(channel_id: &str, nonce: &str, error: String, cx: &mut App) {
     if let Some(channel) = cx.global_mut::<MessageStore>().channels.get_mut(channel_id) {
         channel.fail_queued(nonce, error);

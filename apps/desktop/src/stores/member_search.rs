@@ -199,6 +199,16 @@ fn lookup_key(space_id: &str, user_id: &str) -> String {
     format!("{space_id}:{user_id}")
 }
 
+pub fn prune_expired(cx: &mut App) {
+    let lookup = cx.default_global::<MemberLookup>();
+    lookup
+        .not_found
+        .retain(|_key, missing_at| missing_at.elapsed() < NOT_FOUND_TTL);
+    lookup
+        .requested
+        .retain(|_key, requested_at| requested_at.elapsed() < NOT_FOUND_TTL);
+}
+
 pub fn request_members(
     state: &Entity<ClientState>,
     space_id: &str,

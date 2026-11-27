@@ -127,6 +127,18 @@ impl ChannelMessages {
         &self.messages
     }
 
+    pub fn author_ids(&self) -> Vec<String> {
+        self.messages
+            .iter()
+            .filter_map(|message| {
+                message
+                    .author_id
+                    .clone()
+                    .or_else(|| message.author.as_ref().map(|author| author.id.clone()))
+            })
+            .collect()
+    }
+
     pub fn message_index(&self, message_id: &str) -> Option<usize> {
         self.position(message_id)
     }
