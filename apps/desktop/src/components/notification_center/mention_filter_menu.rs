@@ -10,7 +10,7 @@ use crate::components::paper::{self, paper};
 pub const MENU_WIDTH: f32 = 280.0;
 const MENU_RADIUS: f32 = 8.0;
 const MENU_PADDING: f32 = 6.0;
-const MENU_ELEVATION: u8 = 8;
+const MENU_ELEVATION: i8 = 8;
 const ROW_GAP: f32 = 16.0;
 const ROW_PADDING_BLOCK: f32 = 10.0;
 const ROW_PADDING_INLINE: f32 = 12.0;

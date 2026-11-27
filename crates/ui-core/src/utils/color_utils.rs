@@ -91,18 +91,14 @@ fn shift_lightness(color: Hsla, elevation: f32, step: f32) -> Hsla {
     }
 }
 
-pub fn dynamic_elevation(color: Hsla, elevation: u8) -> Hsla {
-    shift_lightness(color, f32::from(elevation), ELEVATION_LIGHTNESS_STEP)
-}
-
-pub fn dynamic_elevation_signed(color: Hsla, elevation: i8) -> Hsla {
+pub fn dynamic_elevation(color: Hsla, elevation: i8) -> Hsla {
     shift_lightness(color, f32::from(elevation), ELEVATION_LIGHTNESS_STEP)
 }
 
 pub fn dynamic_elevation_color_like(color: ResolvedColorLike, elevation: i8) -> ResolvedColorLike {
     match color {
         ResolvedColorLike::Solid(solid) => {
-            ResolvedColorLike::Solid(dynamic_elevation_signed(solid, elevation))
+            ResolvedColorLike::Solid(dynamic_elevation(solid, elevation))
         }
         ResolvedColorLike::Gradient(gradient) => {
             ResolvedColorLike::Gradient(gradient.map_colors(|stop| {

@@ -39,6 +39,7 @@ pub use space_menu::{
 };
 pub use space_settings::open_space_settings;
 pub use user_menu::{MenuSpaceMember, UserMenuTarget, open_user_menu};
+pub use voice::WatchSource;
 
 use mutualzz_i18n::{t, t_args, t_count};
 use std::cell::Cell;
@@ -118,7 +119,7 @@ use crate::stores::sound_store::{self, AppSound};
 use crate::stores::space_store::{SpaceSidebarTab, SpaceStore};
 use crate::utils::idle::{AutoIdle, IDLE_POLL_INTERVAL, IdleTransition, system_idle_state};
 
-const RESIZE_HOVER_ELEVATION: u8 = 2;
+const RESIZE_HOVER_ELEVATION: i8 = 2;
 
 type AppliedThemeKey = (
     Option<String>,
@@ -126,8 +127,8 @@ type AppliedThemeKey = (
     Vec<mutualzz_protocol::ApiTheme>,
     Option<String>,
 );
-const RESIZE_HOVER_ELEVATION_EMBOSSED: u8 = 6;
-const RESIZE_ELEVATION_EMBOSSED: u8 = 4;
+const RESIZE_HOVER_ELEVATION_EMBOSSED: i8 = 6;
+const RESIZE_ELEVATION_EMBOSSED: i8 = 4;
 const CHANNEL_LIST_RADIUS: f32 = 12.0;
 const RESIZE_BAR_WIDTH: f32 = 2.0;
 
@@ -824,6 +825,9 @@ impl ChatView {
     }
 
     fn log_out(&mut self, cx: &mut Context<Self>) {
+        self.leave_voice(cx);
+        cx.update_global::<AppStore, _>(|store, _cx| store.reset_on_logout());
+        crate::main_process::global_shortcuts::sync(cx);
         cx.update_global::<NavigationStore, _>(|store, _cx| store.clear());
         cx.update_global::<SpaceStore, _>(|store, _cx| store.clear());
         cx.update_global::<DraftStore, _>(|store, _cx| store.clear());

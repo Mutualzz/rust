@@ -380,7 +380,13 @@ impl Render for AppRoot {
                 .track_focus(&self.focus_handle)
                 .when_some(push_to_talk_chat, |root, chat_view| {
                     let key_up_chat = chat_view.clone();
-                    root.capture_key_down(move |event, window, cx| {
+                    let modifiers_chat = chat_view.clone();
+                    root.on_modifiers_changed(move |event, window, cx| {
+                        modifiers_chat.update(cx, |chat, cx| {
+                            chat.push_to_talk_modifiers_changed(event, window, cx)
+                        });
+                    })
+                    .capture_key_down(move |event, window, cx| {
                         let handled = chat_view
                             .update(cx, |chat, cx| chat.push_to_talk_key_down(event, window, cx));
                         if handled {

@@ -25,8 +25,8 @@ use crate::components::profile::shared::profile_music_audio::{LoadedAudio, Profi
 use crate::stores::profile_music_store;
 
 const TICK_INTERVAL: Duration = Duration::from_millis(250);
-const PAPER_ELEVATION: u8 = 1;
-const PAPER_ELEVATION_EMBOSSED: u8 = 5;
+const PAPER_ELEVATION: i8 = 1;
+const PAPER_ELEVATION_EMBOSSED: i8 = 5;
 const ARTWORK_SIZE: f32 = 52.0;
 const ARTWORK_RADIUS: f32 = 12.0;
 const ARTWORK_ICON_SIZE: f32 = 22.0;

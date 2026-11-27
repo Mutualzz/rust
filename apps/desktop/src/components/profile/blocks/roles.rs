@@ -5,7 +5,7 @@ use mutualzz_ui_core::parse_css_color;
 
 use super::{BlockContext, BlockFrame, block_surface, block_title, element_key, muted_note};
 
-const PAPER_ELEVATION: u8 = 1;
+const PAPER_ELEVATION: i8 = 1;
 const DEFAULT_MAX_ROLES: u32 = 6;
 const NOTE_OPACITY: f32 = 0.6;
 const CHIP_BACKGROUND_ALPHA: f32 = 0.08;

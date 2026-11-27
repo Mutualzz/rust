@@ -3,7 +3,7 @@ use mutualzz_i18n::t;
 
 use super::{BlockContext, BlockFrame, block_surface, element_key, profile_markdown};
 
-const PAPER_ELEVATION: u8 = 1;
+const PAPER_ELEVATION: i8 = 1;
 const EMPTY_OPACITY: f32 = 0.5;
 
 pub fn text_block(

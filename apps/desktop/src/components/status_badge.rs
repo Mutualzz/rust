@@ -2,7 +2,7 @@ use gpui::{AnyElement, App, Hsla, div, prelude::*, px};
 use mutualzz_ui::ActiveTheme;
 use mutualzz_ui_core::dynamic_elevation;
 
-const HOLLOW_RING_ELEVATION: u8 = 10;
+const HOLLOW_RING_ELEVATION: i8 = 10;
 
 fn round_px(value: f32) -> f32 {
     value.round().max(1.0)

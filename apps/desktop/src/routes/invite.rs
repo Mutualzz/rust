@@ -24,7 +24,7 @@ use crate::stores::query_client;
 const CARD_SIZE_WIDTH: f32 = 450.0;
 const CARD_SIZE_HEIGHT: f32 = 300.0;
 const CARD_RADIUS: f32 = 10.0;
-const CARD_ELEVATION: u8 = 3;
+const CARD_ELEVATION: i8 = 3;
 const FRIEND_AVATAR_SIZE: f32 = 64.0;
 const SPACE_ICON_SIZE: f32 = 48.0;
 const SKELETON_ICON_RADIUS: f32 = 14.0;

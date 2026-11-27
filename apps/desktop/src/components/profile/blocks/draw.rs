@@ -11,8 +11,8 @@ use mutualzz_ui_core::parse_css_color;
 use super::{BlockContext, BlockFrame, element_key};
 use crate::components::paper::{self, paper};
 
-const PAPER_ELEVATION: u8 = 1;
-const PAPER_ELEVATION_EMBOSSED: u8 = 5;
+const PAPER_ELEVATION: i8 = 1;
+const PAPER_ELEVATION_EMBOSSED: i8 = 5;
 const EMPTY_ICON_SIZE: f32 = 32.0;
 const EMPTY_ICON_OPACITY: f32 = 0.3;
 

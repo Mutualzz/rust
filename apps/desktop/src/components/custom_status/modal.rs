@@ -33,8 +33,8 @@ use crate::utils::emojis::{unified_for, unified_to_emoji};
 
 const MODAL_WIDTH: f32 = 440.0;
 const MODAL_RADIUS: f32 = 14.0;
-const MODAL_ELEVATION: u8 = 2;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 2;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const INPUT_RADIUS: f32 = 8.0;
 const INPUT_BORDER_ALPHA: u8 = 28;
 const EMOJI_BUTTON_SIZE: f32 = 36.0;

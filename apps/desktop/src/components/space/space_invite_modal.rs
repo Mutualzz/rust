@@ -21,7 +21,7 @@ use crate::components::image_cropper::{
 use crate::components::paper::{self, paper};
 
 const CARD_RADIUS: f32 = 12.0;
-const CARD_ELEVATION: u8 = 2;
+const CARD_ELEVATION: i8 = 2;
 const CARD_MAX_WIDTH: f32 = 500.0;
 const CARD_MIN_HEIGHT: f32 = 300.0;
 const EXTRA_SMALL_WIDTH_FRACTION: f32 = 0.9;

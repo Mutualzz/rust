@@ -15,7 +15,7 @@ use crate::components::presence::activity_icon::activity_icon_rounded;
 use mutualzz_ui::StyledNumerals;
 
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
-const PAPER_ELEVATION: u8 = 2;
+const PAPER_ELEVATION: i8 = 2;
 const ARTWORK_SIZE: f32 = 72.0;
 const ARTWORK_RADIUS: f32 = 8.0;
 const IDLE_ICON_SIZE: f32 = 20.0;

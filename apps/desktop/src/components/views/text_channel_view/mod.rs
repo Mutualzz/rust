@@ -90,8 +90,8 @@ const JUMP_MAX_HISTORY_PAGES: usize = 20;
 const TYPING_SEND_COOLDOWN: Duration = Duration::from_secs(8);
 const TYPING_MAX_AVATARS: usize = 3;
 const TYPING_AVATAR_SIZE: f32 = 28.0;
-const TYPING_ELEVATION: u8 = 1;
-const TYPING_ELEVATION_EMBOSSED: u8 = 5;
+const TYPING_ELEVATION: i8 = 1;
+const TYPING_ELEVATION_EMBOSSED: i8 = 5;
 pub(crate) const QUICK_DIVIDER_OPACITY: f32 = 0.5;
 const JUMP_HIGHLIGHT_DURATION: Duration = Duration::from_secs(2);
 const JUMP_HIGHLIGHT_ALPHA: u8 = 50;
@@ -135,14 +135,14 @@ const HEADER_MAX_HEIGHT: f32 = 47.2;
 const HEADER_ICON_SIZE: f32 = 16.0;
 const TOPIC_DIVIDER_MARGIN: f32 = 8.0;
 const GROUP_WINDOW_SECONDS: i64 = 10 * 60;
-pub(crate) const TOOLBAR_ELEVATION: u8 = 2;
-pub(crate) const TOOLBAR_ELEVATION_EMBOSSED: u8 = 5;
+pub(crate) const TOOLBAR_ELEVATION: i8 = 2;
+pub(crate) const TOOLBAR_ELEVATION_EMBOSSED: i8 = 5;
 pub(crate) const TOOLBAR_RADIUS: f32 = 10.0;
 pub(crate) const TOOLBAR_INSET_RIGHT: f32 = 20.0;
 pub(crate) const HEADER_TOOLBAR_TOP: f32 = -36.0;
 pub(crate) const COMPACT_TOOLBAR_TOP: f32 = -16.0;
 const TOOLBAR_TOOLTIP_OFFSET: f32 = 16.0;
-const COMPOSER_ELEVATION: u8 = 1;
+const COMPOSER_ELEVATION: i8 = 1;
 const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 12.0;
 const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 14.0;
 const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 14.0;
@@ -164,7 +164,7 @@ fn composer_surface(role: mutualzz_ui_core::WallpaperSurfaceRole) -> PaperProps 
         }
     }
 }
-const COMPOSER_ELEVATION_EMBOSSED: u8 = 5;
+const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
 const COMPOSER_RADIUS: f32 = 6.0;
 const EDITOR_PADDING: f32 = 4.0;
 const DENIED_COMPOSER_OPACITY: f32 = 0.5;
@@ -176,7 +176,7 @@ const MENTION_HIGHLIGHT_ALPHA: u8 = 12;
 const LIST_FOOTER_HEIGHT: f32 = 30.0;
 const WELCOME_ICON_BOX: f32 = 64.0;
 const WELCOME_ICON_SIZE: f32 = 48.0;
-const WELCOME_ICON_ELEVATION: u8 = 10;
+const WELCOME_ICON_ELEVATION: i8 = 10;
 const DATE_SEPARATOR_TEXT_PADDING: f32 = 4.0;
 const DATE_SEPARATOR_OPACITY: f32 = 0.75;
 const COMPOSER_KEY_CONTEXT: &str = "MessageComposer";

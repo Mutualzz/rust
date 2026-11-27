@@ -31,7 +31,7 @@ use crate::components::sortable::{DropAnimation, SortableAxis, SortableList, poi
 const ROLE_DRAG_WIDTH: f32 = 28.0;
 const ROLE_MEMBERS_WIDTH: f32 = 128.0;
 const ROLE_ACTIONS_WIDTH: f32 = 104.0;
-const ROW_HOVER_ELEVATION: u8 = 5;
+const ROW_HOVER_ELEVATION: i8 = 5;
 const ROW_HOVER_ALPHA: u8 = 50;
 const LIST_DIVIDER_OPACITY: f32 = 0.25;
 const SHIELD_SIZE: f32 = 16.0;

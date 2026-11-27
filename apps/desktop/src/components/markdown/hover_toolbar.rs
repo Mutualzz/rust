@@ -32,8 +32,8 @@ use crate::stores::account_settings_store;
 
 const TOOLBAR_GAP_FROM_SELECTION: f32 = 16.0;
 const TOOLBAR_RADIUS: f32 = 12.0;
-const TOOLBAR_ELEVATION: u8 = 2;
-const TOOLBAR_ELEVATION_EMBOSSED: u8 = 3;
+const TOOLBAR_ELEVATION: i8 = 2;
+const TOOLBAR_ELEVATION_EMBOSSED: i8 = 3;
 const TOOLBAR_SHADOW: usize = 5;
 const TOOLBAR_PRIORITY: usize = 3;
 const DIVIDER_OPACITY: f32 = 0.25;

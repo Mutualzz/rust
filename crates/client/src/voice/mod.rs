@@ -21,7 +21,10 @@ pub use connection::{
 };
 pub use controller::{SpaceModeration, VoiceEffect, VoiceSound};
 pub use elapsed::{channel_occupied_at, format_voice_elapsed};
-pub use input::{DEFAULT_PUSH_TO_TALK_KEY, VoiceInputMode, format_key_code, key_code_for_key};
+pub use input::{
+    DEFAULT_PUSH_TO_TALK_KEY, HeldModifiers, VoiceInputMode, format_key_code, key_code_for_key,
+    modifier_key_pressed,
+};
 pub use speaking::{
     AUTO_SPEAKING_THRESHOLD, SPEAKING_TICK_MS, SpeakingDetector, sensitivity_to_threshold,
 };

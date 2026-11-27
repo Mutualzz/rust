@@ -18,10 +18,10 @@ use crate::components::views::text_channel_view::MessagePane;
 use mutualzz_client::datetime_local::iso_string;
 use mutualzz_client::reminders::{REMINDER_PRESETS, format_preset_time, resolve_reminder_preset};
 
-const MESSAGE_MENU_ELEVATION: u8 = 1;
-const MESSAGE_MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MESSAGE_MENU_ELEVATION: i8 = 1;
+const MESSAGE_MENU_ELEVATION_EMBOSSED: i8 = 5;
 
-pub fn message_menu_elevation() -> u8 {
+pub fn message_menu_elevation() -> i8 {
     crate::components::paper::embossed(MESSAGE_MENU_ELEVATION_EMBOSSED, MESSAGE_MENU_ELEVATION)
 }
 

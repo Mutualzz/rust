@@ -12,10 +12,10 @@ use crate::components::paper::{self, paper};
 
 const CARD_RADIUS: f32 = 10.0;
 const STATS_RADIUS: f32 = 8.0;
-const CARD_ELEVATION: u8 = 1;
-const CARD_ELEVATION_EMBOSSED: u8 = 3;
-const STATS_ELEVATION: u8 = 2;
-const STATS_ELEVATION_EMBOSSED: u8 = 4;
+const CARD_ELEVATION: i8 = 1;
+const CARD_ELEVATION_EMBOSSED: i8 = 3;
+const STATS_ELEVATION: i8 = 2;
+const STATS_ELEVATION_EMBOSSED: i8 = 4;
 
 fn tps_color(tps: f64, cx: &App) -> Hsla {
     let colors = cx.theme().colors;

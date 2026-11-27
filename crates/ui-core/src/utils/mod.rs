@@ -12,8 +12,8 @@ pub mod ui_density;
 
 pub use breakpoints::{Breakpoint, Responsive, breakpoint_for_width};
 pub use color_utils::{
-    darken, dynamic_elevation, dynamic_elevation_color_like, dynamic_elevation_signed, hex,
-    is_light, lighten, negate, parse_color, random_hex_color, with_alpha,
+    darken, dynamic_elevation, dynamic_elevation_color_like, hex, is_light, lighten, negate,
+    parse_color, random_hex_color, with_alpha,
 };
 pub use css_gradient::{is_valid_gradient, parse_css_color, parse_linear_gradient};
 pub use hsva::Hsva;

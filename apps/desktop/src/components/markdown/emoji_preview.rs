@@ -15,8 +15,8 @@ use crate::stores::client_state_store;
 
 const POPUP_WIDTH: f32 = 250.0;
 const POPUP_RADIUS: f32 = 8.0;
-const POPUP_ELEVATION: u8 = 3;
-const POPUP_ELEVATION_EMBOSSED: u8 = 1;
+const POPUP_ELEVATION: i8 = 3;
+const POPUP_ELEVATION_EMBOSSED: i8 = 1;
 const PREVIEW_IMAGE_SIZE: f32 = 48.0;
 const STICKER_PREVIEW_SIZE: f32 = 64.0;
 const STICKER_POPUP_OFFSET_Y: f32 = 300.0;

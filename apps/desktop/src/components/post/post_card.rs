@@ -23,7 +23,7 @@ use crate::components::views::text_channel_view::message::{full_timestamp, heade
 use crate::stores::{account_settings_store, post_store};
 
 const CARD_RADIUS: f32 = 12.0;
-const CARD_ELEVATION_EMBOSSED: u8 = 4;
+const CARD_ELEVATION_EMBOSSED: i8 = 4;
 const AVATAR_SIZE: f32 = 36.0;
 const STICKER_SIZE: u32 = 64;
 

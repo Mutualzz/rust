@@ -16,8 +16,8 @@ use crate::components::paper::{self, paper};
 const MODAL_WIDTH: f32 = 480.0;
 const MODAL_VIEWPORT_MARGIN: f32 = 32.0;
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const TEXTAREA_ROWS: usize = 5;
 const MAX_CONTENT_LENGTH: usize = 2000;
 

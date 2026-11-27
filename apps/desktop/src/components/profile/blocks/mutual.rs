@@ -5,7 +5,7 @@ use mutualzz_i18n::t;
 use super::{BlockContext, BlockFrame, block_surface, block_title, element_key, muted_note};
 use crate::components::space::space_icon::space_icon;
 
-const PAPER_ELEVATION: u8 = 1;
+const PAPER_ELEVATION: i8 = 1;
 const DEFAULT_MAX_ITEMS: u32 = 6;
 const NOTE_OPACITY: f32 = 0.6;
 const SPACE_ICON_SIZE: f32 = 24.0;

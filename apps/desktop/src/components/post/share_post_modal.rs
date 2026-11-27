@@ -18,8 +18,8 @@ use crate::stores::post_store::{self, PostToggle};
 
 const MODAL_WIDTH: f32 = 384.0;
 const LIST_MAX_HEIGHT: f32 = 320.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const SMALL_AVATAR_SIZE: f32 = 28.0;
 const GROUP_AVATAR_SIZE: f32 = 36.0;
 

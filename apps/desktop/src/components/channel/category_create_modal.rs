@@ -20,8 +20,8 @@ use crate::components::modals::modal_form::FormDone;
 use crate::components::paper::{self, paper};
 
 const MODAL_RADIUS: f32 = 8.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_WIDTH_FRACTION: f32 = 0.2;
 const MODAL_MIN_HEIGHT: f32 = 250.0;
 

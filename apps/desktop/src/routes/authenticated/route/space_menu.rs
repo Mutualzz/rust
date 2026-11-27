@@ -12,8 +12,8 @@ use crate::components::modals::space_action_confirm::SpaceConfirmAction;
 use crate::components::space::space_invite_to_space_modal::SpaceInviteToSpaceModal;
 use mutualzz_ui_core::Color;
 
-const MENU_ELEVATION: u8 = 1;
-const MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MENU_ELEVATION: i8 = 1;
+const MENU_ELEVATION_EMBOSSED: i8 = 5;
 const HEADER_MENU_CENTER_OFFSET: f32 = 70.0;
 const HEADER_MENU_GAP: f32 = 5.0;
 const HEADER_REOPEN_GUARD: std::time::Duration = std::time::Duration::from_millis(250);

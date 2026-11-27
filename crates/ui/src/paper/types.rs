@@ -7,7 +7,7 @@ pub struct PaperProps {
     pub color: ColorValue,
     pub text_color: TypographyColorValue,
     pub variant: PaperVariant,
-    pub elevation: u8,
+    pub elevation: i8,
     pub surface_role: Option<SurfaceRole>,
 }
 

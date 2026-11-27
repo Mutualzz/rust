@@ -12,8 +12,8 @@ use super::*;
 use crate::components::context_item::ContextItem;
 use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu};
 
-const MENU_ELEVATION: u8 = 1;
-const MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MENU_ELEVATION: i8 = 1;
+const MENU_ELEVATION_EMBOSSED: i8 = 5;
 
 #[derive(Clone)]
 pub(super) struct ChannelDeleteState {

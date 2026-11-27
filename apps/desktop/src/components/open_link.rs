@@ -19,8 +19,8 @@ use crate::stores::app_store::AppStore;
 
 const MODAL_WIDTH: f32 = 560.0;
 const MODAL_HEIGHT: f32 = 240.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const BLOCKED_BUTTON_WIDTH: f32 = 0.8;
 
 pub type NavigatePath = Rc<dyn Fn(String, &mut Window, &mut App)>;

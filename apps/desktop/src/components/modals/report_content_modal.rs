@@ -11,8 +11,8 @@ use mutualzz_ui_core::{Color, OverlaySurfaceRole, SurfaceRole, TypographyLevel, 
 use crate::components::paper::{self, paper};
 
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_WIDTH_FRACTION: f32 = 0.25;
 const DESCRIPTION_ROWS: usize = 3;
 const REPORT_REASONS: [(&str, &str); 8] = [

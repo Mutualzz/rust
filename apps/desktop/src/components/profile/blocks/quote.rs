@@ -7,8 +7,8 @@ use super::{BlockContext, BlockFrame, element_key, profile_markdown};
 use crate::components::paper;
 
 const QUOTE_BACKDROP_BLUR: f32 = 10.0;
-const ELEVATION: u8 = 1;
-const ELEVATION_EMBOSSED: u8 = 5;
+const ELEVATION: i8 = 1;
+const ELEVATION_EMBOSSED: i8 = 5;
 const VARIANT_DARKEN: f32 = 0.25;
 const ICON_SIZE: f32 = 20.0;
 const ATTRIBUTION_OPACITY: f32 = 0.7;

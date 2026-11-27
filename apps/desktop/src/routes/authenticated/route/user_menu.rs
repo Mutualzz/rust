@@ -22,7 +22,7 @@ use mutualzz_client::{ManageCheck, RoleHierarchy, can_manage_member, roles_by_hi
 use mutualzz_ui::{ButtonColor, StyledTypography};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel};
 
-const MENU_ELEVATION: u8 = 1;
+const MENU_ELEVATION: i8 = 1;
 const ROLES_SUBMENU_HEIGHT: f32 = 240.0;
 
 fn member_permission(
@@ -178,7 +178,7 @@ fn voice_mix_item(id: &'static str, cx: &App) -> mutualzz_ui::Button {
 
 const INVITE_SUBMENU_MAX_HEIGHT: f32 = 240.0;
 const SPACE_INVITE_TYPE: u8 = 0;
-const MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MENU_ELEVATION_EMBOSSED: i8 = 5;
 
 #[derive(Debug, Clone)]
 pub struct MenuSpaceMember {
@@ -655,7 +655,13 @@ impl ChatView {
                 entries.push(ContextMenuEntry::Item(self.user_menu_item(
                     &t("chat:voice.watchStream"),
                     cx,
-                    move |chat, _window, cx| chat.watch_screen_share(&watch_user_id, cx),
+                    move |chat, _window, cx| {
+                        chat.watch_screen_share(
+                            &watch_user_id,
+                            super::voice::WatchSource::ContextMenu,
+                            cx,
+                        )
+                    },
                 )));
             }
         }

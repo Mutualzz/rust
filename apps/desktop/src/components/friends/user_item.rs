@@ -17,8 +17,8 @@ use crate::components::user::user_display_name::{UserDisplayNameProps, user_disp
 const ITEM_RADIUS: f32 = 6.0;
 const AVATAR_SIZE: f32 = 36.0;
 const ACTION_PADDING: f32 = 8.0;
-const HOVER_ELEVATION: u8 = 1;
-const HOVER_ELEVATION_EMBOSSED: u8 = 4;
+const HOVER_ELEVATION: i8 = 1;
+const HOVER_ELEVATION_EMBOSSED: i8 = 4;
 
 fn action_button(
     user_id: &str,

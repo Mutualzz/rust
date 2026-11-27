@@ -77,9 +77,41 @@ pub fn key_code_for_key(key: &str) -> Option<String> {
     None
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HeldModifiers {
+    pub shift: bool,
+    pub control: bool,
+    pub alt: bool,
+    pub meta: bool,
+}
+
+pub fn modifier_key_pressed(code: &str, held: HeldModifiers) -> Option<bool> {
+    match code {
+        "ShiftLeft" | "ShiftRight" => Some(held.shift),
+        "ControlLeft" | "ControlRight" => Some(held.control),
+        "AltLeft" | "AltRight" => Some(held.alt),
+        "MetaLeft" | "MetaRight" => Some(held.meta),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modifier_codes_read_their_held_flag() {
+        let shift_held = HeldModifiers {
+            shift: true,
+            ..HeldModifiers::default()
+        };
+        assert_eq!(modifier_key_pressed("ShiftLeft", shift_held), Some(true));
+        assert_eq!(modifier_key_pressed("ShiftRight", shift_held), Some(true));
+        assert_eq!(modifier_key_pressed("ControlLeft", shift_held), Some(false));
+        assert_eq!(modifier_key_pressed("MetaRight", shift_held), Some(false));
+        assert_eq!(modifier_key_pressed("CapsLock", shift_held), None);
+        assert_eq!(modifier_key_pressed("KeyA", shift_held), None);
+    }
 
     #[test]
     fn gpui_keys_map_to_keyboard_event_codes() {

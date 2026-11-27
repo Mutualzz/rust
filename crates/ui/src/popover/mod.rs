@@ -83,7 +83,7 @@ pub struct PopoverProps {
     pub color: ColorValue,
     pub text_color: TypographyColorValue,
     pub variant: PaperVariant,
-    pub elevation: u8,
+    pub elevation: i8,
     pub size: SizeValue,
     pub surface_role: SurfaceRole,
     pub placement: Option<PopoverPlacement>,

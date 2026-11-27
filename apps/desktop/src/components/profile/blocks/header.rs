@@ -21,8 +21,8 @@ const BIO_MARGIN_TOP: f32 = 4.0;
 const SCRIM_SURFACE_ALPHA: u8 = 72;
 const SCRIM_BORDER_ALPHA: u8 = 15;
 const SCRIM_RADIUS: f32 = 10.0;
-const PAPER_ELEVATION: u8 = 1;
-const PAPER_ELEVATION_EMBOSSED: u8 = 5;
+const PAPER_ELEVATION: i8 = 1;
+const PAPER_ELEVATION_EMBOSSED: i8 = 5;
 
 pub struct HeaderContent {
     pub banner_height: Option<f64>,

@@ -27,8 +27,8 @@ use crate::components::user_settings::user_settings_sidebar::{
 
 const WIDTH_FRACTION: f32 = 0.75;
 const HEIGHT_FRACTION: f32 = 0.825;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 3;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 3;
 
 #[derive(IntoElement)]
 pub struct UserSettingsModal {

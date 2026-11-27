@@ -3,8 +3,8 @@ use mutualzz_ui::TooltipProps;
 
 use crate::components::paper::embossed;
 
-const TOOLTIP_ELEVATION: u8 = 2;
-const TOOLTIP_ELEVATION_EMBOSSED: u8 = 5;
+const TOOLTIP_ELEVATION: i8 = 2;
+const TOOLTIP_ELEVATION_EMBOSSED: i8 = 5;
 
 pub fn props(title: impl Into<SharedString>) -> TooltipProps {
     TooltipProps {

@@ -32,17 +32,17 @@ impl PaperStyles {
     }
 }
 
-fn elevation_shadow(elevation: u8) -> BoxShadow {
+fn elevation_shadow(elevation: i8) -> BoxShadow {
     let level = f32::from(elevation);
     BoxShadow {
         color: Hsla {
             h: 0.0,
             s: 0.0,
             l: 0.0,
-            a: 0.1 + level * 0.05,
+            a: (0.1 + level * 0.05).clamp(0.0, 1.0),
         },
         offset: point(px(0.0), px(2.0 + level)),
-        blur_radius: px(8.0 + level * 2.0),
+        blur_radius: px((8.0 + level * 2.0).max(0.0)),
         spread_radius: px(0.0),
         inset: false,
     }
@@ -58,8 +58,7 @@ pub fn resolve_paper_styles(theme: &Theme, props: &PaperProps) -> PaperStyles {
     } else {
         theme.colors.surface.resolve()
     };
-    let elevated_color =
-        dynamic_elevation_color_like(base_color, i8::try_from(elevation).unwrap_or(i8::MAX));
+    let elevated_color = dynamic_elevation_color_like(base_color, elevation);
     let has_wallpaper = crate::theme_provider::has_wallpaper();
     let panel_fill = resolve_panel_fill(
         theme,
@@ -148,7 +147,7 @@ fn variant_styles(
     panel_fill: PanelFill,
     resolved_color: Hsla,
     resolved_text_color: Option<Hsla>,
-    elevation: u8,
+    elevation: i8,
 ) -> PaperStyles {
     let elevated_color = elevated_color.clone();
     match props.variant {

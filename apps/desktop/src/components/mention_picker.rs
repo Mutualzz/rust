@@ -23,11 +23,11 @@ use crate::stores::member_search;
 
 const PICKER_GAP: f32 = 20.0;
 const PICKER_RADIUS: f32 = 8.0;
-const PICKER_ELEVATION: u8 = 1;
-const PICKER_ELEVATION_EMBOSSED: u8 = 3;
-const ROW_ELEVATION: u8 = 1;
-const ROW_SELECTED_ELEVATION: u8 = 3;
-const ROW_HOVER_ELEVATION: u8 = 5;
+const PICKER_ELEVATION: i8 = 1;
+const PICKER_ELEVATION_EMBOSSED: i8 = 3;
+const ROW_ELEVATION: i8 = 1;
+const ROW_SELECTED_ELEVATION: i8 = 3;
+const ROW_HOVER_ELEVATION: i8 = 5;
 const AVATAR_SIZE: f32 = 36.0;
 const PICKER_PRIORITY: usize = 2;
 

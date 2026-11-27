@@ -30,10 +30,10 @@ use crate::components::user_settings::pages::app::app_voice_video_settings::{
 };
 use crate::components::user_settings::user_settings_sidebar::SettingsAction;
 
-const HEADER_ELEVATION: u8 = 1;
-const HEADER_ELEVATION_EMBOSSED: u8 = 3;
-const BODY_ELEVATION: u8 = 1;
-const BODY_ELEVATION_EMBOSSED: u8 = 2;
+const HEADER_ELEVATION: i8 = 1;
+const HEADER_ELEVATION_EMBOSSED: i8 = 3;
+const BODY_ELEVATION: i8 = 1;
+const BODY_ELEVATION_EMBOSSED: i8 = 2;
 const CONTENT_MAX_WIDTH: f32 = 760.0;
 const CLOSE_MARGIN_RIGHT: f32 = 8.0;
 const SMALL_PADDING: f32 = 8.0;

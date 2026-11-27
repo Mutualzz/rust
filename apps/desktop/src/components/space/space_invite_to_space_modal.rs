@@ -25,8 +25,8 @@ use crate::components::paper::{self, paper};
 use crate::components::user::user_avatar::user_avatar;
 
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_MIN_HEIGHT: f32 = 300.0;
 const MODAL_MAX_HEIGHT_FRACTION: f32 = 0.85;
 const MODAL_PADDING_INLINE: f32 = 24.0;

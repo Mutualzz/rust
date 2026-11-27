@@ -36,9 +36,9 @@ const LOAD_OLDER_THRESHOLD: usize = 3;
 const LIST_HEADER_HEIGHT: f32 = 12.0;
 const BANNER_RADIUS: f32 = 8.0;
 const COMPOSER_RADIUS: f32 = 6.0;
-const COMPOSER_ELEVATION: u8 = 1;
-const COMPOSER_ELEVATION_EMBOSSED: u8 = 5;
-const VIEW_ELEVATION_EMBOSSED: u8 = 3;
+const COMPOSER_ELEVATION: i8 = 1;
+const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
+const VIEW_ELEVATION_EMBOSSED: i8 = 3;
 
 pub struct BridgeChatView {
     bridge_id: String,

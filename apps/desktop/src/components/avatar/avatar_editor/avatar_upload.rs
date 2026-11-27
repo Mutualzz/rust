@@ -13,7 +13,7 @@ use crate::components::image_cropper::{magnifier, rotate_button, zoom_slider};
 use crate::components::modals::modal_form::FormDone;
 use crate::components::paper::{self, paper};
 
-const MODAL_ELEVATION: u8 = 4;
+const MODAL_ELEVATION: i8 = 4;
 const MODAL_RADIUS: f32 = 40.0;
 const MODAL_MAX_WIDTH: f32 = 500.0;
 const MODAL_MIN_HEIGHT: f32 = 300.0;

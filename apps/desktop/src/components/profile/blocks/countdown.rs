@@ -12,7 +12,7 @@ use super::{BlockContext, BlockFrame, block_surface, element_key};
 use mutualzz_ui::StyledNumerals;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
-const PAPER_ELEVATION: u8 = 2;
+const PAPER_ELEVATION: i8 = 2;
 const TITLE_ICON_SIZE: f32 = 16.0;
 const VALUE_LINE_HEIGHT: f32 = 1.1;
 const VALUE_WEIGHT: FontWeight = FontWeight::EXTRA_BOLD;

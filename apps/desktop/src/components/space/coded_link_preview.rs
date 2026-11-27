@@ -16,7 +16,7 @@ use crate::components::user::user_avatar::user_avatar;
 
 const PREVIEW_WIDTH: f32 = 320.0;
 const PREVIEW_RADIUS: f32 = 8.0;
-const PREVIEW_ELEVATION_EMBOSSED: u8 = 3;
+const PREVIEW_ELEVATION_EMBOSSED: i8 = 3;
 const FRIEND_AVATAR_SIZE: f32 = 40.0;
 const SPACE_ICON_SIZE: f32 = 48.0;
 

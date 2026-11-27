@@ -28,7 +28,7 @@ use crate::components::user_settings::pages::user::expressions::user_expressions
 
 const ITEM_PADDING: f32 = 16.0;
 const ITEM_IMAGE_SIZE: f32 = 32.0;
-const ITEM_HOVER_ELEVATION: u8 = 5;
+const ITEM_HOVER_ELEVATION: i8 = 5;
 const LIST_RADIUS: f32 = 12.0;
 const LIST_MAX_HEIGHT: f32 = 300.0;
 const LIST_WIDTH: f32 = 600.0;

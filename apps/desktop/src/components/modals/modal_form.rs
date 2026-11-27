@@ -19,8 +19,8 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, theme_spacing};
 use crate::components::paper::{self, paper};
 
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const WIDE_MODAL_FRACTION: f32 = 0.3;
 
 pub type FormDone = Rc<dyn Fn(&mut App)>;

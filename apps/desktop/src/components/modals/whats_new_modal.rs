@@ -21,8 +21,8 @@ use crate::stores::account_settings_store;
 
 const CARD_MAX_WIDTH: f32 = 600.0;
 const CARD_RADIUS: f32 = 20.0;
-const CARD_ELEVATION: u8 = 3;
-const CARD_ELEVATION_EMBOSSED: u8 = 5;
+const CARD_ELEVATION: i8 = 3;
+const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const HERO_HEIGHT: f32 = 280.0;
 const FADE_HEIGHT: f32 = 140.0;
 const FADE_MID_FRACTION: f32 = 0.42;

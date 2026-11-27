@@ -37,7 +37,7 @@ pub struct DrawerProps {
     pub color: ColorValue,
     pub variant: PaperVariant,
     pub size: SizeValue,
-    pub elevation: u8,
+    pub elevation: i8,
     pub anchor: DrawerAnchor,
     pub hide_backdrop: bool,
 }

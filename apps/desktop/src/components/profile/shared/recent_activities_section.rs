@@ -21,7 +21,7 @@ use crate::components::presence::activity_icon::activity_icon_rounded;
 use mutualzz_ui::StyledNumerals;
 
 const CARD_RADIUS: f32 = 8.0;
-const CARD_ELEVATION: u8 = 1;
+const CARD_ELEVATION: i8 = 1;
 const ICON_RADIUS: f32 = 8.0;
 const SCRIM_SURFACE_ALPHA: u8 = 72;
 const SCRIM_BORDER_ALPHA: u8 = 15;

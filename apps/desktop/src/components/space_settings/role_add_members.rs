@@ -24,7 +24,7 @@ const MODAL_HEIGHT_FRACTION: f32 = 0.75;
 const MODAL_MIN_WIDTH: f32 = 352.0;
 const MODAL_RADIUS: f32 = 12.0;
 const ROW_RADIUS: f32 = 8.0;
-const ROW_HOVER_ELEVATION: u8 = 6;
+const ROW_HOVER_ELEVATION: i8 = 6;
 const DISABLED_OPACITY: f32 = 0.5;
 const AVATAR_SIZE: f32 = 36.0;
 

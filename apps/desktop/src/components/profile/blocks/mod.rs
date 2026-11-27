@@ -235,7 +235,7 @@ const HEADER_ICON_SIZE: f32 = 18.0;
 pub fn block_surface(
     frame: &BlockFrame,
     background_color: Option<&str>,
-    normal_elevation: u8,
+    normal_elevation: i8,
     cx: &App,
 ) -> mutualzz_ui::Surface {
     let fill = background_fill(background_color, cx);

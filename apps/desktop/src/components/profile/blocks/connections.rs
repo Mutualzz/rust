@@ -6,7 +6,7 @@ use super::{BlockContext, BlockFrame, block_surface, block_title, element_key, m
 use crate::components::profile::popout::connection_chips;
 use crate::stores::profile_store;
 
-const PAPER_ELEVATION: u8 = 1;
+const PAPER_ELEVATION: i8 = 1;
 const NOTE_OPACITY: f32 = 0.6;
 
 pub fn connections_block(

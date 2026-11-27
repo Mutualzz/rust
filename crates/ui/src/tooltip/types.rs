@@ -65,7 +65,7 @@ pub struct TooltipProps {
     pub leave_delay: Duration,
     pub offset: Pixels,
     pub disable_hover_listener: bool,
-    pub elevation: u8,
+    pub elevation: i8,
     pub paper_variant: PaperVariant,
     pub border_radius: Pixels,
     pub border_color: Option<Hsla>,

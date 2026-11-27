@@ -9,7 +9,7 @@ use crate::components::status_badge::status_badge_cutout;
 
 pub const AVATAR_SIZE_LARGE: f32 = 48.0;
 
-const DEFAULT_AVATAR_ELEVATION: u8 = 5;
+const DEFAULT_AVATAR_ELEVATION: i8 = 5;
 
 pub fn user_avatar(
     user: Option<&User>,

@@ -13,8 +13,8 @@ const STICKER_RENDER_SIZE: u32 = 256;
 const PLACEHOLDER_OPACITY: f32 = 0.45;
 const PLACEHOLDER_PADDING: f32 = 12.0;
 const PLACEHOLDER_ICON_SIZE: f32 = 28.0;
-const PAPER_ELEVATION: u8 = 1;
-const PAPER_ELEVATION_EMBOSSED: u8 = 5;
+const PAPER_ELEVATION: i8 = 1;
+const PAPER_ELEVATION_EMBOSSED: i8 = 5;
 
 pub fn sticker_block(
     expression_id: &str,

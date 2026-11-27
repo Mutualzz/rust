@@ -19,11 +19,11 @@ const RESULT_LIMIT: usize = 20;
 const CARD_WIDTH: f32 = 560.0;
 const CARD_WIDTH_FRACTION: f32 = 0.9;
 const CARD_RADIUS: f32 = 12.0;
-const CARD_ELEVATION: u8 = 1;
-const CARD_ELEVATION_EMBOSSED: u8 = 5;
+const CARD_ELEVATION: i8 = 1;
+const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const LIST_MAX_HEIGHT_FRACTION: f32 = 0.5;
 const ROW_RADIUS: f32 = 8.0;
-const ROW_ELEVATION_SELECTED: u8 = 3;
+const ROW_ELEVATION_SELECTED: i8 = 3;
 const DM_ICON_SIZE: f32 = 16.0;
 
 pub enum QuickSwitcherEvent {

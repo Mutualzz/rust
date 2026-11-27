@@ -23,8 +23,8 @@ use crate::stores::app_store::SOUND_TOGGLES;
 const CONFIRM_WIDTH: f32 = 420.0;
 const CONFIRM_MAX_WIDTH_FRACTION: f32 = 0.9;
 const CONFIRM_RADIUS: f32 = 12.0;
-const CONFIRM_ELEVATION: u8 = 1;
-const CONFIRM_ELEVATION_EMBOSSED: u8 = 5;
+const CONFIRM_ELEVATION: i8 = 1;
+const CONFIRM_ELEVATION_EMBOSSED: i8 = 5;
 
 pub type ClearActivityDone = Box<dyn FnOnce(bool, &mut App)>;
 

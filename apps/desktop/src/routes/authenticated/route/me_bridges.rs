@@ -12,7 +12,7 @@ use crate::components::skeletons::list_row_skeleton::{
 };
 use crate::stores::bridge_queries::{bridges, bridges_key};
 
-const PAGE_ELEVATION_EMBOSSED: u8 = 3;
+const PAGE_ELEVATION_EMBOSSED: i8 = 3;
 const EMPTY_ICON_SIZE: f32 = 40.0;
 const EMPTY_TEXT_MAX_WIDTH: f32 = 360.0;
 const ROW_ICON_SIZE: f32 = 22.0;

@@ -126,7 +126,7 @@ fn card_heading(title: &str, description: &str) -> gpui::Div {
         )
 }
 
-fn soft_card(elevation: u8, cx: &App) -> Surface {
+fn soft_card(elevation: i8, cx: &App) -> Surface {
     flat_paper(
         PaperProps {
             variant: PaperVariant::Soft,

@@ -17,10 +17,10 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
 gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -94,6 +94,7 @@ windows = { version = "0.62", features = [
   "Networking",
   "Networking_Connectivity",
   "Storage_Streams",
+  "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
@@ -148,6 +149,6 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }

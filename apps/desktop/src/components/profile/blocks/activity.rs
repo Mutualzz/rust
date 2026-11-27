@@ -17,7 +17,7 @@ use crate::components::small_activity_status::{StatusDisplayStyle, custom_status
 use crate::stores::profile_store;
 
 const TICK_INTERVAL: Duration = Duration::from_secs(1);
-const PAPER_ELEVATION: u8 = 2;
+const PAPER_ELEVATION: i8 = 2;
 const ACTIVITY_ICON_SIZE: f32 = 40.0;
 const RECENT_ICON_SIZE: f32 = 36.0;
 const EMOJI_SIZE: f32 = 20.0;

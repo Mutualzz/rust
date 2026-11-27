@@ -5,8 +5,8 @@ use mutualzz_ui::{Button, ButtonProps, Modal, ModalCloseHandler, PaperProps, Sty
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 
 pub fn space_moderated(
     moderation: SpaceModeration,

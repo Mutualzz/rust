@@ -22,7 +22,7 @@ const BADGE_FONT_SIZE: f32 = 10.0;
 const BADGE_LIMIT: u32 = 99;
 const CREATE_BUTTON_SIZE: f32 = 36.0;
 const SPACE_TOOLTIP_RADIUS: f32 = 5.0;
-const SPACE_TOOLTIP_ELEVATION: u8 = 3;
+const SPACE_TOOLTIP_ELEVATION: i8 = 3;
 const SPACE_TOOLTIP_BORDER_ALPHA: u8 = 30;
 
 pub struct SpaceRailItem {

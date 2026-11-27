@@ -9,8 +9,8 @@ use crate::components::paper;
 use crate::main_process::spellcheck;
 use crate::stores::app_store::AppStore;
 
-const ELEVATION: u8 = 1;
-const ELEVATION_EMBOSSED: u8 = 5;
+const ELEVATION: i8 = 1;
+const ELEVATION_EMBOSSED: i8 = 5;
 
 pub fn editable_entries(request: &EditableContextMenuRequest, cx: &App) -> Vec<ContextMenuEntry> {
     let spellcheck_enabled = cx.global::<AppStore>().spellcheck_enabled;

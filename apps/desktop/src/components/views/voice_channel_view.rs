@@ -18,7 +18,9 @@ use mutualzz_voice::video::VideoFeed;
 use crate::components::icon_button;
 use crate::components::paper::{self, paper};
 use crate::components::user::user_avatar::user_avatar_without_menu;
+use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
 use crate::components::voice::video_view::{VideoViewProps, video_view};
+use crate::utils::interpolate_nodes::{TemplatePart, interpolate_nodes, name_token};
 
 const TILE_ASPECT: f32 = 16.0 / 9.0;
 const BASE_TILE_WIDTH: f32 = 640.0;
@@ -319,15 +321,53 @@ fn tile_paper(accent: Option<Hsla>, cx: &App) -> mutualzz_ui::Surface {
     )
 }
 
-fn hover_name(tile: &VoiceTile, kind: VoiceTileKind, cx: &App) -> AnyElement {
+fn hover_name(
+    tile: &VoiceTile,
+    kind: VoiceTileKind,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let participant_name = user_display_name(
+        UserDisplayNameProps {
+            id: SharedString::from(format!(
+                "voice-tile-name-{}-{}",
+                tile.user_id,
+                match kind {
+                    VoiceTileKind::Participant => "participant",
+                    VoiceTileKind::Screen => "screen",
+                }
+            )),
+            text: &tile.display_name,
+            user_id: Some(&tile.user_id),
+            style: tile
+                .user
+                .as_ref()
+                .and_then(|user| user.display_name_style.as_ref()),
+            fallback_color: None,
+        },
+        div,
+        window,
+        cx,
+    );
     let name = match kind {
-        VoiceTileKind::Screen => t_args("chat:voice.screenLabel", &[("name", &tile.display_name)]),
-        VoiceTileKind::Participant => tile.display_name.clone(),
+        VoiceTileKind::Participant => div().child(participant_name),
+        VoiceTileKind::Screen => {
+            let template = t_args("chat:voice.screenLabel", &[("name", &name_token(0))]);
+            let mut nodes = [Some(participant_name)];
+            div().flex().flex_row().whitespace_nowrap().children(
+                interpolate_nodes(&template)
+                    .into_iter()
+                    .filter_map(|part| match part {
+                        TemplatePart::Text(text) => Some(text.to_owned().into_any_element()),
+                        TemplatePart::Node(index) => nodes.get_mut(index).and_then(Option::take),
+                    }),
+            )
+        }
     };
-    paper(
+    mutualzz_ui::paper(
         PaperProps {
-            elevation: paper::embossed(2, 0),
-            ..paper::default_props()
+            elevation: paper::embossed(2, -2),
+            ..PaperProps::default()
         },
         cx,
     )
@@ -337,7 +377,7 @@ fn hover_name(tile: &VoiceTile, kind: VoiceTileKind, cx: &App) -> AnyElement {
     .p(theme_spacing(2.0))
     .rounded(px(NAME_RADIUS))
     .font_weight(FontWeight::BOLD)
-    .child(name)
+    .child(name.typography(TypographyLevel::BodyMd))
     .into_any_element()
 }
 
@@ -525,7 +565,9 @@ pub fn voice_channel_view(data: VoiceViewData, window: &mut Window, cx: &mut App
                             )
                             },
                         )
-                        .when(hovered, |paper| paper.child(hover_name(tile, kind, cx)))
+                        .when(hovered, |paper| {
+                            paper.child(hover_name(tile, kind, window, cx))
+                        })
                         .into_any_element(),
                 );
             }

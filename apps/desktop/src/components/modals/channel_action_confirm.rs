@@ -8,8 +8,8 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 use crate::components::paper::{self, paper};
 
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_WIDTH_FRACTION: f32 = 0.25;
 const CATEGORY_PADDING: f32 = 16.0;
 

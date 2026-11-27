@@ -16,7 +16,7 @@ use crate::components::avatar::use_previous_avatar::{PreviousAvatarRemoved, use_
 use crate::components::modals::modal_form::FormDone;
 use crate::components::paper::{self, paper};
 
-const MODAL_ELEVATION: u8 = 4;
+const MODAL_ELEVATION: i8 = 4;
 const MODAL_RADIUS: f32 = 40.0;
 const MODAL_MAX_WIDTH: f32 = 600.0;
 const MODAL_MIN_HEIGHT: f32 = 300.0;

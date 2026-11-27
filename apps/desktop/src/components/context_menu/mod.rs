@@ -65,7 +65,7 @@ pub struct ContextMenu {
     position: Point<Pixels>,
     anchor_bottom: bool,
     hidden_at: Option<Instant>,
-    elevation: u8,
+    elevation: i8,
     entries: Vec<ContextMenuEntry>,
     open_submenu: Option<usize>,
     submenu_close_generation: usize,
@@ -94,7 +94,7 @@ impl ContextMenu {
     pub fn show_above(
         &mut self,
         position: Point<Pixels>,
-        elevation: u8,
+        elevation: i8,
         entries: Vec<ContextMenuEntry>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -106,7 +106,7 @@ impl ContextMenu {
     pub fn show(
         &mut self,
         position: Point<Pixels>,
-        elevation: u8,
+        elevation: i8,
         entries: Vec<ContextMenuEntry>,
         window: &mut Window,
         cx: &mut Context<Self>,

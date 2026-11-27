@@ -24,7 +24,7 @@ const PAPER_RADIUS: f32 = 12.0;
 const PAPER_PLAYGROUND_SIZE: (f32, f32) = (200.0, 120.0);
 const PAPER_ELEVATION_SIZE: f32 = 88.0;
 const PAPER_WRAPPER_SIZE: (f32, f32) = (160.0, 88.0);
-const PAPER_WRAPPER_ELEVATION: u8 = 2;
+const PAPER_WRAPPER_ELEVATION: i8 = 2;
 
 impl KnobValue for TypographyLevel {
     fn knob_name(self) -> &'static str {
@@ -742,19 +742,19 @@ pub(super) fn link_page(
     )
 }
 
-impl KnobValue for u8 {
+impl KnobValue for i8 {
     fn knob_name(self) -> &'static str {
-        ["0", "1", "2", "3", "4", "5"][self.min(5) as usize]
+        ["0", "1", "2", "3", "4", "5"][self.clamp(0, 5) as usize]
     }
 }
 
-const PAPER_ELEVATIONS: [u8; 6] = [0, 1, 2, 3, 4, 5];
+const PAPER_ELEVATIONS: [i8; 6] = [0, 1, 2, 3, 4, 5];
 
 #[derive(Debug, Clone, Copy)]
 struct PaperKnobs {
     variant: PaperVariant,
     color: Color,
-    elevation: u8,
+    elevation: i8,
 }
 
 fn centered_label(level: TypographyLevel, text: impl Into<SharedString>) -> AnyElement {

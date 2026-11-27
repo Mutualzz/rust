@@ -14,7 +14,7 @@ use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::paper;
 
-const INLINE_PAPER_ELEVATION: u8 = 5;
+const INLINE_PAPER_ELEVATION: i8 = 5;
 const CODE_PADDING_X: f32 = 1.25;
 const SPOILER_PADDING_X: f32 = 0.25;
 

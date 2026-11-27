@@ -250,6 +250,14 @@ impl AppStore {
         self.save();
     }
 
+    pub fn reset_on_logout(&mut self) {
+        self.keyboard_shortcuts.clear();
+        self.voice_shortcuts_work_everywhere = false;
+        self.badge_color = DEFAULT_BADGE_COLOR.to_owned();
+        self.member_list_visible = true;
+        self.save();
+    }
+
     pub fn save(&self) {
         persisted::save(STORE_FILE, self);
     }

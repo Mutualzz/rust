@@ -8,8 +8,8 @@ use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu};
 use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
 use crate::components::profile::editor::utils::block_arrange::{BlockAlignment, BlockDistribution};
 
-const MENU_ELEVATION: u8 = 1;
-const MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MENU_ELEVATION: i8 = 1;
+const MENU_ELEVATION_EMBOSSED: i8 = 5;
 const MIN_DISTRIBUTE_COUNT: usize = 3;
 
 pub const ALIGNMENT_OPTIONS: [(BlockAlignment, IconName, &str); 6] = [
@@ -58,7 +58,7 @@ pub const DISTRIBUTION_OPTIONS: [(BlockDistribution, IconName, &str); 2] = [
     ),
 ];
 
-pub fn profile_block_menu_elevation() -> u8 {
+pub fn profile_block_menu_elevation() -> i8 {
     crate::components::paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION)
 }
 

@@ -34,8 +34,8 @@ use crate::components::user::user_avatar::user_avatar;
 use crate::stores::{account_settings_store, post_store};
 
 const SMALL_ICON_SIZE: f32 = 16.0;
-const COMPOSER_ELEVATION: u8 = 1;
-const COMPOSER_ELEVATION_EMBOSSED: u8 = 5;
+const COMPOSER_ELEVATION: i8 = 1;
+const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
 const COMPOSER_RADIUS: f32 = 8.0;
 const AVATAR_SIZE: f32 = 36.0;
 const INPUT_PADDING_EM: f32 = 0.25;

@@ -19,7 +19,7 @@ use crate::components::channel::pinned_message_card::{
 use crate::stores::account_settings_store;
 
 const PANEL_WIDTH: f32 = 432.0;
-const PANEL_ELEVATION: u8 = 8;
+const PANEL_ELEVATION: i8 = 8;
 const PANEL_RADIUS: f32 = 4.0;
 const PANEL_OFFSET: f32 = 10.0;
 const HEADER_ICON_SIZE: f32 = 18.0;

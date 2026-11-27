@@ -11,7 +11,7 @@ use crate::components::avatar::use_default_avatar::{DEFAULT_AVATAR_TYPES, Defaul
 const AVATAR_SIZE: f32 = 128.0;
 const AVATAR_CDN_SIZE: u32 = 128;
 const RING_WIDTH: f32 = 2.0;
-const DEFAULT_SWATCH_ELEVATION: u8 = 10;
+const DEFAULT_SWATCH_ELEVATION: i8 = 10;
 
 pub(crate) fn selection_ring(color: Hsla) -> Vec<BoxShadow> {
     vec![BoxShadow {

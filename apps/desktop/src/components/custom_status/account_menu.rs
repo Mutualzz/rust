@@ -26,8 +26,8 @@ use crate::stores::custom_status_store;
 
 const MENU_WIDTH: f32 = 256.0;
 const MENU_RADIUS: f32 = 8.0;
-const MENU_ELEVATION: u8 = 1;
-const MENU_ELEVATION_EMBOSSED: u8 = 5;
+const MENU_ELEVATION: i8 = 1;
+const MENU_ELEVATION_EMBOSSED: i8 = 5;
 const MENU_OFFSET: f32 = 8.0;
 const MENU_PRIORITY: usize = 5;
 const SUBMENU_PRIORITY: usize = 6;

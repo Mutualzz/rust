@@ -5,9 +5,9 @@ use mutualzz_ui::{PaperProps, PaperVariant};
 
 use crate::components::paper::paper;
 
-const HIDDEN_ELEVATION: u8 = 5;
-const HOVERED_ELEVATION: u8 = 1;
-const HOVERED_ELEVATION_EMBOSSED: u8 = 3;
+const HIDDEN_ELEVATION: i8 = 5;
+const HOVERED_ELEVATION: i8 = 1;
+const HOVERED_ELEVATION_EMBOSSED: i8 = 3;
 
 pub type RevealHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 

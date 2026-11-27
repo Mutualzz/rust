@@ -196,7 +196,7 @@ pub fn wallpaper_divider(theme: &Theme) -> Hsla {
 pub fn resolve_surface_opacity(
     theme: &Theme,
     variant: PaperVariant,
-    elevation: u8,
+    elevation: i8,
     surface_role: Option<SurfaceRole>,
     has_wallpaper: bool,
 ) -> u8 {
@@ -251,8 +251,8 @@ impl PanelFill {
     }
 }
 
-pub fn elevation_overlay(elevation: u8) -> Hsla {
-    let strength = (0.04 + f32::from(elevation) * 0.025).min(0.2);
+pub fn elevation_overlay(elevation: i8) -> Hsla {
+    let strength = (0.04 + f32::from(elevation) * 0.025).clamp(0.0, 0.2);
     Hsla {
         h: 0.0,
         s: 0.0,
@@ -265,7 +265,7 @@ pub fn resolve_panel_fill(
     theme: &Theme,
     elevated_color: &ResolvedColorLike,
     variant: PaperVariant,
-    elevation: u8,
+    elevation: i8,
     surface_role: Option<SurfaceRole>,
     has_wallpaper: bool,
 ) -> Option<PanelFill> {

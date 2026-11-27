@@ -12,7 +12,7 @@ use mutualzz_ui_core::parse_css_color;
 
 use super::{BlockContext, BlockFrame, block_surface, element_key};
 
-const PAPER_ELEVATION: u8 = 1;
+const PAPER_ELEVATION: i8 = 1;
 const EMPTY_OPACITY: f32 = 0.55;
 const ROW_GAP: f32 = 10.0;
 const ROW_PADDING_Y: f32 = 8.0;

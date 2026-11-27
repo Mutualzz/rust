@@ -17,8 +17,8 @@ use crate::components::paper::{self, paper};
 use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
 
 const MODAL_RADIUS: f32 = 16.0;
-const MODAL_ELEVATION: u8 = 1;
-const MODAL_ELEVATION_EMBOSSED: u8 = 5;
+const MODAL_ELEVATION: i8 = 1;
+const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_WIDTH: f32 = 420.0;
 const DRAW_MODAL_WIDTH: f32 = 600.0;
 const MODAL_WIDTH_FRACTION: f32 = 0.92;

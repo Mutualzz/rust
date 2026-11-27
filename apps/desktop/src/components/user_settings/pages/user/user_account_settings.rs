@@ -10,11 +10,10 @@ use mutualzz_client::account::mask_email;
 use mutualzz_protocol::{USER_FLAG_VERIFIED, User};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, ModalCloseHandler, PaperProps, PaperVariant,
-    StyledTypography, Surface, SurfaceLayers, paper as ui_paper, surface,
+    StyledTypography, paper as ui_paper,
 };
 use mutualzz_ui_core::{
-    Color, ColorValue, ResolvedColorLike, TypographyLevel, contrast_color,
-    dynamic_elevation_color_like, parse_css_color, theme_spacing,
+    Color, ColorValue, TypographyLevel, contrast_color, parse_css_color, theme_spacing,
 };
 
 use crate::components::modals::change_password::{ChangePasswordProps, change_password};
@@ -115,24 +114,6 @@ pub struct AccountProps {
     pub on_log_out: SettingsAction,
     pub on_open_studio:
         crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
-}
-
-fn sunken_panel(cx: &App) -> Surface {
-    let lowered =
-        dynamic_elevation_color_like(cx.theme().colors.surface.resolve(), SUNKEN_ELEVATION);
-    let (background, gradient) = match lowered {
-        ResolvedColorLike::Solid(color) => (Some(color), None),
-        ResolvedColorLike::Gradient(gradient) => (None, Some(gradient)),
-    };
-    surface(
-        div().flex(),
-        SurfaceLayers {
-            shadow: None,
-            background,
-            gradient,
-            ..SurfaceLayers::default()
-        },
-    )
 }
 
 fn email_description(
@@ -521,15 +502,21 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
                                 ),
                         )
                         .child(
-                            sunken_panel(cx)
-                                .flex_col()
-                                .gap(theme_spacing(5.0))
-                                .p(theme_spacing(2.0))
-                                .m(theme_spacing(7.5))
-                                .rounded(px(CARD_RADIUS))
-                                .child(display_name_row)
-                                .child(username_row)
-                                .child(email_row),
+                            ui_paper(
+                                PaperProps {
+                                    elevation: SUNKEN_ELEVATION,
+                                    ..PaperProps::default()
+                                },
+                                cx,
+                            )
+                            .flex_col()
+                            .gap(theme_spacing(5.0))
+                            .p(theme_spacing(2.0))
+                            .m(theme_spacing(7.5))
+                            .rounded(px(CARD_RADIUS))
+                            .child(display_name_row)
+                            .child(username_row)
+                            .child(email_row),
                         ),
                 ),
         )

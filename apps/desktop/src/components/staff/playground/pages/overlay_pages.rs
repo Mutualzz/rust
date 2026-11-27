@@ -20,7 +20,7 @@ use crate::components::staff::playground::playground_docs::{
 const MODAL_WIDTH: f32 = 440.0;
 const MODAL_MAX_WIDTH_FRACTION: f32 = 0.95;
 const MODAL_RADIUS: f32 = 12.0;
-const MODAL_ELEVATION: u8 = 4;
+const MODAL_ELEVATION: i8 = 4;
 const ESCAPE_TEST_OPTIONS: [&str; 3] = ["One", "Two", "Three"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -384,7 +384,7 @@ const POPOVER_PLACEMENTS: [PopoverPlacement; 4] = [
 ];
 const POPOVER_ALIGNS: [PopoverAlign; 3] =
     [PopoverAlign::Start, PopoverAlign::Center, PopoverAlign::End];
-const POPOVER_ELEVATION: u8 = 4;
+const POPOVER_ELEVATION: i8 = 4;
 const POPOVER_RADIUS: f32 = 12.0;
 const POPOVER_CONTENT_MAX_WIDTH: f32 = 220.0;
 

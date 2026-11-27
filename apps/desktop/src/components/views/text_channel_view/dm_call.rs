@@ -295,8 +295,13 @@ impl MessagePane {
                 on_watch: {
                     let watch_chat = chat.clone();
                     std::rc::Rc::new(move |user_id: String, cx: &mut gpui::App| {
-                        let _ =
-                            watch_chat.update(cx, |chat, cx| chat.watch_screen_share(&user_id, cx));
+                        let _ = watch_chat.update(cx, |chat, cx| {
+                            chat.watch_screen_share(
+                                &user_id,
+                                crate::routes::authenticated::WatchSource::DmCall,
+                                cx,
+                            )
+                        });
                     })
                 },
                 on_join: chat_action(&chat, &channel_id, |chat, channel_id, cx| {

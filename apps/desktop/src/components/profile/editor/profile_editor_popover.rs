@@ -11,7 +11,7 @@ use mutualzz_ui_core::{SurfaceRole, WallpaperSurfaceRole, theme_spacing};
 use crate::components::paper::{self, paper};
 
 const POPOVER_OFFSET: f32 = 10.0;
-const POPOVER_ELEVATION: u8 = 8;
+const POPOVER_ELEVATION: i8 = 8;
 const POPOVER_PRIORITY: usize = 3;
 
 pub type TriggerBounds = Rc<Cell<Option<Bounds<Pixels>>>>;

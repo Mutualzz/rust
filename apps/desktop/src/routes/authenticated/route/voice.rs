@@ -3,8 +3,9 @@ use super::*;
 use gpui_tokio::Tokio;
 use mutualzz_client::KnownSpaceMember;
 use mutualzz_client::voice::{
-    CallEffect, CallRecovery, CallRequest, VOICE_JOIN_TIMEOUT, VOICE_KEEP_ALIVE, VoiceCredentials,
-    VoiceEffect, VoiceInputMode, VoiceSound, VoiceTarget, key_code_for_key,
+    CallEffect, CallRecovery, CallRequest, HeldModifiers, VOICE_JOIN_TIMEOUT, VOICE_KEEP_ALIVE,
+    VoiceCredentials, VoiceEffect, VoiceInputMode, VoiceSound, VoiceTarget, key_code_for_key,
+    modifier_key_pressed,
 };
 use mutualzz_i18n::t;
 use mutualzz_voice::libwebrtc::peer_connection_factory::PeerConnectionFactory;
@@ -29,6 +30,22 @@ use crate::stores::voice_store::VoiceStore;
 const TEXT_INPUT_CONTEXT: &str = "TextInput";
 const VOICE_APPLY_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(150);
 const DEVICE_CHANGE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+
+fn event_key_code(code: Option<&'static str>, keystroke: &gpui::Keystroke) -> Option<String> {
+    code.map(str::to_owned)
+        .or_else(|| key_code_for_key(&keystroke.key))
+}
+
+fn is_push_to_talk_key(code: Option<&str>, cx: &App) -> bool {
+    code.is_some_and(|code| code == account_settings_store::local(cx).push_to_talk_key)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchSource {
+    VoiceChannelView,
+    ContextMenu,
+    DmCall,
+}
 
 #[derive(Default)]
 pub(crate) struct VoiceRuntime {
@@ -621,15 +638,69 @@ impl ChatView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let code = event_key_code(event.code, &event.keystroke);
         if cx.global::<VoiceStore>().recording_push_to_talk_key {
-            let Some(code) = key_code_for_key(&event.keystroke.key) else {
+            let Some(code) = code else {
                 return false;
             };
-            account_settings_store::update_local(cx, |settings| settings.push_to_talk_key = code);
-            cx.global_mut::<VoiceStore>().recording_push_to_talk_key = false;
-            cx.notify();
+            self.record_push_to_talk_key(code, cx);
             return true;
         }
+        if event.is_held || !is_push_to_talk_key(code.as_deref(), cx) {
+            return false;
+        }
+        self.push_to_talk_press(window, cx)
+    }
+
+    pub(crate) fn push_to_talk_key_up(&mut self, event: &gpui::KeyUpEvent, cx: &mut Context<Self>) {
+        let code = event_key_code(event.code, &event.keystroke);
+        if !is_push_to_talk_key(code.as_deref(), cx) {
+            return;
+        }
+        self.update_voice_state(cx, |state| state.voice_push_to_talk_up());
+    }
+
+    pub(crate) fn push_to_talk_modifiers_changed(
+        &mut self,
+        event: &gpui::ModifiersChangedEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(code) = event.code else {
+            return;
+        };
+        let held = HeldModifiers {
+            shift: event.modifiers.shift,
+            control: event.modifiers.control,
+            alt: event.modifiers.alt,
+            meta: event.modifiers.platform,
+        };
+        let Some(pressed) = modifier_key_pressed(code, held) else {
+            return;
+        };
+        if cx.global::<VoiceStore>().recording_push_to_talk_key {
+            if pressed {
+                self.record_push_to_talk_key(code.to_owned(), cx);
+            }
+            return;
+        }
+        if !is_push_to_talk_key(Some(code), cx) {
+            return;
+        }
+        if pressed {
+            self.push_to_talk_press(window, cx);
+        } else {
+            self.update_voice_state(cx, |state| state.voice_push_to_talk_up());
+        }
+    }
+
+    fn record_push_to_talk_key(&mut self, code: String, cx: &mut Context<Self>) {
+        account_settings_store::update_local(cx, |settings| settings.push_to_talk_key = code);
+        cx.global_mut::<VoiceStore>().recording_push_to_talk_key = false;
+        cx.notify();
+    }
+
+    fn push_to_talk_press(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         let state = self.state.read(cx);
         if state.effective_voice_input_mode() != VoiceInputMode::PushToTalk
             || state.voice.target.is_none()
@@ -640,19 +711,12 @@ impl ChatView {
             .context_stack()
             .iter()
             .any(|context| context.contains(TEXT_INPUT_CONTEXT));
-        if in_text_input || !self.is_push_to_talk_key(&event.keystroke, cx) || event.is_held {
+        if in_text_input {
             return false;
         }
         let mut handled = false;
         self.update_voice_state(cx, |state| handled = state.voice_push_to_talk_down());
         handled
-    }
-
-    pub(crate) fn push_to_talk_key_up(&mut self, event: &gpui::KeyUpEvent, cx: &mut Context<Self>) {
-        if !self.is_push_to_talk_key(&event.keystroke, cx) {
-            return;
-        }
-        self.update_voice_state(cx, |state| state.voice_push_to_talk_up());
     }
 
     pub(crate) fn push_to_talk_blur(&mut self, cx: &mut Context<Self>) {
@@ -768,12 +832,6 @@ impl ChatView {
             session.set_speaker_volume(settings.speaker_volume).await;
         })
         .detach();
-    }
-
-    fn is_push_to_talk_key(&self, keystroke: &gpui::Keystroke, cx: &App) -> bool {
-        key_code_for_key(&keystroke.key).is_some_and(|code| {
-            code == crate::stores::account_settings_store::local(cx).push_to_talk_key
-        })
     }
 
     pub(crate) fn toggle_voice_mute(&mut self, cx: &mut Context<Self>) {
@@ -1628,7 +1686,12 @@ impl ChatView {
         self.current_voice_session(None)?.video_feed(producer_id)
     }
 
-    pub(crate) fn watch_screen_share(&mut self, user_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn watch_screen_share(
+        &mut self,
+        user_id: &str,
+        source: WatchSource,
+        cx: &mut Context<Self>,
+    ) {
         let (producer_id, audio_producer_id) = {
             let state = self.state.read(cx);
             if state.current_user.as_ref().map(|user| user.id.as_str()) == Some(user_id)
@@ -1675,15 +1738,19 @@ impl ChatView {
                         state.voice.video.mark_watching(&user_id, &producer_id);
                         cx.notify();
                     });
-                    chat.voice_selected_tile = Some((
-                        user_id,
-                        crate::components::views::voice_channel_view::VoiceTileKind::Screen,
-                    ));
+                    if source == WatchSource::VoiceChannelView {
+                        chat.voice_selected_tile = Some((
+                            user_id,
+                            crate::components::views::voice_channel_view::VoiceTileKind::Screen,
+                        ));
+                    }
                     return;
                 }
-                chat.toast_host.update(cx, |host, cx| {
-                    host.show_error(t("chat:voice.errors.watchStreamFailed"), cx)
-                });
+                if source != WatchSource::DmCall {
+                    chat.toast_host.update(cx, |host, cx| {
+                        host.show_error(t("chat:voice.errors.watchStreamFailed"), cx)
+                    });
+                }
                 let mut released = vec![producer_id];
                 released.extend(audio_producer_id);
                 chat.release_consumers(released, cx);
@@ -1843,10 +1910,10 @@ impl ChatView {
                 )
             });
         let chat_width = cx.global::<AppStore>().voice_chat_width;
-        let panel = crate::components::paper::paper(
+        let panel = mutualzz_ui::paper(
             mutualzz_ui::PaperProps {
                 elevation: crate::components::paper::embossed(3, 0),
-                ..crate::components::paper::default_props()
+                ..mutualzz_ui::PaperProps::default()
             },
             cx,
         )
@@ -1985,7 +2052,9 @@ impl ChatView {
                 });
             }),
             on_watch: Rc::new(move |user_id, cx| {
-                let _ = watch_chat.update(cx, |chat, cx| chat.watch_screen_share(&user_id, cx));
+                let _ = watch_chat.update(cx, |chat, cx| {
+                    chat.watch_screen_share(&user_id, WatchSource::VoiceChannelView, cx)
+                });
             }),
             on_stop_watching: Rc::new(move |user_id, cx| {
                 let _ =

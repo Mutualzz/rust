@@ -25,7 +25,7 @@ pub struct AvatarProps {
     pub variant: PaperVariant,
     pub shape: ShapeValue,
     pub size: SizeValue,
-    pub elevation: u8,
+    pub elevation: i8,
 }
 
 impl Default for AvatarProps {

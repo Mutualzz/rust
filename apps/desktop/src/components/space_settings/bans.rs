@@ -12,8 +12,8 @@ use crate::components::paper::{self, paper};
 use crate::components::user::user_avatar::user_avatar;
 
 const AVATAR_SIZE: f32 = 36.0;
-const BAN_ELEVATION: u8 = 4;
-const BAN_HOVER_ELEVATION: u8 = 2;
+const BAN_ELEVATION: i8 = 4;
+const BAN_HOVER_ELEVATION: i8 = 2;
 
 pub fn ban_matches(ban: &SpaceBan, search: &str) -> bool {
     if search.is_empty() {
