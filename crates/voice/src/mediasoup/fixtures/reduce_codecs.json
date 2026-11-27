@@ -1,0 +1,212 @@
+{
+  "first": [
+    {
+      "mimeType": "video/VP8",
+      "payloadType": 96,
+      "clockRate": 90000,
+      "parameters": {},
+      "rtcpFeedback": [
+        {
+          "type": "goog-remb",
+          "parameter": ""
+        },
+        {
+          "type": "transport-cc",
+          "parameter": ""
+        },
+        {
+          "type": "ccm",
+          "parameter": "fir"
+        },
+        {
+          "type": "nack",
+          "parameter": ""
+        },
+        {
+          "type": "nack",
+          "parameter": "pli"
+        }
+      ]
+    },
+    {
+      "mimeType": "video/rtx",
+      "payloadType": 97,
+      "clockRate": 90000,
+      "parameters": {
+        "apt": 96
+      },
+      "rtcpFeedback": []
+    }
+  ],
+  "firstAudio": [
+    {
+      "mimeType": "audio/opus",
+      "payloadType": 111,
+      "clockRate": 48000,
+      "channels": 2,
+      "parameters": {
+        "minptime": 10,
+        "useinbandfec": 1
+      },
+      "rtcpFeedback": [
+        {
+          "type": "transport-cc",
+          "parameter": ""
+        },
+        {
+          "type": "nack",
+          "parameter": ""
+        }
+      ]
+    }
+  ],
+  "h264": [
+    {
+      "mimeType": "video/H264",
+      "payloadType": 106,
+      "clockRate": 90000,
+      "parameters": {
+        "level-asymmetry-allowed": 1,
+        "packetization-mode": 1,
+        "profile-level-id": "42e01f"
+      },
+      "rtcpFeedback": [
+        {
+          "type": "goog-remb",
+          "parameter": ""
+        },
+        {
+          "type": "transport-cc",
+          "parameter": ""
+        },
+        {
+          "type": "ccm",
+          "parameter": "fir"
+        },
+        {
+          "type": "nack",
+          "parameter": ""
+        },
+        {
+          "type": "nack",
+          "parameter": "pli"
+        }
+      ]
+    },
+    {
+      "mimeType": "video/rtx",
+      "payloadType": 107,
+      "clockRate": 90000,
+      "parameters": {
+        "apt": 106
+      },
+      "rtcpFeedback": []
+    }
+  ],
+  "vp9": [
+    {
+      "mimeType": "video/VP9",
+      "payloadType": 100,
+      "clockRate": 90000,
+      "parameters": {
+        "profile-id": 2
+      },
+      "rtcpFeedback": [
+        {
+          "type": "goog-remb",
+          "parameter": ""
+        },
+        {
+          "type": "transport-cc",
+          "parameter": ""
+        },
+        {
+          "type": "ccm",
+          "parameter": "fir"
+        },
+        {
+          "type": "nack",
+          "parameter": ""
+        },
+        {
+          "type": "nack",
+          "parameter": "pli"
+        }
+      ]
+    },
+    {
+      "mimeType": "video/rtx",
+      "payloadType": 101,
+      "clockRate": 90000,
+      "parameters": {
+        "apt": 100
+      },
+      "rtcpFeedback": []
+    }
+  ],
+  "h264Capability": {
+    "kind": "video",
+    "mimeType": "video/H264",
+    "preferredPayloadType": 105,
+    "clockRate": 90000,
+    "parameters": {
+      "level-asymmetry-allowed": 1,
+      "packetization-mode": 1,
+      "profile-level-id": "42e01f"
+    },
+    "rtcpFeedback": [
+      {
+        "type": "goog-remb",
+        "parameter": ""
+      },
+      {
+        "type": "transport-cc",
+        "parameter": ""
+      },
+      {
+        "type": "ccm",
+        "parameter": "fir"
+      },
+      {
+        "type": "nack",
+        "parameter": ""
+      },
+      {
+        "type": "nack",
+        "parameter": "pli"
+      }
+    ]
+  },
+  "vp9Capability": {
+    "kind": "video",
+    "mimeType": "video/VP9",
+    "preferredPayloadType": 103,
+    "clockRate": 90000,
+    "parameters": {
+      "profile-id": 2
+    },
+    "rtcpFeedback": [
+      {
+        "type": "goog-remb",
+        "parameter": ""
+      },
+      {
+        "type": "transport-cc",
+        "parameter": ""
+      },
+      {
+        "type": "ccm",
+        "parameter": "fir"
+      },
+      {
+        "type": "nack",
+        "parameter": ""
+      },
+      {
+        "type": "nack",
+        "parameter": "pli"
+      }
+    ]
+  },
+  "error": "no matching codec found"
+}

@@ -1,0 +1,616 @@
+{
+  "dtls": {
+    "role": "auto",
+    "fingerprints": [
+      {
+        "algorithm": "sha-256",
+        "value": "4A:9E:1B:77:C2:0D:F3:58:91:AE:6C:22:B4:0F:E8:73:5D:19:A6:CC:03:4B:F1:8E:27:D9:60:BA:15:C4:7E:92"
+      }
+    ]
+  },
+  "audioCname": "Yk2pQ9vR4sT7wX1z",
+  "videoCname": "Yk2pQ9vR4sT7wX1z",
+  "audioEncodings": [
+    {
+      "ssrc": 3829104756
+    }
+  ],
+  "videoEncodings": [
+    {
+      "ssrc": 1739204851,
+      "rtx": {
+        "ssrc": 2093847562
+      }
+    }
+  ],
+  "videoEncodingsSingleCodec": [
+    {
+      "ssrc": 1739204851
+    }
+  ],
+  "legacySimulcast": {
+    "rtp": [
+      {
+        "payload": 96,
+        "codec": "VP8",
+        "rate": 90000
+      },
+      {
+        "payload": 97,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 98,
+        "codec": "VP9",
+        "rate": 90000
+      },
+      {
+        "payload": 99,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 100,
+        "codec": "VP9",
+        "rate": 90000
+      },
+      {
+        "payload": 101,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 102,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 103,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 104,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 105,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 106,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 107,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 108,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 109,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 127,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 125,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 39,
+        "codec": "AV1",
+        "rate": 90000
+      },
+      {
+        "payload": 40,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 112,
+        "codec": "H264",
+        "rate": 90000
+      },
+      {
+        "payload": 113,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 114,
+        "codec": "red",
+        "rate": 90000
+      },
+      {
+        "payload": 115,
+        "codec": "rtx",
+        "rate": 90000
+      },
+      {
+        "payload": 116,
+        "codec": "ulpfec",
+        "rate": 90000
+      }
+    ],
+    "fmtp": [
+      {
+        "payload": 97,
+        "config": "apt=96"
+      },
+      {
+        "payload": 98,
+        "config": "profile-id=0"
+      },
+      {
+        "payload": 99,
+        "config": "apt=98"
+      },
+      {
+        "payload": 100,
+        "config": "profile-id=2"
+      },
+      {
+        "payload": 101,
+        "config": "apt=100"
+      },
+      {
+        "payload": 102,
+        "config": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"
+      },
+      {
+        "payload": 103,
+        "config": "apt=102"
+      },
+      {
+        "payload": 104,
+        "config": "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42001f"
+      },
+      {
+        "payload": 105,
+        "config": "apt=104"
+      },
+      {
+        "payload": 106,
+        "config": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+      },
+      {
+        "payload": 107,
+        "config": "apt=106"
+      },
+      {
+        "payload": 108,
+        "config": "level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=42e01f"
+      },
+      {
+        "payload": 109,
+        "config": "apt=108"
+      },
+      {
+        "payload": 127,
+        "config": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d001f"
+      },
+      {
+        "payload": 125,
+        "config": "apt=127"
+      },
+      {
+        "payload": 39,
+        "config": "level-idx=5;profile=0;tier=0"
+      },
+      {
+        "payload": 40,
+        "config": "apt=39"
+      },
+      {
+        "payload": 112,
+        "config": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f"
+      },
+      {
+        "payload": 113,
+        "config": "apt=112"
+      },
+      {
+        "payload": 115,
+        "config": "apt=114"
+      }
+    ],
+    "type": "video",
+    "port": 9,
+    "protocol": "UDP/TLS/RTP/SAVPF",
+    "payloads": "96 97 98 99 100 101 102 103 104 105 106 107 108 109 127 125 39 40 112 113 114 115 116",
+    "connection": {
+      "version": 4,
+      "ip": "0.0.0.0"
+    },
+    "rtcp": {
+      "port": 9,
+      "netType": "IN",
+      "ipVer": 4,
+      "address": "0.0.0.0"
+    },
+    "iceUfrag": "Qx3m",
+    "icePwd": "a8F2kLm9QwErTyUiOp1Zx7Cv",
+    "iceOptions": "trickle",
+    "fingerprint": {
+      "type": "sha-256",
+      "hash": "4A:9E:1B:77:C2:0D:F3:58:91:AE:6C:22:B4:0F:E8:73:5D:19:A6:CC:03:4B:F1:8E:27:D9:60:BA:15:C4:7E:92"
+    },
+    "setup": "actpass",
+    "mid": 1,
+    "ext": [
+      {
+        "value": 14,
+        "uri": "urn:ietf:params:rtp-hdrext:toffset"
+      },
+      {
+        "value": 2,
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"
+      },
+      {
+        "value": 13,
+        "uri": "urn:3gpp:video-orientation"
+      },
+      {
+        "value": 3,
+        "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+      },
+      {
+        "value": 5,
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+      },
+      {
+        "value": 6,
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/video-content-type"
+      },
+      {
+        "value": 7,
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/video-timing"
+      },
+      {
+        "value": 8,
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/color-space"
+      },
+      {
+        "value": 4,
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid"
+      },
+      {
+        "value": 10,
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id"
+      },
+      {
+        "value": 11,
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id"
+      },
+      {
+        "value": 9,
+        "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension"
+      }
+    ],
+    "direction": "sendonly",
+    "msid": [
+      {
+        "id": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14",
+        "appdata": "0f1e2d3c-4b5a-4968-8776-655443322110"
+      }
+    ],
+    "rtcpMux": "rtcp-mux",
+    "rtcpRsize": "rtcp-rsize",
+    "rtcpFb": [
+      {
+        "payload": 96,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 96,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 96,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 96,
+        "type": "nack"
+      },
+      {
+        "payload": 96,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 98,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 98,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 98,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 98,
+        "type": "nack"
+      },
+      {
+        "payload": 98,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 100,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 100,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 100,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 100,
+        "type": "nack"
+      },
+      {
+        "payload": 100,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 102,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 102,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 102,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 102,
+        "type": "nack"
+      },
+      {
+        "payload": 102,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 104,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 104,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 104,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 104,
+        "type": "nack"
+      },
+      {
+        "payload": 104,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 106,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 106,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 106,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 106,
+        "type": "nack"
+      },
+      {
+        "payload": 106,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 108,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 108,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 108,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 108,
+        "type": "nack"
+      },
+      {
+        "payload": 108,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 127,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 127,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 127,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 127,
+        "type": "nack"
+      },
+      {
+        "payload": 127,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 39,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 39,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 39,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 39,
+        "type": "nack"
+      },
+      {
+        "payload": 39,
+        "type": "nack",
+        "subtype": "pli"
+      },
+      {
+        "payload": 112,
+        "type": "goog-remb"
+      },
+      {
+        "payload": 112,
+        "type": "transport-cc"
+      },
+      {
+        "payload": 112,
+        "type": "ccm",
+        "subtype": "fir"
+      },
+      {
+        "payload": 112,
+        "type": "nack"
+      },
+      {
+        "payload": 112,
+        "type": "nack",
+        "subtype": "pli"
+      }
+    ],
+    "ssrcGroups": [
+      {
+        "semantics": "SIM",
+        "ssrcs": "1739204851 1739204852 1739204853"
+      },
+      {
+        "semantics": "FID",
+        "ssrcs": "1739204851 2093847562"
+      },
+      {
+        "semantics": "FID",
+        "ssrcs": "1739204852 2093847563"
+      },
+      {
+        "semantics": "FID",
+        "ssrcs": "1739204853 2093847564"
+      }
+    ],
+    "ssrcs": [
+      {
+        "id": 1739204851,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 1739204851,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      },
+      {
+        "id": 1739204852,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 1739204852,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      },
+      {
+        "id": 1739204853,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 1739204853,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      },
+      {
+        "id": 2093847562,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 2093847562,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      },
+      {
+        "id": 2093847563,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 2093847563,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      },
+      {
+        "id": 2093847564,
+        "attribute": "cname",
+        "value": "Yk2pQ9vR4sT7wX1z"
+      },
+      {
+        "id": 2093847564,
+        "attribute": "msid",
+        "value": "5f0c3a1e-9b7d-4e2a-8c61-0d3f2b9a7e14 0f1e2d3c-4b5a-4968-8776-655443322110"
+      }
+    ]
+  }
+}

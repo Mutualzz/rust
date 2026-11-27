@@ -1,0 +1,376 @@
+{
+  "absSendTimeOnly": {
+    "codecs": [
+      {
+        "mimeType": "video/VP8",
+        "payloadType": 96,
+        "clockRate": 90000,
+        "parameters": {},
+        "rtcpFeedback": [
+          {
+            "type": "goog-remb",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 97,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 96
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/VP9",
+        "payloadType": 100,
+        "clockRate": 90000,
+        "parameters": {
+          "profile-id": 2
+        },
+        "rtcpFeedback": [
+          {
+            "type": "goog-remb",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 101,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 100
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/H264",
+        "payloadType": 106,
+        "clockRate": 90000,
+        "parameters": {
+          "packetization-mode": 1,
+          "profile-level-id": "42e01f",
+          "level-asymmetry-allowed": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "goog-remb",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 107,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 106
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/H264",
+        "payloadType": 127,
+        "clockRate": 90000,
+        "parameters": {
+          "packetization-mode": 1,
+          "profile-level-id": "4d0032",
+          "level-asymmetry-allowed": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "goog-remb",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 125,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 127
+        },
+        "rtcpFeedback": []
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+        "id": 10,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
+        "id": 11,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+        "id": 2,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
+        "id": 9,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:3gpp:video-orientation",
+        "id": 13,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:toffset",
+        "id": 14,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+        "id": 5,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [],
+    "rtcp": {}
+  },
+  "noCongestionControl": {
+    "codecs": [
+      {
+        "mimeType": "video/VP8",
+        "payloadType": 96,
+        "clockRate": 90000,
+        "parameters": {},
+        "rtcpFeedback": [
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 97,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 96
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/VP9",
+        "payloadType": 100,
+        "clockRate": 90000,
+        "parameters": {
+          "profile-id": 2
+        },
+        "rtcpFeedback": [
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 101,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 100
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/H264",
+        "payloadType": 106,
+        "clockRate": 90000,
+        "parameters": {
+          "packetization-mode": 1,
+          "profile-level-id": "42e01f",
+          "level-asymmetry-allowed": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 107,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 106
+        },
+        "rtcpFeedback": []
+      },
+      {
+        "mimeType": "video/H264",
+        "payloadType": 127,
+        "clockRate": 90000,
+        "parameters": {
+          "packetization-mode": 1,
+          "profile-level-id": "4d0032",
+          "level-asymmetry-allowed": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 125,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 127
+        },
+        "rtcpFeedback": []
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+        "id": 10,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
+        "id": 11,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
+        "id": 9,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:3gpp:video-orientation",
+        "id": 13,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:toffset",
+        "id": 14,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+        "id": 5,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [],
+    "rtcp": {}
+  }
+}

@@ -1,0 +1,397 @@
+{
+  "steps": [
+    {
+      "name": "sendAudio",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\n",
+      "index": {
+        "idx": 0
+      },
+      "offerRtpParameters": {
+        "codecs": [
+          {
+            "mimeType": "audio/opus",
+            "payloadType": 111,
+            "clockRate": 48000,
+            "channels": 2,
+            "parameters": {
+              "minptime": 10,
+              "useinbandfec": 1,
+              "sprop-stereo": 1,
+              "usedtx": 1,
+              "ptime": 20
+            },
+            "rtcpFeedback": [
+              {
+                "type": "transport-cc",
+                "parameter": ""
+              }
+            ]
+          }
+        ],
+        "headerExtensions": [
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+            "id": 1,
+            "encrypt": false,
+            "parameters": {}
+          }
+        ],
+        "encodings": [],
+        "rtcp": {}
+      }
+    },
+    {
+      "name": "sendVideo",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 1\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:96 x-google-start-bitrate=1000;x-google-max-bitrate=3000;x-google-min-bitrate=100\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:1\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\n",
+      "index": {
+        "idx": 1
+      },
+      "offerRtpParameters": {
+        "codecs": [
+          {
+            "mimeType": "video/VP8",
+            "payloadType": 96,
+            "clockRate": 90000,
+            "parameters": {},
+            "rtcpFeedback": [
+              {
+                "type": "goog-remb",
+                "parameter": ""
+              },
+              {
+                "type": "transport-cc",
+                "parameter": ""
+              },
+              {
+                "type": "ccm",
+                "parameter": "fir"
+              },
+              {
+                "type": "nack",
+                "parameter": ""
+              },
+              {
+                "type": "nack",
+                "parameter": "pli"
+              }
+            ]
+          },
+          {
+            "mimeType": "video/rtx",
+            "payloadType": 97,
+            "clockRate": 90000,
+            "parameters": {
+              "apt": 96
+            },
+            "rtcpFeedback": []
+          }
+        ],
+        "headerExtensions": [
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+            "id": 4,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+            "id": 10,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
+            "id": 11,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+            "id": 2,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+            "id": 3,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
+            "id": 9,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:3gpp:video-orientation",
+            "id": 13,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:toffset",
+            "id": 14,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+            "id": 5,
+            "encrypt": false,
+            "parameters": {}
+          }
+        ],
+        "encodings": [],
+        "rtcp": {}
+      }
+    },
+    {
+      "name": "pauseVideo",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 3 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 1\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:96 x-google-start-bitrate=1000;x-google-max-bitrate=3000;x-google-min-bitrate=100\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:1\r\na=inactive\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\n"
+    },
+    {
+      "name": "resumeVideo",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 4 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 1\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:96 x-google-start-bitrate=1000;x-google-max-bitrate=3000;x-google-min-bitrate=100\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:1\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\n"
+    },
+    {
+      "name": "closeVideo",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 5 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 0 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:1\r\na=inactive\r\na=rtcp-mux\r\na=rtcp-rsize\r\n",
+      "closed": true
+    },
+    {
+      "name": "closeFirst",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 6 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=inactive\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 0 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:1\r\na=inactive\r\na=rtcp-mux\r\na=rtcp-rsize\r\n",
+      "closed": false
+    },
+    {
+      "name": "sendH264Reusing",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 7 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 2\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=inactive\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 106 107\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:106 H264/90000\r\na=rtpmap:107 rtx/90000\r\na=fmtp:106 packetization-mode=1;profile-level-id=42e01f;level-asymmetry-allowed=1\r\na=fmtp:107 apt=106\r\na=rtcp-fb:106 transport-cc \r\na=rtcp-fb:106 ccm fir\r\na=rtcp-fb:106 nack \r\na=rtcp-fb:106 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:9 https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:2\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\n",
+      "index": {
+        "idx": 1,
+        "reuseMid": "1"
+      },
+      "offerRtpParameters": {
+        "codecs": [
+          {
+            "mimeType": "video/H264",
+            "payloadType": 106,
+            "clockRate": 90000,
+            "parameters": {
+              "level-asymmetry-allowed": 1,
+              "packetization-mode": 1,
+              "profile-level-id": "42e01f"
+            },
+            "rtcpFeedback": [
+              {
+                "type": "goog-remb",
+                "parameter": ""
+              },
+              {
+                "type": "transport-cc",
+                "parameter": ""
+              },
+              {
+                "type": "ccm",
+                "parameter": "fir"
+              },
+              {
+                "type": "nack",
+                "parameter": ""
+              },
+              {
+                "type": "nack",
+                "parameter": "pli"
+              }
+            ]
+          },
+          {
+            "mimeType": "video/rtx",
+            "payloadType": 107,
+            "clockRate": 90000,
+            "parameters": {
+              "apt": 106
+            },
+            "rtcpFeedback": []
+          }
+        ],
+        "headerExtensions": [
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+            "id": 4,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+            "id": 10,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
+            "id": 11,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+            "id": 2,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+            "id": 3,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
+            "id": 9,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:3gpp:video-orientation",
+            "id": 13,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:toffset",
+            "id": 14,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+            "id": 5,
+            "encrypt": false,
+            "parameters": {}
+          }
+        ],
+        "encodings": [],
+        "rtcp": {}
+      }
+    },
+    {
+      "name": "sendSimulcast",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 8 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 2 3\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=inactive\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 106 107\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:106 H264/90000\r\na=rtpmap:107 rtx/90000\r\na=fmtp:106 packetization-mode=1;profile-level-id=42e01f;level-asymmetry-allowed=1\r\na=fmtp:107 apt=106\r\na=rtcp-fb:106 transport-cc \r\na=rtcp-fb:106 ccm fir\r\na=rtcp-fb:106 nack \r\na=rtcp-fb:106 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:9 https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:2\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=setup:actpass\r\na=mid:3\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rid:r0 recv\r\na=rid:r1 recv\r\na=rid:r2 recv\r\na=simulcast:recv r0;r1;r2\r\n",
+      "index": {
+        "idx": 2
+      },
+      "offerRtpParameters": {
+        "codecs": [
+          {
+            "mimeType": "video/VP8",
+            "payloadType": 96,
+            "clockRate": 90000,
+            "parameters": {},
+            "rtcpFeedback": [
+              {
+                "type": "goog-remb",
+                "parameter": ""
+              },
+              {
+                "type": "transport-cc",
+                "parameter": ""
+              },
+              {
+                "type": "ccm",
+                "parameter": "fir"
+              },
+              {
+                "type": "nack",
+                "parameter": ""
+              },
+              {
+                "type": "nack",
+                "parameter": "pli"
+              }
+            ]
+          },
+          {
+            "mimeType": "video/rtx",
+            "payloadType": 97,
+            "clockRate": 90000,
+            "parameters": {
+              "apt": 96
+            },
+            "rtcpFeedback": []
+          }
+        ],
+        "headerExtensions": [
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+            "id": 4,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id",
+            "id": 10,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
+            "id": 11,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+            "id": 2,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+            "id": 3,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension",
+            "id": 9,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:3gpp:video-orientation",
+            "id": 13,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "urn:ietf:params:rtp-hdrext:toffset",
+            "id": 14,
+            "encrypt": false,
+            "parameters": {}
+          },
+          {
+            "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
+            "id": 5,
+            "encrypt": false,
+            "parameters": {}
+          }
+        ],
+        "encodings": [],
+        "rtcp": {}
+      }
+    },
+    {
+      "name": "muxSimulcast",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 9 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 2 3\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:actpass\r\na=mid:0\r\na=inactive\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 106 107\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:106 H264/90000\r\na=rtpmap:107 rtx/90000\r\na=fmtp:106 packetization-mode=1;profile-level-id=42e01f;level-asymmetry-allowed=1\r\na=fmtp:107 apt=106\r\na=rtcp-fb:106 transport-cc \r\na=rtcp-fb:106 ccm fir\r\na=rtcp-fb:106 nack \r\na=rtcp-fb:106 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:9 https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:actpass\r\na=mid:2\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=setup:actpass\r\na=mid:3\r\na=recvonly\r\na=ice-ufrag:k1yv0c8h2qv3gqlz\r\na=ice-pwd:p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rid:r0 recv\r\na=rid:r1 recv\r\na=rid:r2 recv\r\na=simulcast:recv r0;~r1;~r2\r\n"
+    },
+    {
+      "name": "updateIceAndDtls",
+      "sdp": "v=0\r\no=mediasoup-client-v3.21.0 10000 10 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=extmap-allow-mixed\r\na=fingerprint:sha-512 01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF\r\na=ice-options:ice2\r\na=msid-semantic: WMS *\r\na=group:BUNDLE 0 2 3\r\nm=audio 7 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1;stereo=1;usedtx=1;maxplaybackrate=48000;maxaveragebitrate=128000;ptime=20\r\na=extmap:1 urn:ietf:params:rtp-hdrext:ssrc-audio-level\r\na=setup:active\r\na=mid:0\r\na=inactive\r\na=ice-ufrag:newufrag\r\na=ice-pwd:newpassword\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 106 107\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:106 H264/90000\r\na=rtpmap:107 rtx/90000\r\na=fmtp:106 packetization-mode=1;profile-level-id=42e01f;level-asymmetry-allowed=1\r\na=fmtp:107 apt=106\r\na=rtcp-fb:106 transport-cc \r\na=rtcp-fb:106 ccm fir\r\na=rtcp-fb:106 nack \r\na=rtcp-fb:106 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:9 https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension\r\na=extmap:13 urn:3gpp:video-orientation\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay\r\na=setup:active\r\na=mid:2\r\na=recvonly\r\na=ice-ufrag:newufrag\r\na=ice-pwd:newpassword\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\nm=video 7 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtcp-fb:96 transport-cc \r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack \r\na=rtcp-fb:96 nack pli\r\na=extmap:4 urn:ietf:params:rtp-hdrext:sdes:mid\r\na=extmap:10 urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id\r\na=extmap:11 urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id\r\na=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time\r\na=extmap:3 http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01\r\na=extmap:14 urn:ietf:params:rtp-hdrext:toffset\r\na=setup:active\r\na=mid:3\r\na=recvonly\r\na=ice-ufrag:newufrag\r\na=ice-pwd:newpassword\r\na=candidate:udpcandidate 1 udp 1076302079 203.0.113.10 40123 typ host\r\na=candidate:tcpcandidate 1 tcp 1076276479 203.0.113.10 40124 typ host tcptype passive\r\na=candidate:legacyip 1 udp 1000 198.51.100.7 5000 typ host\r\na=end-of-candidates\r\na=ice-options:renomination\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rid:r0 recv\r\na=rid:r1 recv\r\na=rid:r2 recv\r\na=simulcast:recv r0;~r1;~r2\r\n",
+      "index": {
+        "idx": 3
+      }
+    }
+  ],
+  "missingError": "no media section found with mid 'nope'"
+}

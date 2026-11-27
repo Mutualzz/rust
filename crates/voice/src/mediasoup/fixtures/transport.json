@@ -1,0 +1,49 @@
+{
+  "iceParameters": {
+    "usernameFragment": "k1yv0c8h2qv3gqlz",
+    "password": "p8w5c9d2m7a1x4r6t3y0u9i8o7e6w5q4",
+    "iceLite": true
+  },
+  "iceCandidates": [
+    {
+      "foundation": "udpcandidate",
+      "priority": 1076302079,
+      "address": "203.0.113.10",
+      "ip": "203.0.113.10",
+      "protocol": "udp",
+      "port": 40123,
+      "type": "host"
+    },
+    {
+      "foundation": "tcpcandidate",
+      "priority": 1076276479,
+      "address": "203.0.113.10",
+      "ip": "203.0.113.10",
+      "protocol": "tcp",
+      "port": 40124,
+      "type": "host",
+      "tcpType": "passive"
+    },
+    {
+      "foundation": "legacyip",
+      "priority": 1000,
+      "ip": "198.51.100.7",
+      "protocol": "udp",
+      "port": 5000,
+      "type": "host"
+    }
+  ],
+  "dtlsParameters": {
+    "role": "auto",
+    "fingerprints": [
+      {
+        "algorithm": "sha-256",
+        "value": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+      },
+      {
+        "algorithm": "sha-512",
+        "value": "01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF"
+      }
+    ]
+  }
+}

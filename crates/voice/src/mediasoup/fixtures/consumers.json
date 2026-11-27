@@ -1,0 +1,332 @@
+{
+  "audio": {
+    "mid": "0",
+    "codecs": [
+      {
+        "mimeType": "audio/opus",
+        "payloadType": 100,
+        "clockRate": 48000,
+        "channels": 2,
+        "parameters": {
+          "minptime": 10,
+          "useinbandfec": 1,
+          "sprop-stereo": 1,
+          "usedtx": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "transport-cc",
+            "parameter": ""
+          }
+        ]
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 1,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+        "id": 10,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 284759302,
+        "dtx": false
+      }
+    ],
+    "rtcp": {
+      "cname": "f4a1c9e2",
+      "reducedSize": true,
+      "mux": true
+    }
+  },
+  "video": {
+    "mid": "1",
+    "codecs": [
+      {
+        "mimeType": "video/VP8",
+        "payloadType": 101,
+        "clockRate": 90000,
+        "parameters": {},
+        "rtcpFeedback": [
+          {
+            "type": "transport-cc",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      },
+      {
+        "mimeType": "video/rtx",
+        "payloadType": 102,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 101
+        },
+        "rtcpFeedback": []
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 1,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+        "id": 5,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:3gpp:video-orientation",
+        "id": 11,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:toffset",
+        "id": 12,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 571029384,
+        "rtx": {
+          "ssrc": 571029385
+        },
+        "scalabilityMode": "L1T3",
+        "dtx": false
+      }
+    ],
+    "rtcp": {
+      "cname": "f4a1c9e2",
+      "reducedSize": true,
+      "mux": true
+    }
+  },
+  "bare": {
+    "codecs": [
+      {
+        "mimeType": "VIDEO/H264",
+        "payloadType": 105,
+        "clockRate": 90000,
+        "channels": 1,
+        "parameters": {
+          "apt": 1,
+          "foo": "bar"
+        },
+        "rtcpFeedback": [
+          {
+            "type": "nack"
+          }
+        ]
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 5
+      }
+    ],
+    "rtcp": {
+      "reducedSize": false
+    }
+  },
+  "bareNormalized": {
+    "codecs": [
+      {
+        "mimeType": "VIDEO/H264",
+        "payloadType": 105,
+        "clockRate": 90000,
+        "parameters": {
+          "apt": 1,
+          "foo": "bar"
+        },
+        "rtcpFeedback": [
+          {
+            "type": "nack",
+            "parameter": ""
+          }
+        ]
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 5,
+        "dtx": false
+      }
+    ],
+    "rtcp": {
+      "reducedSize": true
+    },
+    "headerExtensions": []
+  },
+  "canReceiveAudio": true,
+  "canReceiveVideo": true,
+  "canReceiveUnknown": false,
+  "canReceiveEmpty": false,
+  "audioNormalized": {
+    "mid": "0",
+    "codecs": [
+      {
+        "mimeType": "audio/opus",
+        "payloadType": 100,
+        "clockRate": 48000,
+        "channels": 2,
+        "parameters": {
+          "minptime": 10,
+          "useinbandfec": 1,
+          "sprop-stereo": 1,
+          "usedtx": 1
+        },
+        "rtcpFeedback": [
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "transport-cc",
+            "parameter": ""
+          }
+        ]
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 1,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:ssrc-audio-level",
+        "id": 10,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 284759302,
+        "dtx": false
+      }
+    ],
+    "rtcp": {
+      "cname": "f4a1c9e2",
+      "reducedSize": true,
+      "mux": true
+    }
+  },
+  "probator": {
+    "mid": "probator",
+    "codecs": [
+      {
+        "mimeType": "video/VP8",
+        "payloadType": 127,
+        "clockRate": 90000,
+        "parameters": {},
+        "rtcpFeedback": [
+          {
+            "type": "transport-cc",
+            "parameter": ""
+          },
+          {
+            "type": "ccm",
+            "parameter": "fir"
+          },
+          {
+            "type": "nack",
+            "parameter": ""
+          },
+          {
+            "type": "nack",
+            "parameter": "pli"
+          }
+        ]
+      }
+    ],
+    "headerExtensions": [
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:sdes:mid",
+        "id": 1,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time",
+        "id": 4,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+        "id": 5,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:3gpp:video-orientation",
+        "id": 11,
+        "encrypt": false,
+        "parameters": {}
+      },
+      {
+        "uri": "urn:ietf:params:rtp-hdrext:toffset",
+        "id": 12,
+        "encrypt": false,
+        "parameters": {}
+      }
+    ],
+    "encodings": [
+      {
+        "ssrc": 1234
+      }
+    ],
+    "rtcp": {
+      "cname": "probator"
+    }
+  }
+}

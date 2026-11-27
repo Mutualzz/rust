@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*"]
+exclude = ["vendor/libwebrtc", "vendor/webrtc-sys"]
 
 [workspace.package]
 version = "7.0.0"
@@ -9,13 +10,17 @@ publish = false
 
 [workspace.dependencies]
 flate2 = "1.1"
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
-two-face = { version = "0.5", default-features = false, features = ["syntect-default-fancy"] }
+syntect = { version = "5.3", default-features = false, features = [
+  "default-fancy",
+] }
+two-face = { version = "0.5", default-features = false, features = [
+  "syntect-default-fancy",
+] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "b03fee1a46eea721764f4c417fcad46b6c8ce19a" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "b03fee1a46eea721764f4c417fcad46b6c8ce19a" }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "b03fee1a46eea721764f4c417fcad46b6c8ce19a" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "b03fee1a46eea721764f4c417fcad46b6c8ce19a" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b" }
 gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -30,7 +35,8 @@ tokio = { version = "1", features = [
   "sync",
   "io-util",
 ] }
-tokio-tungstenite = "0.30"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+rustls = "0.23"
 futures-util = { version = "0.3", default-features = false, features = [
   "sink",
   "std",
@@ -42,6 +48,7 @@ keyring-core = "1"
 unicode-segmentation = "1"
 mutualzz-protocol = { path = "crates/protocol" }
 mutualzz-client = { path = "crates/client" }
+mutualzz-voice = { path = "crates/voice" }
 mutualzz-ui-core = { path = "crates/ui-core" }
 mutualzz-themes = { path = "crates/themes" }
 mutualzz-ui = { path = "crates/ui" }
@@ -62,6 +69,10 @@ raw-window-handle = "0.6"
 tauri-winrt-notification = "0.8"
 notify-rust = "4"
 tray-icon = "0.26"
+global-hotkey = "0.10.0"
+nokhwa = { version = "0.10.11", features = ["input-native"] }
+cpal = "0.18.2"
+nnnoiseless = { version = "0.5.2", default-features = false }
 interprocess = "2.4"
 url = "2"
 resvg = { version = "0.46.0", default-features = false }
@@ -86,6 +97,7 @@ windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
   "Win32_System_Com",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
@@ -106,6 +118,17 @@ markdown-it = { version = "0.6.1", default-features = false }
 regex = "1"
 
 
+[profile.dev]
+incremental = false
+
+[profile.release]
+lto = "thin"
+
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
 [profile.dev.package]
 resvg = { opt-level = 3 }
 usvg = { opt-level = 3 }
@@ -125,4 +148,6 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "b03fee1a46eea721764f4c417fcad46b6c8ce19a", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "8f3f54bb1cf846cd0e1a5f1e2ae88ec391c1319b", version = "=0.2.2" }
+libwebrtc = { path = "vendor/libwebrtc" }
+webrtc-sys = { path = "vendor/webrtc-sys" }

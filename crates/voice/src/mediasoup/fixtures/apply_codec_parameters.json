@@ -1,0 +1,119 @@
+{
+  "answerMedia": [
+    {
+      "rtp": [
+        {
+          "payload": 100,
+          "codec": "opus",
+          "rate": 48000,
+          "encoding": 2
+        }
+      ],
+      "fmtp": [
+        {
+          "payload": 100,
+          "config": "minptime=10;useinbandfec=1;stereo=1"
+        }
+      ],
+      "type": "audio",
+      "port": 9,
+      "protocol": "UDP/TLS/RTP/SAVPF",
+      "payloads": 100,
+      "connection": {
+        "version": 4,
+        "ip": "0.0.0.0"
+      },
+      "mid": 0,
+      "direction": "recvonly"
+    },
+    {
+      "rtp": [
+        {
+          "payload": 100,
+          "codec": "opus",
+          "rate": 48000,
+          "encoding": 2
+        }
+      ],
+      "fmtp": [
+        {
+          "payload": 100,
+          "config": "stereo=0"
+        }
+      ],
+      "type": "audio",
+      "port": 9,
+      "protocol": "UDP/TLS/RTP/SAVPF",
+      "payloads": 100,
+      "connection": {
+        "version": 4,
+        "ip": "0.0.0.0"
+      },
+      "mid": 1,
+      "direction": "recvonly"
+    }
+  ],
+  "addHeaderExtension": [
+    {
+      "value": 14,
+      "uri": "urn:ietf:params:rtp-hdrext:toffset"
+    },
+    {
+      "value": 2,
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"
+    },
+    {
+      "value": 13,
+      "uri": "urn:3gpp:video-orientation"
+    },
+    {
+      "value": 3,
+      "uri": "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01"
+    },
+    {
+      "value": 5,
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+    },
+    {
+      "value": 6,
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/video-content-type"
+    },
+    {
+      "value": 7,
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/video-timing"
+    },
+    {
+      "value": 8,
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/color-space"
+    },
+    {
+      "value": 4,
+      "uri": "urn:ietf:params:rtp-hdrext:sdes:mid"
+    },
+    {
+      "value": 10,
+      "uri": "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id"
+    },
+    {
+      "value": 11,
+      "uri": "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id"
+    },
+    {
+      "value": 9,
+      "uri": "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension"
+    },
+    {
+      "uri": "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time",
+      "value": 15
+    }
+  ],
+  "addHeaderExtensionEmpty": {
+    "type": "audio",
+    "ext": [
+      {
+        "uri": "urn:x",
+        "value": 1
+      }
+    ]
+  }
+}
