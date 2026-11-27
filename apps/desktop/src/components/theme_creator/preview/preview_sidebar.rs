@@ -71,13 +71,19 @@ impl ThemeCreatorPage {
                     is_collapsed: false,
                     can_manage: false,
                     can_invite: false,
+                    can_connect: true,
+                    voice_active: false,
+                    voice_members: Vec::new(),
                 })
                 .collect(),
             handlers: ChannelListItemHandlers {
                 on_open_channel: Rc::new(|_channel_id, _window, _cx| {}),
                 on_toggle_category: Rc::new(|_category_id, _window, _cx| {}),
+                on_join_voice: Rc::new(|_channel_id, _window, _cx| {}),
             },
             sortable: None,
+            voice: None,
+            bridges: None,
         };
         let user_bar = state.current_user.clone().map(|account| {
             let status = data.people[0].status.clone();
@@ -88,6 +94,15 @@ impl ThemeCreatorPage {
                 rest: self.rest.clone(),
                 on_open_settings: Rc::new(|_window, _cx| {}),
                 on_open_account: None,
+                voice: crate::components::user::user_bar::UserBarVoiceControls {
+                    pill: None,
+                    effective_self_mute: false,
+                    space_mute: false,
+                    effective_self_deaf: false,
+                    space_deaf: false,
+                    on_toggle_mute: Rc::new(|_window, _cx| {}),
+                    on_toggle_deafen: Rc::new(|_window, _cx| {}),
+                },
             }
         });
         paper(

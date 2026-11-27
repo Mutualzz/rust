@@ -8,7 +8,7 @@ use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography, icon_slot, paper};
 use mutualzz_ui_core::{ColorValue, TypographyLevel, theme_spacing};
 
-use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, voice_aware_channel_icon};
 use crate::components::icon_button;
 use crate::components::unread_indicator::unread_indicator;
 
@@ -20,6 +20,7 @@ const ACTION_ICON_SIZE: f32 = 12.0;
 const CATEGORY_WEIGHT: f32 = 400.0;
 const CHANNEL_WEIGHT: f32 = 600.0;
 const EMPHASIZED_WEIGHT: f32 = 700.0;
+const VOICE_ROWS_MAX_HEIGHT: f32 = 100.0;
 
 #[derive(Debug, Clone)]
 pub struct ChannelListEntry {
@@ -35,6 +36,20 @@ pub struct ChannelListEntry {
     pub is_collapsed: bool,
     pub can_manage: bool,
     pub can_invite: bool,
+    pub can_connect: bool,
+    pub voice_active: bool,
+    pub voice_members: Vec<crate::components::voice::member_row::VoiceChannelMember>,
+}
+
+pub struct ChannelRowExtras {
+    pub drag: Option<ChannelRowDrag>,
+    pub voice: ChannelVoiceSection,
+}
+
+#[derive(Default)]
+pub struct ChannelVoiceSection {
+    pub elapsed: Option<String>,
+    pub rows: Vec<AnyElement>,
 }
 
 pub type ChannelClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
@@ -48,13 +63,24 @@ pub struct ChannelRowDrag {
 }
 
 const DRAGGING_OPACITY: f32 = 0.5;
+const DISABLED_OPACITY: f32 = 0.5;
 
 pub struct ChannelListItemHandlers {
     pub on_open_channel: ChannelClickHandler,
     pub on_toggle_category: ChannelClickHandler,
+    pub on_join_voice: ChannelClickHandler,
 }
 
 fn leading_icon(entry: &ChannelListEntry) -> Option<AnyElement> {
+    if entry.channel_type == ChannelType::Voice && !entry.can_connect {
+        return Some(
+            icon_slot(
+                CHANNEL_ICON_SIZE,
+                Icon::new(IconName::Lock).weight(Weight::Fill),
+            )
+            .into_any_element(),
+        );
+    }
     if let Some(icon_url) = entry.icon_url.clone() {
         let radius = if entry.rounded_icon { 9999.0 } else { 0.0 };
         return Some(
@@ -73,7 +99,7 @@ fn leading_icon(entry: &ChannelListEntry) -> Option<AnyElement> {
                 .into_any_element(),
         );
     }
-    channel_icon(entry.channel_type)
+    voice_aware_channel_icon(entry.channel_type, entry.voice_active)
         .map(|icon| icon_slot(CHANNEL_ICON_SIZE, icon).into_any_element())
 }
 
@@ -83,9 +109,14 @@ pub fn channel_list_item(
     hover_state: Entity<Option<String>>,
     handlers: &ChannelListItemHandlers,
     space_id: &str,
-    drag: Option<ChannelRowDrag>,
+    extras: ChannelRowExtras,
     cx: &App,
 ) -> impl IntoElement {
+    let ChannelRowExtras { drag, voice } = extras;
+    let ChannelVoiceSection {
+        elapsed: voice_elapsed,
+        rows: voice_rows,
+    } = voice;
     let (row_offset, row_dragging, row_measure, drag_begin, click_guard) = match drag {
         Some(drag) => (
             drag.offset,
@@ -124,12 +155,16 @@ pub fn channel_list_item(
         CHANNEL_WEIGHT
     };
     let shows_indicator = entry.mention_count > 0 || (entry.is_unread && !entry.active);
-    let reserves_actions_width = !hovered && !shows_indicator;
+    let reserves_actions_width = !hovered && !shows_indicator && voice_elapsed.is_none();
 
     let entry_id = entry.id.clone();
     let on_open_channel = handlers.on_open_channel.clone();
     let on_toggle_category = handlers.on_toggle_category.clone();
+    let on_join_voice = handlers.on_join_voice.clone();
     let is_active = entry.active;
+    let is_disabled = is_voice && !entry.can_connect;
+    let voice_active = entry.voice_active;
+    let shows_voice_border = voice_active && !entry.voice_members.is_empty();
     let hover_id = entry.id.clone();
 
     let inner = paper(
@@ -279,6 +314,18 @@ pub fn channel_list_item(
                         .when(reserves_actions_width, |actions| {
                             actions.min_w(px(RESERVED_ACTIONS_WIDTH))
                         })
+                        .when_some(
+                            voice_elapsed.filter(|_elapsed| !hovered),
+                            |actions, elapsed| {
+                                actions.child(
+                                    div()
+                                        .flex_none()
+                                        .typography(TypographyLevel::LabelXs)
+                                        .text_color(text_colors.muted)
+                                        .child(elapsed),
+                                )
+                            },
+                        )
                         .when(!hovered, |actions| {
                             actions.children(unread_indicator(
                                 entry.mention_count,
@@ -346,17 +393,45 @@ pub fn channel_list_item(
         .id(SharedString::from(format!("channel-row-{}", entry.id)))
         .flex()
         .flex_col()
+        .flex_none()
         .mt(if is_category { px(16.0) } else { px(6.0) })
         .ml(theme_spacing(margin_left))
         .mr(theme_spacing(margin_right))
         .px(theme_spacing(padding_inline))
         .rounded_tl(px(ITEM_RADIUS))
         .rounded_bl(px(ITEM_RADIUS))
-        .cursor_pointer()
+        .when(shows_voice_border, |row| {
+            row.border_l_2().border_color(theme.colors.success)
+        })
+        .when(is_disabled, |row| {
+            row.cursor_not_allowed().opacity(DISABLED_OPACITY)
+        })
+        .when(!is_disabled, |row| row.cursor_pointer())
         .relative()
         .top(row_offset)
         .when(row_dragging, |row| row.opacity(DRAGGING_OPACITY))
         .child(inner)
+        .when(is_voice && !voice_rows.is_empty(), |row| {
+            row.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "channel-voice-members-{}",
+                        entry.id
+                    )))
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .mt(theme_spacing(1.25))
+                    .gap(theme_spacing(0.125))
+                    .pl(theme_spacing(2.0))
+                    .max_h(px(VOICE_ROWS_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
+                        cx.stop_propagation()
+                    })
+                    .children(voice_rows),
+            )
+        })
         .children(row_measure)
         .on_click(move |_event, window, cx| {
             if click_guard.as_ref().is_some_and(|guard| guard(cx)) {
@@ -366,7 +441,18 @@ pub fn channel_list_item(
                 on_toggle_category(&entry_id, window, cx);
                 return;
             }
-            if is_voice || is_active {
+            if is_voice {
+                if is_disabled {
+                    return;
+                }
+                if voice_active {
+                    on_open_channel(&entry_id, window, cx);
+                } else {
+                    on_join_voice(&entry_id, window, cx);
+                }
+                return;
+            }
+            if is_active {
                 return;
             }
             on_open_channel(&entry_id, window, cx);

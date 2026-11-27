@@ -1,3 +1,5 @@
+pub mod bridge_inventory_editing;
+pub mod bridge_inventory_modal;
 pub mod change_password;
 pub mod channel_action_confirm;
 pub mod confirm_dialog;
@@ -14,10 +16,12 @@ pub mod member_kick;
 pub mod member_nickname_modal;
 pub mod modal_form;
 pub mod pick_time_modal;
+pub mod player_moderation_modal;
 pub mod report_content_modal;
 pub mod role_action_confirm;
 pub mod space_action_confirm;
 pub mod space_member_unban;
+pub mod space_moderated;
 pub mod space_profile_modal;
 pub mod staff_user_delete_confirm;
 pub mod staff_user_disable_confirm;

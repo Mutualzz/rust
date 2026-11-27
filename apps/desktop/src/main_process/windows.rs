@@ -1,7 +1,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
-use gpui::{AnyWindowHandle, App, Global, Window};
+use gpui::{AnyWindowHandle, App, Global, Subscription, Window};
 
 pub type UnloadGuard = Rc<dyn Fn(&App) -> bool>;
 
@@ -10,6 +11,8 @@ struct MainWindowState {
     handle: Option<AnyWindowHandle>,
     quitting: Cell<bool>,
     unload_guard: Option<UnloadGuard>,
+    hidden: Cell<bool>,
+    _visibility: Option<Subscription>,
 }
 
 fn unload_blocked(cx: &App) -> bool {
@@ -30,7 +33,17 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn register_main_window(window: &mut Window, cx: &mut App) {
-    cx.global_mut::<MainWindowState>().handle = Some(window.window_handle());
+    let visibility = window.observe_window_visibility(|visibility, window, cx| {
+        let hidden = !visibility.is_visible();
+        let was_hidden = cx.global::<MainWindowState>().hidden.replace(hidden);
+        if was_hidden && !hidden {
+            refetch_on_window_focus(window);
+        }
+    });
+    let state = cx.global_mut::<MainWindowState>();
+    state.handle = Some(window.window_handle());
+    state.hidden.set(!window.is_visible());
+    state._visibility = Some(visibility);
     window.on_window_should_close(cx, |window, cx| {
         if cx.global::<MainWindowState>().quitting.get() {
             return !unload_blocked(cx);
@@ -38,6 +51,21 @@ pub fn register_main_window(window: &mut Window, cx: &mut App) {
         hide_window(window);
         false
     });
+}
+
+fn refetch_on_window_focus(window: &mut Window) {
+    let shown_at = Instant::now();
+    window.refresh();
+    window.on_next_frame(move |window, _cx| {
+        window.on_next_frame(move |_window, cx| {
+            crate::stores::query_client::refetch_stale_used_since(shown_at, cx);
+        });
+    });
+}
+
+pub fn is_main_window_hidden(cx: &App) -> bool {
+    cx.try_global::<MainWindowState>()
+        .is_some_and(|state| state.hidden.get())
 }
 
 pub fn set_quitting(quitting: bool, cx: &App) {

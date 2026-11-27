@@ -259,6 +259,31 @@ pub fn invalidate(prefix: &[&str], cx: &mut App) {
     }
 }
 
+pub fn refetch_stale_used_since(used_since: Instant, cx: &mut App) {
+    let keys = cx
+        .global::<QueryClient>()
+        .cache
+        .stale_keys_used_since(used_since, Instant::now());
+    for key in keys {
+        let client = cx.global_mut::<QueryClient>();
+        if !client.fetchers.contains_key(&key) {
+            continue;
+        }
+        if let Some(generation) = client.cache.begin_refetch(&key) {
+            run(key, generation, 1, cx);
+        }
+    }
+}
+
+pub fn remove(prefix: &[&str], cx: &mut App) {
+    let client = cx.global_mut::<QueryClient>();
+    for key in client.cache.remove(prefix) {
+        client.fetchers.remove(&key);
+        client.waiters.remove(&key);
+    }
+    cx.refresh_windows();
+}
+
 pub fn clear(cx: &mut App) {
     let client = cx.global_mut::<QueryClient>();
     client.cache.clear();

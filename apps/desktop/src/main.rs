@@ -10,8 +10,8 @@ mod stores;
 mod utils;
 
 use gpui::{
-    App, Bounds, Context, Entity, SharedString, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, div, prelude::*, px, size,
+    App, Bounds, Context, Entity, FocusHandle, Global, SharedString, Subscription, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use gpui_phosphor::PhosphorAssets;
 use gpui_platform::application;
@@ -40,7 +40,19 @@ enum Screen {
     Chat(Entity<ChatView>),
 }
 
+pub(crate) struct AppRootFocus(FocusHandle);
+
+impl Global for AppRootFocus {}
+
+pub(crate) fn nothing_focused(window: &Window, cx: &App) -> bool {
+    window.focused(cx).is_none_or(|focused| {
+        cx.try_global::<AppRootFocus>()
+            .is_some_and(|root| root.0 == focused)
+    })
+}
+
 struct AppRoot {
+    focus_handle: FocusHandle,
     gateway_url: String,
     api_url: String,
     cdn_url: String,
@@ -84,7 +96,10 @@ impl AppRoot {
             link_modal.downgrade(),
             cx,
         );
+        let focus_handle = cx.focus_handle();
+        cx.set_global(AppRootFocus(focus_handle.clone()));
         Self {
+            focus_handle,
             editable_menu,
             link_modal,
             gateway_url,
@@ -348,12 +363,34 @@ impl Render for AppRoot {
                 Some(chat_view.clone()),
             ),
         };
+        if chat_view.is_some() && window.focused(cx).is_none() {
+            cx.defer_in(window, |root, window, cx| {
+                if window.focused(cx).is_none() {
+                    window.focus(&root.focus_handle, cx);
+                }
+            });
+        }
+        let push_to_talk_chat = chat_view.clone();
         let theme = cx.theme();
         mutualzz_ui::surface(
             div()
                 .size_full()
                 .flex()
                 .flex_col()
+                .track_focus(&self.focus_handle)
+                .when_some(push_to_talk_chat, |root, chat_view| {
+                    let key_up_chat = chat_view.clone();
+                    root.capture_key_down(move |event, window, cx| {
+                        let handled = chat_view
+                            .update(cx, |chat, cx| chat.push_to_talk_key_down(event, window, cx));
+                        if handled {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .capture_key_up(move |event, _window, cx| {
+                        key_up_chat.update(cx, |chat, cx| chat.push_to_talk_key_up(event, cx));
+                    })
+                })
                 .on_action(mutualzz_ui::copy_selected_text)
                 .font_family(contexts::app_theme::app_font_family(cx))
                 .typography(TypographyLevel::BodyMd)
@@ -373,6 +410,7 @@ impl Render for AppRoot {
             .size_0(),
         )
         .children(contexts::app_theme::wallpaper_url(cx).map(|url| wallpaper_layers(url, cx)))
+        .children(components::live_announcer::live_announcer(cx))
         .child(WindowTitleBar::new(chat_view))
         .child(self.editable_menu.clone())
         .child(self.link_modal.clone())
@@ -397,6 +435,7 @@ impl Render for AppRoot {
 }
 
 fn main() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let _ = dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/.env"));
 
     let gateway_url =
@@ -432,6 +471,7 @@ fn main() {
                 .spellcheck_enabled;
             main_process::spellcheck::init(spellcheck_enabled, cx);
             stores::channel_store::init(cx);
+            stores::voice_store::init(cx);
             stores::game_store::init(cx);
             stores::query_client::init(cx);
             stores::post_store::init(cx);

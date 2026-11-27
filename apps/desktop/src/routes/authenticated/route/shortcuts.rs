@@ -1,6 +1,7 @@
 use super::*;
 
 use crate::components::quick_switcher::{QuickSwitcher, QuickSwitcherEvent};
+use crate::stores::announcer_store;
 use mutualzz_client::keyboard_shortcuts::ShortcutId;
 
 impl ChatView {
@@ -29,7 +30,28 @@ impl ChatView {
             }
             ShortcutId::NextUnreadChannel => self.go_to_adjacent_unread_channel(1, window, cx),
             ShortcutId::PreviousUnreadChannel => self.go_to_adjacent_unread_channel(-1, window, cx),
-            ShortcutId::ToggleMute | ShortcutId::ToggleDeafen | ShortcutId::DisconnectVoice => {}
+            ShortcutId::ToggleMute | ShortcutId::ToggleDeafen | ShortcutId::DisconnectVoice => {
+                self.run_voice_shortcut(id, cx)
+            }
+        }
+    }
+
+    pub(crate) fn run_voice_shortcut(&mut self, id: ShortcutId, cx: &mut Context<Self>) {
+        match id {
+            ShortcutId::ToggleMute => {
+                self.toggle_voice_mute(cx);
+                self.announce_mute_state(cx);
+            }
+            ShortcutId::ToggleDeafen => {
+                self.toggle_voice_deafen(cx);
+                self.announce_deafen_state(cx);
+            }
+            ShortcutId::DisconnectVoice
+                if self.state.read(cx).voice.current_channel_id().is_some() =>
+            {
+                self.leave_voice(cx);
+            }
+            _ => {}
         }
     }
 
@@ -39,14 +61,47 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let channel_id = self
-            .state
-            .read(cx)
+        let state = self.state.read(cx);
+        let Some((channel_id, searchable_name)) = state
             .adjacent_unread_channel(self.selected_channel_id.as_deref(), direction)
-            .map(|channel| channel.id.clone());
-        if let Some(channel_id) = channel_id {
-            self.open_channel_by_id(&channel_id, window, cx);
+            .map(|channel| {
+                (
+                    channel.id.clone(),
+                    state.channel_searchable_name(channel).unwrap_or_default(),
+                )
+            })
+        else {
+            announcer_store::announce(t("common:announce.noUnread"), cx);
+            return;
+        };
+        self.open_channel_by_id(&channel_id, window, cx);
+        announcer_store::announce(searchable_name, cx);
+    }
+
+    fn announce_mute_state(&self, cx: &mut Context<Self>) {
+        let voice = &self.state.read(cx).voice;
+        if voice.space_mute {
+            return;
         }
+        let key = if voice.self_mute {
+            "common:announce.muted"
+        } else {
+            "common:announce.unmuted"
+        };
+        announcer_store::announce(t(key), cx);
+    }
+
+    fn announce_deafen_state(&self, cx: &mut Context<Self>) {
+        let voice = &self.state.read(cx).voice;
+        if voice.space_deaf {
+            return;
+        }
+        let key = if voice.self_deaf {
+            "common:announce.deafened"
+        } else {
+            "common:announce.undeafened"
+        };
+        announcer_store::announce(t(key), cx);
     }
 
     fn toggle_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {

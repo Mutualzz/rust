@@ -1,5 +1,15 @@
 use super::*;
+use crate::stores::announcer_store;
 use mutualzz_i18n::{t, t_args};
+
+fn announce_after(task: Task<bool>, text: String, cx: &mut Context<MessagePane>) {
+    cx.spawn(async move |_pane, cx| {
+        if task.await {
+            cx.update(|cx| announcer_store::announce(text, cx));
+        }
+    })
+    .detach();
+}
 
 impl MessagePane {
     pub fn remeasure_messages(&mut self, cx: &mut Context<Self>) {
@@ -336,7 +346,7 @@ pub(super) fn is_same_local_day(previous: &str, current: &str) -> bool {
     }
 }
 
-pub(super) fn date_separator_label(created_at: &str, today: NaiveDate) -> Option<String> {
+pub(crate) fn date_separator_label(created_at: &str, today: NaiveDate) -> Option<String> {
     let date = local_timestamp(created_at)?.date_naive();
     if date == today {
         return Some(t("chat:dateSeparator.today").to_owned());
@@ -453,6 +463,15 @@ impl MessagePane {
         match keystroke.key.as_str() {
             "r" => {
                 self.begin_reply(message.id.clone(), cx);
+                let author_name = message
+                    .author
+                    .as_ref()
+                    .map(|author| author.display_name().to_owned())
+                    .unwrap_or_default();
+                announcer_store::announce(
+                    t_args("chat:announce.replyingTo", &[("name", &author_name)]),
+                    cx,
+                );
                 true
             }
             "e" => {
@@ -470,7 +489,15 @@ impl MessagePane {
             "b" => {
                 if let Some(chat) = self.chat_view.upgrade() {
                     let client_state = chat.read(cx).client_state().clone();
-                    crate::stores::inbox_store::toggle_bookmark(&client_state, &message.id, cx);
+                    let was_bookmarked = client_state.read(cx).inbox.bookmarks.has(&message.id);
+                    let toggled =
+                        crate::stores::inbox_store::toggle_bookmark(&client_state, &message.id, cx);
+                    let key = if was_bookmarked {
+                        "chat:announce.bookmarkRemoved"
+                    } else {
+                        "chat:announce.bookmarked"
+                    };
+                    announce_after(toggled, t(key), cx);
                 }
                 true
             }
@@ -478,7 +505,14 @@ impl MessagePane {
                 if !self.channel_allows(PERMISSION_PIN_MESSAGES, cx) {
                     return false;
                 }
-                self.toggle_pinned(message.id.clone(), !message.pinned, cx);
+                let pinned = !message.pinned;
+                let toggled = self.toggle_pinned(message.id.clone(), pinned, cx);
+                let key = if pinned {
+                    "chat:announce.pinned"
+                } else {
+                    "chat:announce.unpinned"
+                };
+                announce_after(toggled, t(key), cx);
                 true
             }
             _ => false,
@@ -523,7 +557,8 @@ impl MessagePane {
                 if let Some(next) = next {
                     self.focus_message_at(indices[next], cx);
                 }
-                self.delete_message(focused_id, cx);
+                let deleted = self.delete_message(focused_id, cx);
+                announce_after(deleted, t("chat:announce.deleted"), cx);
                 return;
             }
             if self.run_message_action(event, &focused_id, window, cx) {

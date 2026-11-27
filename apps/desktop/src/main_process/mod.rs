@@ -1,5 +1,6 @@
 pub mod autostart;
 pub mod badge;
+pub mod global_shortcuts;
 pub mod media;
 #[cfg(windows)]
 mod native_icon;

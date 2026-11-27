@@ -47,6 +47,8 @@ impl ChatView {
         let chat_view = cx.weak_entity();
         let client_state = self.state.clone();
         self.selected_channel_id = Some(channel_id.clone());
+        self.voice_selected_tile = None;
+        self.voice_chat_open = false;
         self.message_pane = Some(cx.new(|cx| {
             MessagePane::new(
                 OpenChannel {
@@ -180,11 +182,26 @@ impl ChatView {
                     space_home(space_id)
                 }
             }
+            AppRoute::SpaceBridge {
+                space_id,
+                bridge_id,
+            } => Some(if state.spaces.iter().any(|space| space.id == space_id) {
+                AppRoute::SpaceBridge {
+                    space_id,
+                    bridge_id,
+                }
+            } else {
+                AppRoute::MeBridges(Some(bridge_id))
+            }),
+            AppRoute::MeBridges(bridge_id) => Some(AppRoute::MeBridges(bridge_id)),
             AppRoute::Avatar(method) => Some(AppRoute::Avatar(method)),
             AppRoute::UserProfile(username) => Some(AppRoute::UserProfile(username)),
             AppRoute::ProfileEditor => Some(AppRoute::ProfileEditor),
             AppRoute::ThemeCreator => Some(AppRoute::ThemeCreator),
             AppRoute::Onboarding => Some(AppRoute::Onboarding),
+            AppRoute::Support => Some(AppRoute::Support),
+            AppRoute::SupportTickets { new } => Some(AppRoute::SupportTickets { new }),
+            AppRoute::SupportTicket(ticket_id) => Some(AppRoute::SupportTicket(ticket_id)),
             AppRoute::Staff(page) => state
                 .current_user
                 .as_ref()
@@ -203,6 +220,34 @@ impl ChatView {
             AppRoute::Avatar(method) => Some(*method),
             _ => None,
         };
+        self.selected_bridge_id = match route {
+            AppRoute::SpaceBridge { bridge_id, .. } | AppRoute::MeBridges(Some(bridge_id)) => {
+                Some(bridge_id.clone())
+            }
+            _ => None,
+        };
+        self.me_bridges_index = matches!(route, AppRoute::MeBridges(None));
+        let keeps_bridge_pane = self
+            .bridge_pane
+            .as_ref()
+            .zip(self.selected_bridge_id.as_ref())
+            .is_some_and(|(pane, bridge_id)| pane.read(cx).bridge_id() == bridge_id);
+        if !keeps_bridge_pane {
+            self.bridge_pane = self.selected_bridge_id.clone().map(|bridge_id| {
+                let rest = self.rest.clone();
+                let client_state = self.state.clone();
+                let chat_view = cx.weak_entity();
+                cx.new(|cx| {
+                    crate::components::views::bridge_chat_view::BridgeChatView::new(
+                        bridge_id,
+                        rest,
+                        client_state,
+                        chat_view,
+                        cx,
+                    )
+                })
+            });
+        }
         self.apply_feed_route(route, cx);
         self.profile_username = match route {
             AppRoute::UserProfile(username) => Some(username.clone()),
@@ -231,6 +276,7 @@ impl ChatView {
         }
         self.onboarding_active = matches!(route, AppRoute::Onboarding);
         self.apply_staff_route(route, cx);
+        self.apply_support_route(route, cx);
         self.apply_theme_creator_route(route, window, cx);
         self.profile_preview = std::mem::take(&mut self.profile_preview_requested)
             && matches!(route, AppRoute::UserProfile(_));
@@ -282,7 +328,14 @@ impl ChatView {
             | AppRoute::ProfileEditor
             | AppRoute::ThemeCreator
             | AppRoute::Onboarding
-            | AppRoute::Staff(_) => {}
+            | AppRoute::Staff(_)
+            | AppRoute::Support
+            | AppRoute::SupportTickets { .. }
+            | AppRoute::SupportTicket(_) => {}
+            AppRoute::MeBridges(_) => {
+                self.set_section(Section::DirectMessages);
+                self.clear_open_channel(cx);
+            }
             AppRoute::DirectMessagesHome => {
                 self.set_section(Section::DirectMessages);
                 self.clear_open_channel(cx);
@@ -313,7 +366,42 @@ impl ChatView {
                     .insert(space_id.clone(), channel_id.clone());
                 self.show_channel(channel_id, window, cx);
             }
+            AppRoute::SpaceBridge { space_id, .. } => {
+                self.set_section(Section::Space(space_id.clone()));
+                cx.update_global::<SpaceStore, _>(|store, _cx| {
+                    store.set_sidebar_tab(space_id, SpaceSidebarTab::Bridges)
+                });
+                self.clear_open_channel(cx);
+            }
         }
+    }
+
+    fn redirect_me_bridges(&self, bridge_id: Option<String>, cx: &mut App) -> Option<AppRoute> {
+        let state = self.state.read(cx);
+        let Some(bridge_id) = bridge_id else {
+            let most_recent_space_id = self.route_memory_space(cx);
+            let space_id = most_recent_space_id
+                .filter(|space_id| state.spaces.iter().any(|space| &space.id == space_id))
+                .or_else(|| state.spaces.first().map(|space| space.id.clone()))?;
+            cx.update_global::<SpaceStore, _>(|store, _cx| {
+                store.set_sidebar_tab(&space_id, SpaceSidebarTab::Bridges)
+            });
+            return Some(AppRoute::SpaceHome(space_id));
+        };
+        let space_id = state
+            .bridge_chat
+            .space_id_for(&bridge_id)
+            .map(str::to_owned)
+            .or_else(|| {
+                crate::stores::bridge_queries::bridges(cx)
+                    .iter()
+                    .find(|bridge| bridge.id == bridge_id)
+                    .map(|bridge| bridge.space_id.clone())
+            })?;
+        Some(AppRoute::SpaceBridge {
+            space_id,
+            bridge_id,
+        })
     }
 
     pub(crate) fn navigate(
@@ -322,6 +410,12 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let route = match route {
+            AppRoute::MeBridges(bridge_id) => self
+                .redirect_me_bridges(bridge_id.clone(), cx)
+                .unwrap_or(AppRoute::MeBridges(bridge_id)),
+            route => route,
+        };
         if let AppRoute::SpaceHome(space_id) = &route {
             let space_id = space_id.clone();
             cx.update_global::<SpaceStore, _>(|store, _cx| store.set_most_recent_space(&space_id));

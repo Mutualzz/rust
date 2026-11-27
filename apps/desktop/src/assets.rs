@@ -7,8 +7,11 @@ pub const TOAST_CLOSE_ICON: &str = "mutualzz-desktop/icons/toast/close.svg";
 pub const TOAST_ERROR_ICON: &str = "mutualzz-desktop/icons/toast/error.svg";
 pub const TOAST_SUCCESS_ICON: &str = "mutualzz-desktop/icons/toast/success.svg";
 pub const TOAST_INFO_ICON: &str = "mutualzz-desktop/icons/toast/info.svg";
+pub const TOAST_WARNING_ICON: &str = "mutualzz-desktop/icons/toast/warning.svg";
+pub const VOICE_SLASH_ICON: &str = "mutualzz-desktop/icons/voice/slash.svg";
+pub const VOICE_PHONE_HANGUP_ICON: &str = "mutualzz-desktop/icons/voice/phone_hangup.svg";
 
-const EMBEDDED_ASSETS: [(&str, &[u8]); 4] = [
+const EMBEDDED_ASSETS: [(&str, &[u8]); 7] = [
     (
         TOAST_CLOSE_ICON,
         include_bytes!("../assets/icons/toast/close.svg"),
@@ -24,6 +27,18 @@ const EMBEDDED_ASSETS: [(&str, &[u8]); 4] = [
     (
         TOAST_INFO_ICON,
         include_bytes!("../assets/icons/toast/info.svg"),
+    ),
+    (
+        TOAST_WARNING_ICON,
+        include_bytes!("../assets/icons/toast/warning.svg"),
+    ),
+    (
+        VOICE_SLASH_ICON,
+        include_bytes!("../assets/icons/voice/slash.svg"),
+    ),
+    (
+        VOICE_PHONE_HANGUP_ICON,
+        include_bytes!("../assets/icons/voice/phone_hangup.svg"),
     ),
 ];
 

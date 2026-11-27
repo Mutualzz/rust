@@ -31,13 +31,6 @@ pub fn cancel_recording(cx: &mut App) {
     cx.refresh_windows();
 }
 
-fn is_voice_shortcut(id: ShortcutId) -> bool {
-    matches!(
-        id,
-        ShortcutId::ToggleMute | ShortcutId::ToggleDeafen | ShortcutId::DisconnectVoice
-    )
-}
-
 fn shifted_symbol(keystroke: &Keystroke, shift_held: bool) -> Option<String> {
     let produced = keystroke.key_char.as_ref()?;
     let mut characters = produced.chars();
@@ -114,7 +107,7 @@ pub fn install(chat: WeakEntity<ChatView>, cx: &mut App) -> Subscription {
         let shortcuts = merge_keyboard_shortcuts(&cx.global::<AppStore>().keyboard_shortcuts);
         let matched = shortcuts.into_iter().find(|(id, hotkey)| {
             !hotkey.trim().is_empty()
-                && !is_voice_shortcut(*id)
+                && !crate::main_process::global_shortcuts::is_handled_globally(*id, cx)
                 && !(id.ignores_inputs() && in_input)
                 && (matches_key_press(&press, hotkey, platform)
                     || matches_key_press(&base_press, hotkey, platform))

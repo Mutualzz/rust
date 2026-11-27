@@ -10,6 +10,12 @@ const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MIN_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MAX_CHANNEL_LIST_WIDTH: f32 = 480.0;
 const DEFAULT_IDLE_THRESHOLD_MS: u64 = 300_000;
+pub const DEFAULT_DM_CALL_VIEW_HEIGHT: f32 = 320.0;
+pub const MIN_DM_CALL_VIEW_HEIGHT: f32 = 240.0;
+const MAX_DM_CALL_VIEW_HEIGHT: f32 = 560.0;
+pub const DEFAULT_VOICE_CHAT_WIDTH: f32 = 500.0;
+const MIN_VOICE_CHAT_WIDTH: f32 = 380.0;
+const MAX_VOICE_CHAT_WIDTH: f32 = 1000.0;
 pub const DEFAULT_SCREEN_SHARE_QUALITY: &str = "1080p30";
 pub const SCREEN_SHARE_QUALITY_OPTIONS: [(&str, &str); 5] = [
     ("720p15", "settings:desktop.screenShareQuality720p15"),
@@ -78,6 +84,8 @@ pub struct AppStore {
     pub spellcheck_enabled: bool,
     pub keyboard_shortcuts: BTreeMap<String, String>,
     pub voice_shortcuts_work_everywhere: bool,
+    pub dm_call_view_height: f32,
+    pub voice_chat_width: f32,
     pub onboarding_completed: bool,
     pub locale: Option<String>,
 }
@@ -102,6 +110,8 @@ impl Default for AppStore {
             spellcheck_enabled: true,
             keyboard_shortcuts: BTreeMap::new(),
             voice_shortcuts_work_everywhere: false,
+            dm_call_view_height: DEFAULT_DM_CALL_VIEW_HEIGHT,
+            voice_chat_width: DEFAULT_VOICE_CHAT_WIDTH,
             onboarding_completed: false,
             locale: None,
         }
@@ -214,6 +224,19 @@ impl AppStore {
                 .map(|(_name, application_id)| (*application_id).to_owned())
                 .collect()
         };
+        self.save();
+    }
+
+    pub fn set_voice_chat_width(&mut self, width: f32) {
+        self.voice_chat_width = width.clamp(MIN_VOICE_CHAT_WIDTH, MAX_VOICE_CHAT_WIDTH);
+    }
+
+    pub fn set_dm_call_view_height(&mut self, height: f32) {
+        self.dm_call_view_height = height.clamp(MIN_DM_CALL_VIEW_HEIGHT, MAX_DM_CALL_VIEW_HEIGHT);
+    }
+
+    pub fn set_voice_shortcuts_work_everywhere(&mut self, enabled: bool) {
+        self.voice_shortcuts_work_everywhere = enabled;
         self.save();
     }
 

@@ -34,7 +34,7 @@ pub struct SettingsSidebarProps {
     pub current_user: Option<User>,
     pub rest: RestClient,
     pub page_state: Entity<UserSettingsPage>,
-    pub on_close: SettingsAction,
+    pub on_open_support: SettingsAction,
     pub on_log_out: SettingsAction,
 }
 
@@ -148,7 +148,7 @@ pub fn user_settings_sidebar(props: SettingsSidebarProps, cx: &App) -> impl Into
     let danger = cx.theme().colors.danger;
     let current = *props.page_state.read(cx);
     let profile_state = props.page_state.clone();
-    let on_close = props.on_close.clone();
+    let on_open_support = props.on_open_support.clone();
     let on_log_out = props.on_log_out.clone();
 
     let profile_button = Button::new(
@@ -258,7 +258,7 @@ pub fn user_settings_sidebar(props: SettingsSidebarProps, cx: &App) -> impl Into
                     },
                 )
                 .start_decorator(Icon::new(IconName::Lifebuoy).weight(Weight::Fill))
-                .on_click(move |_event, window, cx| on_close(window, cx)),
+                .on_click(move |_event, window, cx| on_open_support(window, cx)),
             )
             .child(
                 Button::new(

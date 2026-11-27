@@ -8,7 +8,9 @@ use mutualzz_client::{MessageNotification, RestClient};
 use mutualzz_ui::ActiveTheme;
 use mutualzz_ui_core::{darken, dynamic_elevation, lighten, with_alpha};
 
-use crate::assets::{TOAST_CLOSE_ICON, TOAST_ERROR_ICON, TOAST_INFO_ICON, TOAST_SUCCESS_ICON};
+use crate::assets::{
+    TOAST_CLOSE_ICON, TOAST_ERROR_ICON, TOAST_INFO_ICON, TOAST_SUCCESS_ICON, TOAST_WARNING_ICON,
+};
 use crate::components::toast::message_toast::message_toast;
 
 const TOAST_DEFAULT_WIDTH: f32 = 320.0;
@@ -19,6 +21,7 @@ const ERROR_ICON_SATURATION: f32 = 0.78;
 const ERROR_ICON_LIGHTNESS: f32 = 0.57;
 const SUCCESS_ICON_COLOR: u32 = 0x07bc0c;
 const INFO_ICON_COLOR: u32 = 0x3498db;
+const WARNING_ICON_COLOR: u32 = 0xf1c40f;
 const AUTO_CLOSE: Duration = Duration::from_secs(5);
 const TOAST_PRIORITY: usize = 3;
 const CONTAINER_OFFSET: f32 = 16.0;
@@ -51,6 +54,7 @@ enum StatusKind {
     Error,
     Success,
     Info,
+    Warning,
 }
 
 enum ToastContent {
@@ -111,6 +115,32 @@ pub fn show_success(message: impl Into<String>, cx: &mut App) {
     };
     let message = message.into();
     host.update(cx, |host, cx| host.show_success(message, cx));
+}
+
+pub fn show_info(message: impl Into<String>, cx: &mut App) {
+    let Some(host) = cx
+        .try_global::<ActiveToastHost>()
+        .and_then(|active| active.0.upgrade())
+    else {
+        return;
+    };
+    let message = message.into();
+    host.update(cx, |host, cx| {
+        host.push_status(StatusKind::Info, message, None, AUTO_CLOSE, cx)
+    });
+}
+
+pub fn show_warning(message: impl Into<String>, cx: &mut App) {
+    let Some(host) = cx
+        .try_global::<ActiveToastHost>()
+        .and_then(|active| active.0.upgrade())
+    else {
+        return;
+    };
+    let message = message.into();
+    host.update(cx, |host, cx| {
+        host.push_status(StatusKind::Warning, message, None, AUTO_CLOSE, cx)
+    });
 }
 
 pub fn show_info_keyed(
@@ -298,6 +328,7 @@ impl Render for ToastHost {
                                 StatusKind::Error => TOAST_ERROR_ICON,
                                 StatusKind::Success => TOAST_SUCCESS_ICON,
                                 StatusKind::Info => TOAST_INFO_ICON,
+                                StatusKind::Warning => TOAST_WARNING_ICON,
                             })
                             .flex_none()
                             .size(px(TOAST_ICON_SIZE))
@@ -306,6 +337,7 @@ impl Render for ToastHost {
                                 StatusKind::Error => error_icon_color,
                                 StatusKind::Success => gpui::rgb(SUCCESS_ICON_COLOR).into(),
                                 StatusKind::Info => gpui::rgb(INFO_ICON_COLOR).into(),
+                                StatusKind::Warning => gpui::rgb(WARNING_ICON_COLOR).into(),
                             }),
                     )
                     .child(div().flex_1().min_w_0().child(message.clone()))

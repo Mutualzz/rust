@@ -31,6 +31,12 @@ pub fn set_commands(commands: UnboundedSender<GatewayCommand>, cx: &mut App) {
     cx.global_mut::<GatewayRequests>().commands = Some(commands);
 }
 
+pub fn send(command: GatewayCommand, cx: &App) {
+    if let Some(commands) = cx.global::<GatewayRequests>().commands.as_ref() {
+        let _ = commands.send(command);
+    }
+}
+
 pub fn request(opcode: Opcode, fields: Value, cx: &mut App) -> Task<Result<Value, String>> {
     let nonce = mutualzz_client::generate_snowflake();
     let receiver = register(&nonce, cx);

@@ -19,7 +19,7 @@ fn field<T: serde::de::DeserializeOwned>(ack: &Value, name: &str) -> Option<T> {
         .and_then(|value| serde_json::from_value(value.clone()).ok())
 }
 
-pub fn toggle_bookmark(state: &Entity<ClientState>, message_id: &str, cx: &mut App) {
+pub fn toggle_bookmark(state: &Entity<ClientState>, message_id: &str, cx: &mut App) -> Task<bool> {
     let was_bookmarked = state.read(cx).inbox.bookmarks.has(message_id);
     state.update(cx, |state, cx| {
         if was_bookmarked {
@@ -39,7 +39,7 @@ pub fn toggle_bookmark(state: &Entity<ClientState>, message_id: &str, cx: &mut A
     let message_id = message_id.to_owned();
     cx.spawn(async move |cx| {
         let Err(message) = task.await else {
-            return;
+            return true;
         };
         cx.update(|cx| {
             state.update(cx, |state, cx| {
@@ -52,8 +52,8 @@ pub fn toggle_bookmark(state: &Entity<ClientState>, message_id: &str, cx: &mut A
             });
             toast::show_error(error_message(message, "Couldn't update bookmark"), cx);
         });
+        false
     })
-    .detach();
 }
 
 pub fn schedule_reminder(

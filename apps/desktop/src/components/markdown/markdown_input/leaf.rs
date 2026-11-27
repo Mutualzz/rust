@@ -109,15 +109,26 @@ pub fn leaf_style(leaf: &InputLeaf, cx: &App) -> InputTextStyle {
         .effect
         .as_deref()
         .and_then(|effect| effect_paint(effect, None, cx))
-        .map(|paint| {
-            paint
-                .layers()
+        .map(|paint| match paint.kind {
+            TextEffectKind::Outline => paint
+                .outline_layers()
                 .into_iter()
                 .map(|(offset_x, offset_y, color)| TextLayer {
                     offset: point(px(offset_x), px(offset_y)),
                     color,
+                    blur: px(0.0),
                 })
-                .collect()
+                .collect(),
+            _ => paint
+                .text_shadows()
+                .into_iter()
+                .rev()
+                .map(|shadow| TextLayer {
+                    offset: point(shadow.offset_x, shadow.offset_y),
+                    color: shadow.color,
+                    blur: shadow.blur,
+                })
+                .collect(),
         })
         .unwrap_or_default();
     InputTextStyle {

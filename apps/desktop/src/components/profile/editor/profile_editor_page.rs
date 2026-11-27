@@ -1695,7 +1695,7 @@ pub fn profile_editor_page(
                 cx,
             ))
     });
-    if window.focused(cx).is_none() {
+    if crate::nothing_focused(window, cx) {
         window.focus(&focus_handle, cx);
     }
     let picker_modal =

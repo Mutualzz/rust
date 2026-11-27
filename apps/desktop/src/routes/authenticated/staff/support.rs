@@ -29,6 +29,7 @@ use crate::components::skeletons::list_row_skeleton::{
 };
 use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
 use crate::components::staff::{muted_text, spawn_staff_request};
+use crate::components::support::support_status_color;
 use crate::components::toast;
 use crate::routes::authenticated::ChatView;
 use crate::stores::query_client;
@@ -53,15 +54,6 @@ fn tickets_key(status: Option<&str>) -> QueryKey {
 
 fn ticket_key(ticket_id: &str) -> QueryKey {
     QueryKey::new(["staff-support-ticket".to_owned(), ticket_id.to_owned()])
-}
-
-fn support_status_color(status: &str) -> Color {
-    match status {
-        "open" => Color::Warning,
-        "awaiting_reply" => Color::Info,
-        "resolved" => Color::Success,
-        _ => Color::Neutral,
-    }
 }
 
 pub struct StaffSupport {

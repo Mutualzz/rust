@@ -1,6 +1,8 @@
 pub mod account_settings_store;
+pub mod announcer_store;
 pub mod app_store;
 pub mod blurred_image_store;
+pub mod bridge_queries;
 pub mod channel_store;
 pub mod client_state_store;
 pub mod custom_status_store;
@@ -28,5 +30,6 @@ pub mod sound_store;
 pub mod space_store;
 pub mod theme_creator_store;
 pub mod theme_store;
+pub mod voice_store;
 pub mod web_embed_store;
 pub mod zoom_store;

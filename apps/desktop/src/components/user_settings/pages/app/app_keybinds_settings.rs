@@ -10,19 +10,14 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 use crate::components::global_keyboard_shortcuts::{
     KeybindRecorder, cancel_recording, start_recording,
 };
-use crate::components::user_settings::settings_field::settings_section_described;
+use crate::components::user_settings::settings_field::{
+    settings_section_described, settings_toggle_row,
+};
+use crate::main_process::global_shortcuts;
 use crate::stores::app_store::AppStore;
 use mutualzz_ui::StyledNumerals;
 
 const VALUE_MIN_WIDTH: f32 = 96.0;
-const VISIBLE_SHORTCUTS: [ShortcutId; 6] = [
-    ShortcutId::QuickSwitcher,
-    ShortcutId::ShowShortcuts,
-    ShortcutId::ToggleMemberList,
-    ShortcutId::OpenSettings,
-    ShortcutId::NextUnreadChannel,
-    ShortcutId::PreviousUnreadChannel,
-];
 
 fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
     let theme = cx.theme().clone();
@@ -37,6 +32,8 @@ fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
         .map(|(_source, other)| other);
     let is_customized = is_keyboard_shortcut_customized(id, overrides);
     let warning = system_shortcut_warning(&hotkey, platform).filter(|_| !is_recording);
+    let is_taken_globally = cx.global::<AppStore>().voice_shortcuts_work_everywhere
+        && global_shortcuts::failures(cx).contains(&id);
     let value = if is_recording {
         t("settings:keybinds.pressKey").to_owned()
     } else if hotkey.trim().is_empty() {
@@ -76,7 +73,15 @@ fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
                         .typography(TypographyLevel::BodyXs)
                         .text_color(theme.colors.warning)
                         .child(warning.message())
-                })),
+                }))
+                .when(is_taken_globally && !is_recording, |column| {
+                    column.child(
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_color(theme.colors.danger)
+                            .child(t("settings:keybinds.globalTaken")),
+                    )
+                }),
         )
         .child(
             div()
@@ -153,7 +158,7 @@ fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
 
 pub fn app_keybinds_settings(_window: &mut Window, cx: &mut App) -> impl IntoElement {
     let muted = cx.theme().typography.colors.muted;
-    let mut rows: Vec<AnyElement> = VISIBLE_SHORTCUTS
+    let mut rows: Vec<AnyElement> = ShortcutId::ALL
         .iter()
         .map(|id| shortcut_row(*id, cx))
         .collect();
@@ -194,6 +199,20 @@ pub fn app_keybinds_settings(_window: &mut Window, cx: &mut App) -> impl IntoEle
             &t("settings:keybinds.title"),
             Some(&t("settings:keybinds.description")),
             vec![
+                settings_toggle_row(
+                    "keybinds-voice-everywhere",
+                    &t("settings:keybinds.voiceEverywhere.title"),
+                    Some(&t("settings:keybinds.voiceEverywhere.description")),
+                    cx.global::<AppStore>().voice_shortcuts_work_everywhere,
+                    |checked, window, cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.set_voice_shortcuts_work_everywhere(checked)
+                        });
+                        window.refresh();
+                    },
+                    cx,
+                )
+                .into_any_element(),
                 div()
                     .flex()
                     .flex_col()

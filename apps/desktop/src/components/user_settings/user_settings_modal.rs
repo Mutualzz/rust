@@ -45,12 +45,17 @@ pub struct UserSettingsModal {
     pub on_notifications_action: NotificationsHandler,
     pub privacy: PrivacyValues,
     pub on_privacy_action: PrivacyHandler,
+    pub voice_video:
+        crate::components::user_settings::pages::app::app_voice_video_settings::VoiceVideoValues,
+    pub on_voice_video_action:
+        crate::components::user_settings::pages::app::app_voice_video_settings::VoiceVideoHandler,
     pub on_toast: crate::components::user_settings::ToastHandler,
     pub on_previous_avatar_removed:
         crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved,
     pub on_open_avatar_studio:
         crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
     pub on_customize_profile: SettingsAction,
+    pub on_open_support: SettingsAction,
     pub on_discord_unlinked:
         crate::components::user_settings::pages::app::app_connections_settings::DiscordUnlinked,
     pub initial_page: UserSettingsPage,
@@ -123,7 +128,7 @@ impl RenderOnce for UserSettingsModal {
                     current_user: self.current_user,
                     rest: self.rest,
                     page_state,
-                    on_close: close.clone(),
+                    on_open_support: self.on_open_support,
                     on_log_out: log_out,
                 },
                 cx,
@@ -140,6 +145,8 @@ impl RenderOnce for UserSettingsModal {
                     on_notifications_action: self.on_notifications_action,
                     privacy: self.privacy,
                     on_privacy_action: self.on_privacy_action,
+                    voice_video: self.voice_video,
+                    on_voice_video_action: self.on_voice_video_action,
                     on_toast: self.on_toast,
                     rest: content_rest,
                     current_user: content_user,

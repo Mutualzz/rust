@@ -4,8 +4,8 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, FontWeight, ObjectFit, Window, div, img, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui::{
-    ButtonColor, IconButton, IconButtonProps, StyledTypography, Tooltip, TooltipPlacement,
-    TooltipProps,
+    ActiveTheme, ButtonColor, IconButton, IconButtonProps, StyledTypography, Tooltip,
+    TooltipPlacement, TooltipProps,
 };
 use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 
@@ -20,6 +20,76 @@ const ACTION_GAP: f32 = 10.0;
 const CIRCLE_RADIUS: f32 = 9999.0;
 
 pub type DmHeaderAction = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type DmCallAction = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+pub struct DmCallHeader {
+    pub call_active: bool,
+    pub in_this_call: bool,
+    pub ringing_for_me: bool,
+    pub outgoing: bool,
+    pub participant_count: usize,
+    pub expanded: bool,
+    pub on_toggle_expanded: DmHeaderAction,
+    pub on_call: DmCallAction,
+}
+
+impl DmCallHeader {
+    fn status(&self) -> Option<String> {
+        if !self.call_active {
+            return None;
+        }
+        let status = if self.ringing_for_me {
+            t("chat:call.incoming")
+        } else if self.outgoing {
+            t("chat:call.calling")
+        } else if self.in_this_call {
+            t("chat:call.inCall")
+        } else {
+            t("chat:call.active")
+        };
+        Some(if self.participant_count > 0 {
+            format!("{status} · {}", self.participant_count)
+        } else {
+            status
+        })
+    }
+}
+
+fn call_button(call: &DmCallHeader, cx: &App) -> AnyElement {
+    let defaults = icon_button::default_props(cx);
+    let tooltip = if call.in_this_call {
+        t("chat:call.inCall")
+    } else if call.call_active {
+        t("chat:call.join")
+    } else {
+        t("chat:call.start")
+    };
+    let on_call = call.on_call.clone();
+    Tooltip::new(
+        "dm-call-tooltip",
+        TooltipProps {
+            placement: TooltipPlacement::Bottom,
+            ..crate::components::tooltip::props(&tooltip)
+        },
+    )
+    .child(
+        IconButton::new(
+            "dm-call",
+            Icon::new(IconName::Phone).weight(Weight::Fill),
+            IconButtonProps {
+                color: if call.call_active || call.in_this_call {
+                    ButtonColor::from(Color::Success)
+                } else {
+                    defaults.color
+                },
+                disabled: call.in_this_call,
+                ..defaults
+            },
+        )
+        .on_click(move |event, window, cx| on_call(event.modifiers().shift, window, cx)),
+    )
+    .into_any_element()
+}
 
 pub fn dm_avatar(data: &DmViewData, size: f32, cx: &App) -> AnyElement {
     if !data.is_group {
@@ -44,7 +114,7 @@ pub fn dm_avatar(data: &DmViewData, size: f32, cx: &App) -> AnyElement {
     }
 }
 
-fn header_action(
+pub(crate) fn header_action(
     id: &'static str,
     tooltip: &str,
     icon: IconName,
@@ -83,9 +153,12 @@ pub fn dm_channel_header(
     member_list_visible: bool,
     on_toggle_member_list: DmHeaderAction,
     on_add_to_group: DmHeaderAction,
+    call: DmCallHeader,
     search: gpui::AnyElement,
     cx: &App,
 ) -> impl IntoElement {
+    let call_status = call.status();
+    let muted = cx.theme().typography.colors.muted;
     div()
         .flex()
         .flex_row()
@@ -94,7 +167,12 @@ pub fn dm_channel_header(
         .w_full()
         .flex_none()
         .px(theme_spacing(2.5))
-        .h(px(DM_HEADER_HEIGHT))
+        .when(call_status.is_some(), |header| {
+            header.py(theme_spacing(1.0))
+        })
+        .when(call_status.is_none(), |header| {
+            header.h(px(DM_HEADER_HEIGHT))
+        })
         .min_h(px(DM_HEADER_HEIGHT))
         .child(
             div()
@@ -106,12 +184,22 @@ pub fn dm_channel_header(
                 .min_w_0()
                 .child(dm_avatar(data, DM_AVATAR_SIZE, cx))
                 .child(
-                    div().flex().flex_col().min_w_0().child(
-                        div()
-                            .typography(TypographyLevel::LabelSm)
-                            .font_weight(FontWeight::BOLD)
-                            .child(data.title.clone()),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .typography(TypographyLevel::LabelSm)
+                                .font_weight(FontWeight::BOLD)
+                                .child(data.title.clone()),
+                        )
+                        .children(call_status.map(|status| {
+                            div()
+                                .typography(TypographyLevel::BodyXs)
+                                .text_color(muted)
+                                .child(status)
+                        })),
                 ),
         )
         .child(
@@ -121,6 +209,22 @@ pub fn dm_channel_header(
                 .flex_none()
                 .items_center()
                 .gap(px(ACTION_GAP))
+                .when(call.call_active, |actions| {
+                    let on_toggle = call.on_toggle_expanded.clone();
+                    actions.child(
+                        IconButton::new(
+                            "dm-call-expand",
+                            Icon::new(if call.expanded {
+                                IconName::CaretUp
+                            } else {
+                                IconName::CaretDown
+                            }),
+                            icon_button::default_props(cx),
+                        )
+                        .on_click(move |_event, window, cx| on_toggle(window, cx)),
+                    )
+                })
+                .child(call_button(&call, cx))
                 .when(data.is_group, |actions| {
                     actions
                         .child(header_action(

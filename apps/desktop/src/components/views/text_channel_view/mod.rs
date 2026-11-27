@@ -1,7 +1,9 @@
+mod dm_call;
 pub(crate) mod message;
 mod message_input;
-mod message_list;
+pub(crate) mod message_list;
 mod typing_indicator;
+mod voice_chat;
 
 use crate::components::context_menu::ContextMenu;
 use crate::components::context_menu::message_context_menu::{
@@ -204,6 +206,8 @@ pub struct MessagePane {
     current_user_id: Option<String>,
     rest: RestClient,
     chat_view: WeakEntity<crate::routes::authenticated::ChatView>,
+    dm_call_expanded: bool,
+    dm_call_signal: (bool, bool, bool),
     context_menu: Entity<ContextMenu>,
     messages: ChannelMessages,
     list_state: ListState,
@@ -530,6 +534,8 @@ impl MessagePane {
             current_user_id,
             rest,
             chat_view,
+            dm_call_expanded: true,
+            dm_call_signal: (false, false, false),
             context_menu,
             list_state,
             load_state: LoadState::Loading,
@@ -710,7 +716,7 @@ impl MessagePane {
         message_id: String,
         pinned: bool,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Task<bool> {
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let request_id = message_id.clone();
@@ -720,7 +726,7 @@ impl MessagePane {
         });
         cx.spawn(async move |pane, cx| {
             if request.await.is_err() {
-                return;
+                return false;
             }
             let _ = pane.update(cx, |pane, cx| {
                 crate::routes::authenticated::invalidate_channel_pins(&pane.channel_id, cx);
@@ -735,8 +741,8 @@ impl MessagePane {
                     pane.apply_event(MessageEvent::Updated(message), cx);
                 }
             });
+            true
         })
-        .detach();
     }
 
     pub(crate) fn open_message_report(&mut self, message_id: String, cx: &mut Context<Self>) {
@@ -1026,27 +1032,32 @@ impl MessagePane {
         }
     }
 
-    pub(crate) fn delete_message(&mut self, message_id: String, cx: &mut Context<Self>) {
+    pub(crate) fn delete_message(
+        &mut self,
+        message_id: String,
+        cx: &mut Context<Self>,
+    ) -> Task<bool> {
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let request = Tokio::spawn_result(cx, async move {
             rest.delete_message(&channel_id, &message_id).await
         });
         cx.spawn(async move |pane, cx| {
-            if let Err(error) = request.await {
-                let _ = pane.update(cx, |pane, cx| {
-                    pane.send_error = Some(
-                        t_args(
-                            "chat:message.deleteFailed",
-                            &[("error", &format!("{error:#}"))],
-                        )
-                        .into(),
-                    );
-                    cx.notify();
-                });
-            }
+            let Err(error) = request.await else {
+                return true;
+            };
+            let _ = pane.update(cx, |pane, cx| {
+                pane.send_error = Some(
+                    t_args(
+                        "chat:message.deleteFailed",
+                        &[("error", &format!("{error:#}"))],
+                    )
+                    .into(),
+                );
+                cx.notify();
+            });
+            false
         })
-        .detach();
     }
 }
 
@@ -1128,9 +1139,12 @@ impl Render for MessagePane {
         });
         let colors = cx.theme().colors;
         let text_colors = cx.theme().typography.colors;
+        let voice_chat_header = self.voice_chat_header(window, cx);
+        let is_voice_chat = voice_chat_header.is_some();
         let member_list_data = self
             .chat_view
             .upgrade()
+            .filter(|_chat| !is_voice_chat)
             .filter(|chat| chat.read(cx).member_list_visible(cx))
             .and_then(|chat| chat.read(cx).member_list_data(cx))
             .map(|data| crate::components::member_list::MemberListData {
@@ -1145,6 +1159,9 @@ impl Render for MessagePane {
             .upgrade()
             .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx));
         let is_dm_view = dm_data.is_some();
+        let mut dm_call = dm_data
+            .as_ref()
+            .map(|data| self.dm_call_parts(data, window, cx));
         let channel_search = self.channel_search.clone();
         let mut search_panel =
             Some(channel_search.update(cx, |search, cx| search.panel_element(window, cx)));
@@ -1158,42 +1175,51 @@ impl Render for MessagePane {
         } else {
             None
         };
-        let dm_header = dm_data.as_ref().map(|data| {
-            let toggle_pane = cx.weak_entity();
-            paper(
-                PaperProps {
-                    elevation: crate::components::paper::embossed(5, 0),
-                    ..paper::default_props()
-                },
-                cx,
-            )
-            .shadow_none()
-            .border_l_0()
-            .border_r_0()
-            .border_t_0()
-            .flex_col()
-            .flex_none()
-            .overflow_hidden()
-            .child(dm_channel_header(
-                data,
-                member_list_visible_for_dm(&self.chat_view, cx),
-                Rc::new(move |_window, cx| {
-                    let _ = toggle_pane.update(cx, |pane, cx| pane.toggle_member_list(cx));
-                }),
-                {
-                    let channel_id = self.channel_id.clone();
-                    Rc::new(move |_window, cx| {
-                        crate::routes::authenticated::open_group_dm_add_recipient(
-                            channel_id.clone(),
-                            cx,
-                        )
-                    })
-                },
-                dm_search_panel.unwrap_or_else(|| div().into_any_element()),
-                cx,
-            ))
-            .into_any_element()
-        });
+        let dm_header =
+            dm_data
+                .as_ref()
+                .zip(dm_call.take())
+                .map(|(data, (call_header, call_view))| {
+                    let toggle_pane = cx.weak_entity();
+                    let call_view = call_view.map(|view| {
+                        crate::components::dm_channel::dm_call_view::dm_call_view(view, window, cx)
+                    });
+                    paper(
+                        PaperProps {
+                            elevation: crate::components::paper::embossed(5, 0),
+                            ..paper::default_props()
+                        },
+                        cx,
+                    )
+                    .shadow_none()
+                    .border_l_0()
+                    .border_r_0()
+                    .border_t_0()
+                    .flex_col()
+                    .flex_none()
+                    .overflow_hidden()
+                    .child(dm_channel_header(
+                        data,
+                        member_list_visible_for_dm(&self.chat_view, cx),
+                        Rc::new(move |_window, cx| {
+                            let _ = toggle_pane.update(cx, |pane, cx| pane.toggle_member_list(cx));
+                        }),
+                        {
+                            let channel_id = self.channel_id.clone();
+                            Rc::new(move |_window, cx| {
+                                crate::routes::authenticated::open_group_dm_add_recipient(
+                                    channel_id.clone(),
+                                    cx,
+                                )
+                            })
+                        },
+                        call_header,
+                        dm_search_panel.unwrap_or_else(|| div().into_any_element()),
+                        cx,
+                    ))
+                    .children(call_view)
+                    .into_any_element()
+                });
         let dm_member_list = dm_data
             .as_ref()
             .filter(|data| {
@@ -1327,7 +1353,8 @@ impl Render for MessagePane {
                 }
             }))
             .when_some(dm_header, |view, header| view.child(header))
-            .when(!is_dm_view, |view| {
+            .when_some(voice_chat_header, |view, header| view.child(header))
+            .when(!is_dm_view && !is_voice_chat, |view| {
                 view.child(
                 paper(PaperProps {
             elevation: crate::components::paper::embossed(5, 0),

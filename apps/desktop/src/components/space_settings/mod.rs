@@ -1,6 +1,7 @@
 mod bans;
 mod expressions;
 mod invites;
+pub mod minecraft_bridge;
 mod profile;
 pub mod role_add_members;
 mod role_edit;
@@ -51,6 +52,7 @@ const CATEGORY_DIVIDER_OPACITY: f32 = 0.25;
 pub enum SpaceSettingsPage {
     Profile,
     Theme,
+    MinecraftBridge,
     Roles,
     Invites,
     Expressions,
@@ -60,6 +62,7 @@ pub enum SpaceSettingsPage {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SpaceSettingsCategory {
     General,
+    Integrations,
     People,
     Moderation,
 }
@@ -69,6 +72,7 @@ impl SpaceSettingsPage {
         match self {
             SpaceSettingsPage::Profile => t("space:nav.pages.profile"),
             SpaceSettingsPage::Theme => t("space:nav.pages.theme"),
+            SpaceSettingsPage::MinecraftBridge => t("space:nav.pages.minecraftBridge"),
             SpaceSettingsPage::Roles => t("space:nav.pages.roles"),
             SpaceSettingsPage::Invites => t("space:nav.pages.invites"),
             SpaceSettingsPage::Expressions => t("space:nav.pages.expressions"),
@@ -80,6 +84,7 @@ impl SpaceSettingsPage {
         match self {
             SpaceSettingsPage::Profile => IconName::PaintBrush,
             SpaceSettingsPage::Theme => IconName::Palette,
+            SpaceSettingsPage::MinecraftBridge => IconName::Cube,
             SpaceSettingsPage::Roles => IconName::TreeStructure,
             SpaceSettingsPage::Invites => IconName::PaperPlaneTilt,
             SpaceSettingsPage::Expressions => IconName::Smiley,
@@ -89,9 +94,10 @@ impl SpaceSettingsPage {
 
     fn permissions(self) -> &'static [u64] {
         match self {
-            SpaceSettingsPage::Profile | SpaceSettingsPage::Theme | SpaceSettingsPage::Invites => {
-                &[PERMISSION_MANAGE_SPACE]
-            }
+            SpaceSettingsPage::Profile
+            | SpaceSettingsPage::Theme
+            | SpaceSettingsPage::MinecraftBridge
+            | SpaceSettingsPage::Invites => &[PERMISSION_MANAGE_SPACE],
             SpaceSettingsPage::Roles => &[PERMISSION_MANAGE_ROLES],
             SpaceSettingsPage::Expressions => {
                 &[PERMISSION_MANAGE_EXPRESSIONS, PERMISSION_CREATE_EXPRESSIONS]
@@ -106,8 +112,9 @@ impl SpaceSettingsPage {
 }
 
 impl SpaceSettingsCategory {
-    pub const ALL: [SpaceSettingsCategory; 3] = [
+    pub const ALL: [SpaceSettingsCategory; 4] = [
         SpaceSettingsCategory::General,
+        SpaceSettingsCategory::Integrations,
         SpaceSettingsCategory::People,
         SpaceSettingsCategory::Moderation,
     ];
@@ -115,6 +122,7 @@ impl SpaceSettingsCategory {
     pub fn title(self) -> String {
         match self {
             SpaceSettingsCategory::General => t("space:nav.categories.general"),
+            SpaceSettingsCategory::Integrations => t("space:nav.categories.integrations"),
             SpaceSettingsCategory::People => t("space:nav.categories.people"),
             SpaceSettingsCategory::Moderation => t("space:nav.categories.moderation"),
         }
@@ -125,6 +133,7 @@ impl SpaceSettingsCategory {
             SpaceSettingsCategory::General => {
                 &[SpaceSettingsPage::Profile, SpaceSettingsPage::Theme]
             }
+            SpaceSettingsCategory::Integrations => &[SpaceSettingsPage::MinecraftBridge],
             SpaceSettingsCategory::People => &[
                 SpaceSettingsPage::Roles,
                 SpaceSettingsPage::Invites,
@@ -193,6 +202,7 @@ pub struct SpaceSettingsModal {
     reordering_roles: bool,
     role_sortable: crate::components::sortable::SortableList,
     expressions_state: Entity<ExpressionsPageState>,
+    minecraft_bridge: Entity<minecraft_bridge::MinecraftBridgeSettings>,
     space_themes_requested: bool,
     setting_space_theme: bool,
     _invite_ticker: Task<()>,
@@ -261,6 +271,20 @@ impl SpaceSettingsModal {
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:bans.searchPlaceholder")));
         let cropper = cx.new(|_cx| ImageCropperState::new());
         let expressions_state = cx.new(|_cx| ExpressionsPageState::default());
+        let minecraft_bridge = {
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|cx| {
+                minecraft_bridge::MinecraftBridgeSettings::new(
+                    space_id,
+                    rest,
+                    client_state,
+                    window,
+                    cx,
+                )
+            })
+        };
         let role_search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:roles.searchPlaceholder")));
         let role_name = cx.new(InputState::new);
@@ -363,6 +387,7 @@ impl SpaceSettingsModal {
             reordering_roles: false,
             role_sortable: roles::role_sortable(),
             expressions_state,
+            minecraft_bridge,
             space_themes_requested: false,
             setting_space_theme: false,
             _invite_ticker: invite_ticker,
@@ -394,6 +419,7 @@ impl SpaceSettingsModal {
             SpaceSettingsPage::Bans => self.ensure_bans(cx),
             SpaceSettingsPage::Theme => self.ensure_space_themes(cx),
             SpaceSettingsPage::Profile
+            | SpaceSettingsPage::MinecraftBridge
             | SpaceSettingsPage::Roles
             | SpaceSettingsPage::Expressions => {}
         }
@@ -559,6 +585,7 @@ impl Render for SpaceSettingsModal {
         let body = match page {
             SpaceSettingsPage::Profile => self.profile_page(window, cx),
             SpaceSettingsPage::Theme => self.theme_page(window, cx),
+            SpaceSettingsPage::MinecraftBridge => self.minecraft_bridge.clone().into_any_element(),
             SpaceSettingsPage::Roles => self.roles_page(window, cx),
             SpaceSettingsPage::Invites => self.invites_page(window, cx),
             SpaceSettingsPage::Expressions => self.expressions_page(window, cx),

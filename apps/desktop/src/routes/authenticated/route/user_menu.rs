@@ -10,12 +10,14 @@ use super::*;
 use crate::components::context_item::ContextItem;
 use crate::components::context_menu::{ContextMenuElement, ContextMenuEntry, ContextSubmenu};
 use crate::components::modals::report_content_modal::{ReportClosed, ReportContentModal};
+use crate::stores::voice_store::VoiceStore;
 use mutualzz_client::MemberListRow;
 use mutualzz_client::permissions::{
     PERMISSION_ADMINISTRATOR, PERMISSION_BAN_MEMBERS, PERMISSION_KICK_MEMBERS,
     PERMISSION_MANAGE_NICKNAMES, PERMISSION_MANAGE_ROLES,
 };
 use mutualzz_client::permissions::{PERMISSION_CREATE_INVITES, has_permission};
+use mutualzz_client::voice::MAX_USER_VOICE_VOLUME;
 use mutualzz_client::{ManageCheck, RoleHierarchy, can_manage_member, roles_by_hierarchy};
 use mutualzz_ui::{ButtonColor, StyledTypography};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel};
@@ -152,11 +154,33 @@ fn role_row(
         .children(trailing)
         .into_any_element()
 }
+const VOICE_MIX_ITEM_RADIUS: f32 = 6.0;
+const VOICE_VOLUME_ITEM_MIN_WIDTH: f32 = 220.0;
+
+fn voice_mix_item(id: &'static str, cx: &App) -> mutualzz_ui::Button {
+    mutualzz_ui::Button::new(
+        id,
+        "",
+        mutualzz_ui::ButtonProps {
+            variant: mutualzz_ui_core::Variant::Plain,
+            color: ButtonColor::from(Color::Primary),
+            text_color: Some(mutualzz_ui_core::ColorValue::Custom(
+                cx.theme().typography.colors.primary,
+            )),
+            size: SizeValue::Size(Size::Sm),
+            shape: mutualzz_ui_core::ShapeValue::Radius(VOICE_MIX_ITEM_RADIUS),
+            horizontal_align: mutualzz_ui::HorizontalAlign::Left,
+            full_width: true,
+            ..mutualzz_ui::ButtonProps::default()
+        },
+    )
+}
+
 const INVITE_SUBMENU_MAX_HEIGHT: f32 = 240.0;
 const SPACE_INVITE_TYPE: u8 = 0;
 const MENU_ELEVATION_EMBOSSED: u8 = 5;
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct MenuSpaceMember {
     pub space_id: String,
     pub nickname: Option<String>,
@@ -592,6 +616,49 @@ impl ChatView {
         {
             entries.push(ContextMenuEntry::Submenu(roles));
         }
+        let in_same_voice_channel = target.space_member.as_ref().is_some_and(|space_member| {
+            let state = self.state.read(cx);
+            let current_channel_id = state
+                .voice
+                .target
+                .as_ref()
+                .map(|voice_target| voice_target.channel_id.as_str());
+            state.voice_states.get(&user_id).is_some_and(|voice_state| {
+                voice_state.space_id.as_deref() == Some(space_member.space_id.as_str())
+                    && voice_state.channel_id.is_some()
+                    && voice_state.channel_id.as_deref() == current_channel_id
+            })
+        });
+        if !is_self && in_same_voice_channel {
+            entries.push(ContextMenuEntry::Divider);
+            entries.extend(self.user_voice_mix_entries(&user_id, false, cx));
+        }
+        let (sharing_screen, watching_stream) = {
+            let video = &self.state.read(cx).voice.video;
+            (
+                !is_self && video.is_remote_screen_sharing(&user_id),
+                video.is_watching(&user_id),
+            )
+        };
+        if sharing_screen && in_same_voice_channel {
+            entries.push(ContextMenuEntry::Divider);
+            if watching_stream {
+                let stop_user_id = user_id.clone();
+                entries.push(ContextMenuEntry::Item(self.user_menu_item(
+                    &t("chat:voice.stopWatching"),
+                    cx,
+                    move |chat, _window, cx| chat.stop_watching_screen_share(&stop_user_id, cx),
+                )));
+                entries.extend(self.user_voice_mix_entries(&user_id, true, cx));
+            } else {
+                let watch_user_id = user_id.clone();
+                entries.push(ContextMenuEntry::Item(self.user_menu_item(
+                    &t("chat:voice.watchStream"),
+                    cx,
+                    move |chat, _window, cx| chat.watch_screen_share(&watch_user_id, cx),
+                )));
+            }
+        }
         if let Some(space_member) = target.space_member.as_ref()
             && !is_self
         {
@@ -650,6 +717,192 @@ impl ChatView {
             )));
         }
         (entries, unknown_membership)
+    }
+
+    fn user_voice_mix_entries(
+        &self,
+        user_id: &str,
+        stream: bool,
+        cx: &mut Context<Self>,
+    ) -> [ContextMenuEntry; 2] {
+        let mute_chat = cx.weak_entity();
+        let mute_user_id = user_id.to_owned();
+        let mute_row = ContextMenuEntry::Element(std::rc::Rc::new(move |menu, cx| {
+            let store = cx.global::<VoiceStore>();
+            let muted = if stream {
+                store.screen_mixes.is_muted(&mute_user_id)
+            } else {
+                store.mixes.is_muted(&mute_user_id)
+            };
+            let chat = mute_chat.clone();
+            let user_id = mute_user_id.clone();
+            voice_mix_item(
+                if stream {
+                    "context-voice-mute-stream"
+                } else {
+                    "context-voice-mute-user"
+                },
+                cx,
+            )
+            .content(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .items_center()
+                    .justify_between()
+                    .child(div().typography(TypographyLevel::BodyXs).child(if stream {
+                        t("chat:voice.controls.muteStream")
+                    } else {
+                        t("chat:voice.controls.muteUser")
+                    }))
+                    .child(mutualzz_ui::Checkbox::new(
+                        if stream {
+                            "context-voice-mute-stream-check"
+                        } else {
+                            "context-voice-mute-user-check"
+                        },
+                        mutualzz_ui::CheckboxProps {
+                            color: mutualzz_ui_core::ColorValue::Theme(Color::Neutral),
+                            checked: muted,
+                            ..mutualzz_ui::CheckboxProps::default()
+                        },
+                    )),
+            )
+            .on_click(move |_event, _window, cx| {
+                let _ = chat.update(cx, |chat, cx| {
+                    if stream {
+                        chat.toggle_screen_stream_muted(&user_id, cx)
+                    } else {
+                        chat.toggle_user_voice_muted(&user_id, cx)
+                    }
+                });
+                menu.update(cx, |_menu, cx| cx.notify());
+            })
+            .into_any_element()
+        }));
+
+        let volume_chat = cx.weak_entity();
+        let volume_user_id = user_id.to_owned();
+        let volume_row = ContextMenuEntry::Element(std::rc::Rc::new(move |menu, cx| {
+            let store = cx.global::<VoiceStore>();
+            let (muted, volume) = if stream {
+                (
+                    store.screen_mixes.is_muted(&volume_user_id),
+                    store.screen_mixes.volume(&volume_user_id),
+                )
+            } else {
+                (
+                    store.mixes.is_muted(&volume_user_id),
+                    store.mixes.volume(&volume_user_id),
+                )
+            };
+            let muted_color = cx.theme().typography.colors.muted;
+            let change_chat = volume_chat.clone();
+            let change_user_id = volume_user_id.clone();
+            let change_menu = menu.clone();
+            let commit_chat = volume_chat.clone();
+            let commit_user_id = volume_user_id.clone();
+            div()
+                .min_w(px(VOICE_VOLUME_ITEM_MIN_WIDTH))
+                .child(
+                    voice_mix_item(
+                        if stream {
+                            "context-voice-stream-volume"
+                        } else {
+                            "context-voice-user-volume"
+                        },
+                        cx,
+                    )
+                    .content(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .gap(theme_spacing(1.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(div().typography(TypographyLevel::BodyXs).child(
+                                        if stream {
+                                            t("chat:voice.controls.streamVolume")
+                                        } else {
+                                            t("chat:voice.controls.userVolume")
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .typography(TypographyLevel::BodyXs)
+                                            .text_color(muted_color)
+                                            .child(format!("{volume}%")),
+                                    ),
+                            )
+                            .child(
+                                mutualzz_ui::Slider::new(
+                                    if stream {
+                                        "context-voice-stream-volume-slider"
+                                    } else {
+                                        "context-voice-user-volume-slider"
+                                    },
+                                    mutualzz_ui::SliderProps {
+                                        color: mutualzz_ui_core::ColorValue::Theme(Color::Neutral),
+                                        min: 0.0,
+                                        max: MAX_USER_VOICE_VOLUME as f32,
+                                        disabled: muted,
+                                        ..mutualzz_ui::SliderProps::default()
+                                    },
+                                    volume as f32,
+                                )
+                                .on_change(move |value, _window, cx| {
+                                    let _ = change_chat.update(cx, |chat, cx| {
+                                        if stream {
+                                            chat.set_screen_stream_volume(
+                                                &change_user_id,
+                                                value,
+                                                false,
+                                                cx,
+                                            )
+                                        } else {
+                                            chat.set_user_voice_volume(
+                                                &change_user_id,
+                                                value,
+                                                false,
+                                                cx,
+                                            )
+                                        }
+                                    });
+                                    change_menu.update(cx, |_menu, cx| cx.notify());
+                                })
+                                .on_change_committed(
+                                    move |value, _window, cx| {
+                                        let _ = commit_chat.update(cx, |chat, cx| {
+                                            if stream {
+                                                chat.set_screen_stream_volume(
+                                                    &commit_user_id,
+                                                    value,
+                                                    true,
+                                                    cx,
+                                                )
+                                            } else {
+                                                chat.set_user_voice_volume(
+                                                    &commit_user_id,
+                                                    value,
+                                                    true,
+                                                    cx,
+                                                )
+                                            }
+                                        });
+                                    },
+                                ),
+                            ),
+                    ),
+                )
+                .into_any_element()
+        }));
+        [mute_row, volume_row]
     }
 
     fn roles_submenu(

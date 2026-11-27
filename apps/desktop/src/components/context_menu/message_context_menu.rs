@@ -39,7 +39,9 @@ pub struct MessageMenuTarget {
 fn delete_entry(message_id: String, pane: WeakEntity<MessagePane>) -> ContextMenuEntry {
     ContextMenuEntry::Item(
         ContextItem::new(t("chat:actions.deleteMessage"), move |_window, cx| {
-            let _ = pane.update(cx, |pane, cx| pane.delete_message(message_id.clone(), cx));
+            let _ = pane.update(cx, |pane, cx| {
+                pane.delete_message(message_id.clone(), cx).detach()
+            });
         })
         .color(Color::Danger)
         .end_icon(IconName::Trash, Weight::Fill),
@@ -151,7 +153,7 @@ pub fn message_context_menu(
                 },
                 move |_window, cx| {
                     let _ = pin_pane.update(cx, |pane, cx| {
-                        pane.toggle_pinned(pin_id.clone(), next_pinned, cx)
+                        pane.toggle_pinned(pin_id.clone(), next_pinned, cx).detach()
                     });
                 },
             )
@@ -177,7 +179,8 @@ pub fn message_context_menu(
                     t("chat:actions.bookmark")
                 },
                 move |_window, cx| {
-                    crate::stores::inbox_store::toggle_bookmark(&bookmark_state, &bookmark_id, cx);
+                    crate::stores::inbox_store::toggle_bookmark(&bookmark_state, &bookmark_id, cx)
+                        .detach();
                 },
             )
             .end_icon(

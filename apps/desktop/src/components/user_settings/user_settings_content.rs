@@ -25,6 +25,9 @@ use crate::components::user_settings::pages::app::app_notifications_settings::{
 use crate::components::user_settings::pages::app::app_privacy_settings::{
     PrivacyHandler, PrivacyProps, PrivacyValues, app_privacy_settings,
 };
+use crate::components::user_settings::pages::app::app_voice_video_settings::{
+    VoiceVideoHandler, VoiceVideoProps, VoiceVideoValues, app_voice_video_settings,
+};
 use crate::components::user_settings::user_settings_sidebar::SettingsAction;
 
 const HEADER_ELEVATION: u8 = 1;
@@ -61,6 +64,8 @@ pub struct SettingsPageData {
     pub on_notifications_action: NotificationsHandler,
     pub privacy: PrivacyValues,
     pub on_privacy_action: PrivacyHandler,
+    pub voice_video: VoiceVideoValues,
+    pub on_voice_video_action: VoiceVideoHandler,
     pub on_toast: crate::components::user_settings::ToastHandler,
     pub rest: RestClient,
     pub current_user: Option<mutualzz_protocol::User>,
@@ -252,6 +257,17 @@ pub fn user_settings_content(
                     rest: page_data.rest,
                     on_action: page_data.on_privacy_action,
                 },
+                cx,
+            )
+            .into_any_element(),
+        ),
+        UserSettingsPage::VoiceAndVideo => Some(
+            app_voice_video_settings(
+                VoiceVideoProps {
+                    values: page_data.voice_video,
+                    on_action: page_data.on_voice_video_action,
+                },
+                window,
                 cx,
             )
             .into_any_element(),

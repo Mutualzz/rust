@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, Div, HighlightStyle, Hsla, StyledText, div, hsla, prelude::*, px};
+use gpui::{
+    AnyElement, Div, HighlightStyle, Hsla, StyledText, TextShadow, div, hsla, prelude::*, px,
+};
 use mutualzz_ui_core::{hex, with_alpha};
 
 const DIAGONAL: f32 = std::f32::consts::FRAC_1_SQRT_2;
@@ -15,15 +17,8 @@ const RAINBOW_DURATION: Duration = Duration::from_millis(4000);
 const RAINBOW_STOPS: [&str; 7] = [
     "#ff4d4d", "#ffb84d", "#fff34d", "#4dff88", "#4dc3ff", "#b84dff", "#ff4d4d",
 ];
-const GLOW_RINGS: [(f32, f32); 3] = [(1.0, 0.25), (2.0, 0.15), (3.0, 0.08)];
-const NEON_RINGS: [(f32, f32); 6] = [
-    (1.0, 0.35),
-    (2.0, 0.2),
-    (4.0, 0.12),
-    (6.0, 0.08),
-    (9.0, 0.05),
-    (12.0, 0.03),
-];
+const GLOW_DEVIATION: f32 = 4.0;
+const NEON_DEVIATIONS: [f32; 3] = [2.0, 6.0, 14.0];
 const RING_DIRECTIONS: [(f32, f32); 8] = [
     (1.0, 0.0),
     (DIAGONAL, DIAGONAL),
@@ -144,26 +139,36 @@ impl EffectPaint {
         }
     }
 
-    pub fn layers(&self) -> Vec<(f32, f32, Hsla)> {
+    pub fn outline_layers(&self) -> Vec<(f32, f32, Hsla)> {
+        RING_DIRECTIONS
+            .iter()
+            .map(|(x, y)| {
+                (
+                    (x * OUTLINE_WIDTH).round(),
+                    (y * OUTLINE_WIDTH).round(),
+                    self.effect_color,
+                )
+            })
+            .collect()
+    }
+
+    pub fn text_shadows(&self) -> Vec<TextShadow> {
         match self.kind {
-            TextEffectKind::Rainbow | TextEffectKind::Shimmer => Vec::new(),
-            TextEffectKind::Shadow => vec![(
+            TextEffectKind::Shadow => vec![drop_shadow(
                 SHADOW_OFFSET,
-                SHADOW_OFFSET,
+                0.0,
                 with_alpha(self.effect_color, SHADOW_ALPHA),
             )],
-            TextEffectKind::Outline => RING_DIRECTIONS
-                .iter()
-                .map(|(x, y)| {
-                    (
-                        (x * OUTLINE_WIDTH).round(),
-                        (y * OUTLINE_WIDTH).round(),
-                        self.effect_color,
-                    )
-                })
+            TextEffectKind::Glow => vec![drop_shadow(
+                0.0,
+                GLOW_DEVIATION,
+                with_alpha(self.effect_color, GLOW_ALPHA),
+            )],
+            TextEffectKind::Neon => chained_deviations(&NEON_DEVIATIONS)
+                .into_iter()
+                .map(|deviation| drop_shadow(0.0, deviation, self.effect_color))
                 .collect(),
-            TextEffectKind::Glow => rings(&GLOW_RINGS, with_alpha(self.effect_color, GLOW_ALPHA)),
-            TextEffectKind::Neon => rings(&NEON_RINGS, self.effect_color),
+            _ => Vec::new(),
         }
     }
 
@@ -197,27 +202,36 @@ impl EffectPaint {
                     .child(StyledText::new(text.to_owned()).with_highlights(highlights))
                     .into_any_element()
             }
-            _ => layered(&styled, text, self.layers()),
+            TextEffectKind::Outline => layered(&styled, text, self.outline_layers()),
+            TextEffectKind::Glow | TextEffectKind::Neon | TextEffectKind::Shadow => styled()
+                .text_shadows(self.text_shadows())
+                .child(text.to_owned())
+                .into_any_element(),
         }
     }
 }
 
-fn rings(rings: &[(f32, f32)], color: Hsla) -> Vec<(f32, f32, Hsla)> {
-    rings
-        .iter()
-        .flat_map(|(radius, alpha)| {
-            RING_DIRECTIONS.iter().map(move |(x, y)| {
-                (
-                    x * radius,
-                    y * radius,
-                    Hsla {
-                        a: color.a * alpha,
-                        ..color
-                    },
-                )
-            })
-        })
-        .collect()
+fn drop_shadow(offset: f32, standard_deviation: f32, color: Hsla) -> TextShadow {
+    TextShadow {
+        offset_x: px(offset),
+        offset_y: px(offset),
+        blur: px(standard_deviation * 2.0),
+        color,
+    }
+}
+
+fn chained_deviations(deviations: &[f32]) -> Vec<f32> {
+    let mut chained: Vec<f32> = Vec::new();
+    for deviation in deviations {
+        let mut stage = vec![*deviation];
+        stage.extend(
+            chained
+                .iter()
+                .map(|previous| (previous * previous + deviation * deviation).sqrt()),
+        );
+        chained.extend(stage);
+    }
+    chained
 }
 
 fn layered(styled: &impl Fn() -> Div, text: &str, layers: Vec<(f32, f32, Hsla)>) -> AnyElement {
@@ -254,6 +268,28 @@ mod tests {
     fn shine_rests_at_the_end_of_the_text() {
         assert!(shine_intensity(1.0, 0.0) > 0.8);
         assert_eq!(shine_intensity(0.2, 0.0), 0.0);
+    }
+
+    #[test]
+    fn neon_chain_matches_three_css_drop_shadows() {
+        let chained = chained_deviations(&NEON_DEVIATIONS);
+        let expected = [
+            2.0,
+            6.0,
+            40f32.sqrt(),
+            14.0,
+            200f32.sqrt(),
+            232f32.sqrt(),
+            236f32.sqrt(),
+        ];
+        assert_eq!(chained.len(), expected.len());
+        for (actual, wanted) in chained.iter().zip(expected) {
+            assert!((actual - wanted).abs() < 0.001, "{actual} vs {wanted}");
+        }
+        assert_eq!(
+            drop_shadow(0.0, 14.0, hsla(0.0, 0.0, 1.0, 1.0)).blur,
+            px(28.0)
+        );
     }
 
     #[test]

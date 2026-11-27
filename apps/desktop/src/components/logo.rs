@@ -9,7 +9,7 @@ use crate::stores::theme_store::find_theme;
 pub const BASE_ICON: &[u8] = include_bytes!("../../assets/icons/base/icon.png");
 pub const ADAPTIVE_ICON: &[u8] = include_bytes!("../../assets/icons/adaptive/icon.png");
 
-static BASE_IMAGE: LazyLock<Arc<Image>> =
+pub static BASE_IMAGE: LazyLock<Arc<Image>> =
     LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Png, BASE_ICON.to_vec())));
 static ADAPTIVE_IMAGE: LazyLock<Arc<Image>> =
     LazyLock::new(|| Arc::new(Image::from_bytes(ImageFormat::Png, ADAPTIVE_ICON.to_vec())));

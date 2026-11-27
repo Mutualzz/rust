@@ -12,6 +12,9 @@ const MODE_ICON_SIZE: f32 = 14.0;
 const ACTIVE_PADDING_INLINE: f32 = 10.0;
 const INACTIVE_PADDING_INLINE: f32 = 6.0;
 const PILL_RADIUS: f32 = 999.0;
+const BRIDGE_DOT_SIZE: f32 = 7.0;
+const BRIDGE_DOT_INSET: f32 = 2.0;
+const BRIDGE_DOT_ACTIVE_LEFT: f32 = 18.0;
 
 struct Mode {
     key: ModeKey,
@@ -58,6 +61,13 @@ impl RenderOnce for TitleBarModeSwitcher {
         let colors = theme.colors;
         let text_colors = theme.typography.colors;
         let active = self.chat_view.read(cx).active_mode();
+        let bridges_unread = self
+            .chat_view
+            .read(cx)
+            .client_state()
+            .read(cx)
+            .bridge_chat
+            .has_any_unread();
 
         div()
             .occlude()
@@ -117,6 +127,23 @@ impl RenderOnce for TitleBarModeSwitcher {
                                 .weight(Weight::Fill)
                                 .size(px(MODE_ICON_SIZE)),
                         )
+                        .when(key == ModeKey::Spaces && bridges_unread, |item| {
+                            item.child(
+                                div()
+                                    .absolute()
+                                    .top(px(BRIDGE_DOT_INSET))
+                                    .map(|dot| {
+                                        if is_active {
+                                            dot.left(px(BRIDGE_DOT_ACTIVE_LEFT))
+                                        } else {
+                                            dot.right(px(BRIDGE_DOT_INSET))
+                                        }
+                                    })
+                                    .size(px(BRIDGE_DOT_SIZE))
+                                    .rounded_full()
+                                    .bg(colors.primary),
+                            )
+                        })
                         .when(is_active, |item| {
                             item.child(
                                 div()

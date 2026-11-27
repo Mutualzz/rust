@@ -1,3 +1,5 @@
+pub mod bridge_channel_list;
+pub mod dm_call_view;
 pub mod dm_channel_create;
 pub mod dm_channel_header;
 pub mod dm_channel_item;

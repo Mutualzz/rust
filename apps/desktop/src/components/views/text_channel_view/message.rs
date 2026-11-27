@@ -873,7 +873,8 @@ impl MessagePane {
                                         if is_failed {
                                             pane.remove_queued(&delete_message_id, cx);
                                         } else {
-                                            pane.delete_message(delete_message_id.clone(), cx);
+                                            pane.delete_message(delete_message_id.clone(), cx)
+                                                .detach();
                                         }
                                     }),
                                     cx,
@@ -1412,14 +1413,14 @@ pub(crate) fn toolbar_action(
     .into_any_element()
 }
 
-pub(super) struct MessageLayout {
-    pub(super) compact: bool,
-    pub(super) padding_y: f32,
-    pub(super) header_margin_top: f32,
-    pub(super) group_gap: f32,
+pub(crate) struct MessageLayout {
+    pub(crate) compact: bool,
+    pub(crate) padding_y: f32,
+    pub(crate) header_margin_top: f32,
+    pub(crate) group_gap: f32,
 }
 
-pub(super) fn message_layout(cx: &App) -> MessageLayout {
+pub(crate) fn message_layout(cx: &App) -> MessageLayout {
     let compact = account_settings_store::messages(cx).is_compact();
     MessageLayout {
         compact,
@@ -1449,11 +1450,11 @@ pub(super) fn set_hovered(slot: &mut Option<String>, message_id: &str, hovered: 
     }
 }
 
-pub(super) fn chat_text_size(cx: &App) -> f32 {
+pub(crate) fn chat_text_size(cx: &App) -> f32 {
     TypographyLevel::BodyMd.style().font_size * account_settings_store::messages(cx).chat_font_scale
 }
 
-pub(super) fn compact_time(created_at: &str) -> String {
+pub(crate) fn compact_time(created_at: &str) -> String {
     local_timestamp(created_at)
         .map(|timestamp| mutualzz_client::date_format::format_date("h:mm A", &timestamp))
         .unwrap_or_default()

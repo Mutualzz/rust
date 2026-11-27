@@ -1274,7 +1274,7 @@ impl ChatView {
                 t("common:notifications.removeBookmark"),
                 false,
                 Rc::new(move |_window, cx| {
-                    inbox_store::toggle_bookmark(&toggle_state, &toggle_id, cx)
+                    inbox_store::toggle_bookmark(&toggle_state, &toggle_id, cx).detach()
                 }),
                 cx,
             );
