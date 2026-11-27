@@ -19,6 +19,7 @@ const RAINBOW_STOPS: [&str; 7] = [
 ];
 const GLOW_DEVIATION: f32 = 4.0;
 const NEON_DEVIATIONS: [f32; 3] = [2.0, 6.0, 14.0];
+const NEON_STAGE_OPACITY: [f32; 3] = [0.94, 0.94, 0.65];
 const RING_DIRECTIONS: [(f32, f32); 8] = [
     (1.0, 0.0),
     (DIAGONAL, DIAGONAL),
@@ -166,7 +167,13 @@ impl EffectPaint {
             )],
             TextEffectKind::Neon => chained_deviations(&NEON_DEVIATIONS)
                 .into_iter()
-                .map(|deviation| drop_shadow(0.0, deviation, self.effect_color))
+                .map(|(deviation, stage)| {
+                    drop_shadow(
+                        0.0,
+                        deviation,
+                        self.effect_color.opacity(NEON_STAGE_OPACITY[stage]),
+                    )
+                })
                 .collect(),
             _ => Vec::new(),
         }
@@ -220,15 +227,16 @@ fn drop_shadow(offset: f32, standard_deviation: f32, color: Hsla) -> TextShadow 
     }
 }
 
-fn chained_deviations(deviations: &[f32]) -> Vec<f32> {
-    let mut chained: Vec<f32> = Vec::new();
-    for deviation in deviations {
-        let mut stage = vec![*deviation];
-        stage.extend(
-            chained
-                .iter()
-                .map(|previous| (previous * previous + deviation * deviation).sqrt()),
-        );
+fn chained_deviations(deviations: &[f32]) -> Vec<(f32, usize)> {
+    let mut chained: Vec<(f32, usize)> = Vec::new();
+    for (stage_index, deviation) in deviations.iter().enumerate() {
+        let mut stage = vec![(*deviation, stage_index)];
+        stage.extend(chained.iter().map(|(previous, _stage)| {
+            (
+                (previous * previous + deviation * deviation).sqrt(),
+                stage_index,
+            )
+        }));
         chained.extend(stage);
     }
     chained
@@ -283,9 +291,11 @@ mod tests {
             236f32.sqrt(),
         ];
         assert_eq!(chained.len(), expected.len());
-        for (actual, wanted) in chained.iter().zip(expected) {
+        for ((actual, _stage), wanted) in chained.iter().zip(expected) {
             assert!((actual - wanted).abs() < 0.001, "{actual} vs {wanted}");
         }
+        let stages: Vec<usize> = chained.iter().map(|(_deviation, stage)| *stage).collect();
+        assert_eq!(stages, [0, 1, 1, 2, 2, 2, 2]);
         assert_eq!(
             drop_shadow(0.0, 14.0, hsla(0.0, 0.0, 1.0, 1.0)).blur,
             px(28.0)

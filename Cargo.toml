@@ -17,13 +17,15 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "460e7dfcb418656d1a30ccbd63cbb6e0a78d0449" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "460e7dfcb418656d1a30ccbd63cbb6e0a78d0449" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "460e7dfcb418656d1a30ccbd63cbb6e0a78d0449" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "460e7dfcb418656d1a30ccbd63cbb6e0a78d0449" }
 gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+icu_list = { version = "2.4", features = ["alloc"] }
+icu_locale_core = "2.4"
 serde_path_to_error = "0.1"
 serde_repr = "0.1"
 tokio = { version = "1", features = [
@@ -149,6 +151,6 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "33b1585b0c197a265bb550820b1a50bc763c6fbb", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "460e7dfcb418656d1a30ccbd63cbb6e0a78d0449", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }
