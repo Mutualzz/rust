@@ -787,6 +787,7 @@ pub fn markdown_renderer(
         .flex()
         .flex_col()
         .min_w_0()
+        .overflow_hidden()
         .when(context.level.is_none(), |root| {
             root.text_size(px(context.base_font_size()))
         })
