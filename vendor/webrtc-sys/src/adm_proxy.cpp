@@ -480,7 +480,8 @@ int32_t AdmProxy::SetRecordingDevice(uint16_t index) {
     RTC_DCHECK_RUN_ON(worker_thread_);
     selected_recording_device_ = DeviceSelection(index);
     if (platform_adm_) {
-      return platform_adm_->SetRecordingDevice(index);
+      return SwitchPlatformRecordingDevice(
+          [&] { return platform_adm_->SetRecordingDevice(index); });
     }
     return 0;
   });
@@ -491,10 +492,30 @@ int32_t AdmProxy::SetRecordingDevice(WindowsDeviceType device) {
     RTC_DCHECK_RUN_ON(worker_thread_);
     selected_recording_device_ = DeviceSelection(device);
     if (platform_adm_) {
-      return platform_adm_->SetRecordingDevice(device);
+      return SwitchPlatformRecordingDevice(
+          [&] { return platform_adm_->SetRecordingDevice(device); });
     }
     return 0;
   });
+}
+
+template <typename SelectDevice>
+int32_t AdmProxy::SwitchPlatformRecordingDevice(SelectDevice select_device) {
+  // The platform ADM refuses a new recording device while recording is
+  // initialized, so stop it, switch, and bring recording back the way it was.
+  bool was_initialized = platform_adm_->RecordingIsInitialized();
+  bool was_recording = platform_adm_->Recording();
+  if (was_initialized) {
+    platform_adm_->StopRecording();
+  }
+  int32_t result = select_device();
+  if (was_initialized) {
+    platform_adm_->InitRecording();
+    if (was_recording) {
+      platform_adm_->StartRecording();
+    }
+  }
+  return result;
 }
 
 int32_t AdmProxy::PlayoutIsAvailable(bool* available) {

@@ -22,16 +22,8 @@ pub fn set_playout_device(factory: &PeerConnectionFactory, device_id: Option<&st
     factory.set_adm_playout_enabled(enabled);
 }
 
-const PULL_SAMPLE_RATE_FALLBACK: u32 = 48_000;
+const PULL_SAMPLE_RATE: u32 = 48_000;
 const PULL_CHANNELS: usize = 2;
-
-pub fn pull_sample_rate(device_sample_rate: u32) -> u32 {
-    if device_sample_rate > 0 && device_sample_rate.is_multiple_of(100) {
-        device_sample_rate
-    } else {
-        PULL_SAMPLE_RATE_FALLBACK
-    }
-}
 
 pub fn map_stereo_frame(left: f32, right: f32, output: &mut [f32]) {
     match output.len() {
@@ -109,7 +101,7 @@ mod external {
     use libwebrtc::peer_connection_factory::PeerConnectionFactory;
     use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 
-    use super::{PULL_CHANNELS, StereoResampler, map_stereo_frame, pull_sample_rate};
+    use super::{PULL_CHANNELS, PULL_SAMPLE_RATE, StereoResampler, map_stereo_frame};
 
     const STOP_POLL: Duration = Duration::from_millis(50);
 
@@ -255,7 +247,7 @@ mod external {
 
     impl PullState {
         fn new(factory: PeerConnectionFactory, device_rate: u32, device_channels: usize) -> Self {
-            let pull_rate = pull_sample_rate(device_rate);
+            let pull_rate = PULL_SAMPLE_RATE;
             Self {
                 factory,
                 pull_rate,
@@ -277,6 +269,7 @@ mod external {
             if !filled {
                 self.pulled.fill(0);
             }
+            crate::capture::process_render(&self.pulled, self.pull_rate, PULL_CHANNELS as u32);
             self.stereo.clear();
             self.stereo
                 .extend(
@@ -331,14 +324,6 @@ mod external {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pull_rate_uses_ten_millisecond_friendly_device_rates() {
-        assert_eq!(pull_sample_rate(96_000), 96_000);
-        assert_eq!(pull_sample_rate(44_100), 44_100);
-        assert_eq!(pull_sample_rate(22_050), 48_000);
-        assert_eq!(pull_sample_rate(0), 48_000);
-    }
 
     #[test]
     fn stereo_maps_to_front_pair_and_mono_downmixes() {

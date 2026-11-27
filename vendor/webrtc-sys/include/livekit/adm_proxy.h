@@ -317,6 +317,9 @@ class AdmProxy : public webrtc::AudioDeviceModule {
   std::atomic<bool> external_playout_active_{false};
   std::atomic<webrtc::AudioTransport*> pull_transport_{nullptr};
   void UpdateExternalPlayoutActive() RTC_RUN_ON(worker_thread_);
+  template <typename SelectDevice>
+  int32_t SwitchPlatformRecordingDevice(SelectDevice select_device)
+      RTC_RUN_ON(worker_thread_);
   bool recording_ RTC_GUARDED_BY(worker_thread_) = false;
 
   // Control flags

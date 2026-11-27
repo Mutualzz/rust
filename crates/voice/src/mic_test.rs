@@ -88,6 +88,7 @@ pub struct MicTest {
     stopped: Arc<AtomicBool>,
     keep_recording: bool,
     keep_playout: bool,
+    capture: Option<crate::capture::MicCapture>,
 }
 
 impl MicTest {
@@ -96,15 +97,22 @@ impl MicTest {
         options: MicTestOptions,
     ) -> Result<Self, MicTestError> {
         let audio = PlatformAudio::acquire(&factory);
-        if let Some(input_device_id) = options.input_device_id.as_deref()
-            && !factory.set_recording_device_by_guid(input_device_id)
-        {
-            factory.set_recording_device(0);
-        }
+        let capture = if crate::capture::uses_own_capture() {
+            Some(
+                crate::capture::MicCapture::start(
+                    options.input_device_id.as_deref(),
+                    options.noise_suppression,
+                )
+                .map_err(|cause| error("capture", cause))?,
+            )
+        } else {
+            crate::select_input_device(&factory, options.input_device_id.as_deref());
+            factory.set_adm_recording_enabled(true);
+            None
+        };
         if let Some(output_device_id) = options.output_device_id.as_deref() {
             crate::playout::set_playout_device(&factory, Some(output_device_id));
         }
-        factory.set_adm_recording_enabled(true);
         crate::playout::set_playout_enabled(&factory, true);
 
         let sender = factory
@@ -123,9 +131,12 @@ impl MicTest {
             stopped: Arc::new(AtomicBool::new(false)),
             keep_recording: options.keep_recording,
             keep_playout: options.keep_playout,
+            capture,
         };
-        crate::noise::install_rnnoise(&factory);
-        crate::noise::set_rnnoise_enabled(&factory, options.noise_suppression);
+        if test.capture.is_none() {
+            crate::noise::install_rnnoise(&factory);
+            crate::noise::set_rnnoise_enabled(&factory, options.noise_suppression);
+        }
         test.connect(&factory, options.noise_suppression).await?;
         Ok(test)
     }
@@ -179,11 +190,17 @@ impl MicTest {
             }
         })));
 
-        let track =
-            MediaStreamTrack::Audio(factory.create_device_audio_track_with_noise_suppression(
-                MIC_TEST_TRACK_LABEL,
-                !noise_suppression,
-            ));
+        let track = match &self.capture {
+            Some(capture) => MediaStreamTrack::Audio(
+                factory.create_audio_track(MIC_TEST_TRACK_LABEL, capture.source()),
+            ),
+            None => {
+                MediaStreamTrack::Audio(factory.create_device_audio_track_with_noise_suppression(
+                    MIC_TEST_TRACK_LABEL,
+                    !noise_suppression,
+                ))
+            }
+        };
         self.sender
             .add_track(track, &[MIC_TEST_STREAM_ID])
             .map_err(|cause| error("add track", cause))?;
@@ -242,7 +259,9 @@ impl Drop for MicTest {
         self.receiver.on_track(None);
         self.sender.close();
         self.receiver.close();
-        self.factory.set_adm_recording_enabled(self.keep_recording);
+        if self.capture.take().is_none() {
+            self.factory.set_adm_recording_enabled(self.keep_recording);
+        }
         crate::playout::set_playout_enabled(&self.factory, self.keep_playout);
     }
 }

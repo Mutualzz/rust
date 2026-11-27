@@ -101,6 +101,18 @@ pub fn device_options(devices: &[AudioDevice], input: bool) -> Vec<DeviceOption>
     )
 }
 
+pub fn select_input_device(factory: &PeerConnectionFactory, device_id: Option<&str>) {
+    let Some(device_id) = device_id else {
+        return;
+    };
+    if factory.set_recording_device_by_guid(device_id) {
+        return;
+    }
+    if let Some(default_guid) = system_default_guid(true, DefaultDevice::Default) {
+        factory.set_recording_device_by_guid(&default_guid);
+    }
+}
+
 pub fn resolve_device_id(device_id: Option<&str>, input: bool) -> Option<String> {
     let device_id = device_id?;
     match DefaultDevice::from_id(device_id) {

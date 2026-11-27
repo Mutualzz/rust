@@ -267,6 +267,12 @@ PeerConnectionFactory::PeerConnectionFactory(
     RTC_LOG_ERR(LS_ERROR) << "Failed to create PeerConnectionFactory";
     return;
   }
+
+  // Gather the loopback adapter like every other interface (WebRTC skips it by
+  // default), so a voice server announcing 127.0.0.1 on this machine is reachable.
+  webrtc::PeerConnectionFactoryInterface::Options factory_options;
+  factory_options.network_ignore_mask = 0;
+  peer_factory_->SetOptions(factory_options);
 }
 
 PeerConnectionFactory::~PeerConnectionFactory() {

@@ -84,6 +84,7 @@ pub enum SessionError {
     InvalidReply(String),
     Camera(String),
     Screen(String),
+    Microphone(String),
 }
 
 impl fmt::Display for SessionError {
@@ -92,7 +93,8 @@ impl fmt::Display for SessionError {
             Self::Socket(message)
             | Self::InvalidReply(message)
             | Self::Camera(message)
-            | Self::Screen(message) => formatter.write_str(message),
+            | Self::Screen(message)
+            | Self::Microphone(message) => formatter.write_str(message),
             Self::Rpc(error) => write!(formatter, "{error}"),
             Self::Media(error) => write!(formatter, "{error}"),
         }
@@ -232,6 +234,7 @@ struct SessionState {
     level_tasks: HashMap<String, tokio::task::AbortHandle>,
     video_tasks: HashMap<String, tokio::task::AbortHandle>,
     mic: Option<Producer>,
+    mic_capture: Option<crate::capture::MicCapture>,
     camera: Option<(Producer, CameraCapture)>,
     screen: Option<(Producer, ScreenCapture)>,
     screen_audio: Option<(Producer, LoopbackAudio, RtcAudioTrack)>,
@@ -698,9 +701,9 @@ impl VoiceSession {
     }
 
     pub fn set_microphone_volume(&self, volume: u32) {
-        self.inner
-            .factory
-            .set_capture_post_gain(voice_volume_to_gain(volume) as f32);
+        let gain = voice_volume_to_gain(volume) as f32;
+        crate::capture::set_capture_gain(gain);
+        self.inner.factory.set_capture_post_gain(gain);
     }
 
     async fn apply_output_gains(&self, only_user_id: Option<&str>) {
@@ -784,19 +787,33 @@ impl VoiceSession {
         }
         let factory = &self.inner.factory;
         let input_device_id = self.inner.input_device_id.lock().await.clone();
-        if let Some(input_device_id) = input_device_id.as_deref()
-            && !factory.set_recording_device_by_guid(input_device_id)
-        {
-            factory.set_recording_device(0);
-        }
-        factory.set_adm_recording_enabled(true);
         let noise_suppression = self.inner.noise_suppression.load(Ordering::Relaxed);
-        crate::noise::set_rnnoise_enabled(factory, noise_suppression);
-        let track =
-            MediaStreamTrack::Audio(factory.create_device_audio_track_with_noise_suppression(
-                MIC_TRACK_LABEL,
-                !noise_suppression,
-            ));
+        let (track, mic_capture) = if crate::capture::uses_own_capture() {
+            let capture = match crate::capture::MicCapture::start(
+                input_device_id.as_deref(),
+                noise_suppression,
+            ) {
+                Ok(capture) => capture,
+                Err(error) => {
+                    self.emit(SessionEvent::MicFailed);
+                    return Err(SessionError::Microphone(error.to_string()));
+                }
+            };
+            let track = MediaStreamTrack::Audio(
+                factory.create_audio_track(MIC_TRACK_LABEL, capture.source()),
+            );
+            (track, Some(capture))
+        } else {
+            crate::select_input_device(factory, input_device_id.as_deref());
+            factory.set_adm_recording_enabled(true);
+            crate::noise::set_rnnoise_enabled(factory, noise_suppression);
+            let track =
+                MediaStreamTrack::Audio(factory.create_device_audio_track_with_noise_suppression(
+                    MIC_TRACK_LABEL,
+                    !noise_suppression,
+                ));
+            (track, None)
+        };
         let produced = {
             let _produce_guard = self.inner.produce_lock.lock().await;
             self.inner
@@ -827,6 +844,7 @@ impl VoiceSession {
         }
         let mut state = self.inner.state.lock().await;
         state.mic = Some(producer);
+        state.mic_capture = mic_capture;
         state.apply_mic_transmission();
         Ok(())
     }
@@ -1028,7 +1046,12 @@ impl VoiceSession {
     }
 
     async fn dispose_mic(&self) {
-        let Some(producer) = self.inner.state.lock().await.mic.take() else {
+        let (producer, mic_capture) = {
+            let mut state = self.inner.state.lock().await;
+            (state.mic.take(), state.mic_capture.take())
+        };
+        drop(mic_capture);
+        let Some(producer) = producer else {
             return;
         };
         let _ = self.inner.send_transport.close_producer(&producer).await;
@@ -1173,6 +1196,7 @@ impl VoiceSession {
                 drop(capture);
                 drop(producer);
             }
+            drop(state.mic_capture.take());
             (state.mic.take(), state.camera.take(), consumers)
         };
         if let Ok(mut feeds) = self.inner.video_feeds.lock() {
