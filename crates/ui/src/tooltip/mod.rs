@@ -57,6 +57,7 @@ pub struct Tooltip {
     id: ElementId,
     props: TooltipProps,
     child: Option<AnyElement>,
+    grow: bool,
 }
 
 impl Tooltip {
@@ -65,7 +66,13 @@ impl Tooltip {
             id: id.into(),
             props,
             child: None,
+            grow: false,
         }
+    }
+
+    pub fn grow(mut self) -> Self {
+        self.grow = true;
+        self
     }
 
     pub fn child(mut self, child: impl IntoElement) -> Self {
@@ -151,6 +158,7 @@ impl RenderOnce for Tooltip {
                 bounds_cell.set(children_bounds.first().copied());
             })
             .id(self.id)
+            .when(self.grow, |wrapper| wrapper.flex().flex_1())
             .when(!props.disable_hover_listener, |wrapper| {
                 wrapper.on_hover(move |hovered, _window, cx| {
                     let hovered = *hovered;

@@ -2,7 +2,8 @@ mod helpers;
 mod types;
 
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, Window, div, prelude::*, px, relative,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, Pixels, Window, div, prelude::*, px,
+    relative,
 };
 use gpui_phosphor::Icon;
 use mutualzz_ui_core::{ColorValue, Size, SizeValue, Variant, resolve_shape_value, resolve_size};
@@ -31,6 +32,8 @@ pub struct IconButton {
     content: IconButtonContent,
     props: IconButtonProps,
     on_click: Option<ClickHandler>,
+    fixed_size: Option<(Pixels, Pixels)>,
+    grow: bool,
 }
 
 impl IconButton {
@@ -40,6 +43,8 @@ impl IconButton {
             content: IconButtonContent::Icon(icon),
             props,
             on_click: None,
+            fixed_size: None,
+            grow: false,
         }
     }
 
@@ -53,6 +58,8 @@ impl IconButton {
             content: IconButtonContent::Element(content.into_any_element()),
             props,
             on_click: None,
+            fixed_size: None,
+            grow: false,
         }
     }
 
@@ -61,6 +68,21 @@ impl IconButton {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn fixed_size(mut self, size: Pixels) -> Self {
+        self.fixed_size = Some((size, size));
+        self
+    }
+
+    pub fn fixed_size_rect(mut self, width: Pixels, height: Pixels) -> Self {
+        self.fixed_size = Some((width, height));
+        self
+    }
+
+    pub fn grow(mut self) -> Self {
+        self.grow = true;
         self
     }
 }
@@ -95,7 +117,11 @@ impl RenderOnce for IconButton {
             .flex_none()
             .items_center()
             .justify_center()
-            .p(props.padding)
+            .when(self.grow, |button| button.flex_1())
+            .map(|button| match self.fixed_size {
+                Some((width, height)) => button.w(width).h(height),
+                None => button.p(props.padding),
+            })
             .rounded(px(radius))
             .when_some(
                 crate::accessibility::high_contrast_outline(cx.theme()),

@@ -685,14 +685,28 @@ impl MultilineLayout {
                     &runs,
                     None,
                 );
-                let _ = shaped.paint(
-                    point(x + layer.offset.x, position.y + layer.offset.y),
-                    row.line_height,
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
+                let origin = point(x + layer.offset.x, position.y + layer.offset.y);
+                if layer.blur > px(0.0) {
+                    let shadow = gpui::TextShadow {
+                        offset_x: px(0.0),
+                        offset_y: px(0.0),
+                        blur: layer.blur,
+                        color: layer.color,
+                    };
+                    window.with_glyph_shadow(shadow, |window| {
+                        let _ = shaped.paint(
+                            origin,
+                            row.line_height,
+                            TextAlign::Left,
+                            None,
+                            window,
+                            cx,
+                        );
+                    });
+                } else {
+                    let _ =
+                        shaped.paint(origin, row.line_height, TextAlign::Left, None, window, cx);
+                }
             }
         }
     }

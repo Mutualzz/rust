@@ -89,6 +89,7 @@ pub struct Button {
     content: Option<AnyElement>,
     join: Option<ButtonJoin>,
     on_click: Option<ClickHandler>,
+    padding_x: Option<Pixels>,
 }
 
 impl Button {
@@ -108,7 +109,13 @@ impl Button {
             content: None,
             join: None,
             on_click: None,
+            padding_x: None,
         }
+    }
+
+    pub fn padding_x(mut self, padding: Pixels) -> Self {
+        self.padding_x = Some(padding);
+        self
     }
 
     pub(crate) fn join(mut self, join: ButtonJoin) -> Self {
@@ -187,6 +194,7 @@ impl RenderOnce for Button {
             .whitespace_nowrap()
             .gap(px(font_size * GAP_RATIO))
             .p(padding)
+            .when_some(self.padding_x, |button, padding_x| button.px(padding_x))
             .rounded(px(resolve_shape_value(props.shape)))
             .when_some(self.join, |button, join| {
                 let zero = px(0.0);

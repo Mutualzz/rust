@@ -19,6 +19,7 @@ pub struct InlineBox {
 pub struct TextLayer {
     pub offset: Point<Pixels>,
     pub color: Hsla,
+    pub blur: Pixels,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -59,6 +59,7 @@ pub struct Modal {
     show_close_button: bool,
     layout: ModalLayout,
     disable_backdrop_click: bool,
+    disable_escape_key_down: bool,
     content: AnyElement,
 }
 
@@ -74,6 +75,7 @@ impl Modal {
             show_close_button: true,
             layout: ModalLayout::Center,
             disable_backdrop_click: false,
+            disable_escape_key_down: false,
             content: content.into_any_element(),
         }
     }
@@ -90,6 +92,11 @@ impl Modal {
 
     pub fn disable_backdrop_click(mut self, disable: bool) -> Self {
         self.disable_backdrop_click = disable;
+        self
+    }
+
+    pub fn disable_escape_key_down(mut self, disable: bool) -> Self {
+        self.disable_escape_key_down = disable;
         self
     }
 }
@@ -119,6 +126,7 @@ impl RenderOnce for Modal {
         let fullscreen = layout == ModalLayout::Fullscreen;
         let close_metrics = layout.close_button();
         let disable_backdrop_click = self.disable_backdrop_click;
+        let disable_escape_key_down = self.disable_escape_key_down;
         let escape_close = self.on_close.clone();
         let backdrop_close = self.on_close.clone();
         let button_close = self.on_close;
@@ -129,7 +137,7 @@ impl RenderOnce for Modal {
                     .id(self.id)
                     .track_focus(&focus_handle)
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" {
+                        if event.keystroke.key == "escape" && !disable_escape_key_down {
                             escape_close(window, cx);
                         }
                     })
