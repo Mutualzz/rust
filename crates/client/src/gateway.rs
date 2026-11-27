@@ -83,6 +83,14 @@ pub enum GatewayCommand {
     SubscribeUser {
         user_id: String,
     },
+    SubscribeInventory {
+        bridge_id: String,
+        minecraft_uuid: String,
+    },
+    UnsubscribeInventory {
+        bridge_id: String,
+        minecraft_uuid: String,
+    },
     UnsubscribeUser {
         user_id: String,
     },
@@ -150,6 +158,19 @@ impl UserSubscriptions {
 struct Subscriptions {
     member_lists: MemberListWindows,
     users: UserSubscriptions,
+    inventories: UserSubscriptions,
+}
+
+fn inventory_subscription_key(bridge_id: &str, minecraft_uuid: &str) -> String {
+    format!("{bridge_id}:{}", minecraft_uuid.to_lowercase())
+}
+
+fn inventory_frame(opcode: Opcode, key: &str) -> Result<GatewayFrame> {
+    let (bridge_id, minecraft_uuid) = key.split_once(':').unwrap_or((key, ""));
+    Ok(GatewayFrame::new(
+        opcode,
+        serde_json::json!({ "bridgeId": bridge_id, "minecraftUuid": minecraft_uuid }),
+    )?)
 }
 
 fn normalize_chunks(chunks: Vec<usize>) -> Vec<usize> {
@@ -254,7 +275,7 @@ async fn run_connection(
         .into_client_request()?;
     request
         .headers_mut()
-        .insert(USER_AGENT, "MutualzzDesktop/0.1".parse()?);
+        .insert(USER_AGENT, crate::rest::USER_AGENT.parse()?);
 
     let (socket, _response) = connect_async(request)
         .await
@@ -376,6 +397,22 @@ async fn run_connection(
                         )?;
                         send_frame(&mut writer, &frame).await?;
                     }
+                    GatewayCommand::SubscribeInventory { bridge_id, minecraft_uuid } => {
+                        let key = inventory_subscription_key(&bridge_id, &minecraft_uuid);
+                        if !subscriptions.inventories.subscribe(&key) {
+                            continue;
+                        }
+                        send_frame(&mut writer, &inventory_frame(Opcode::InventorySubscribe, &key)?)
+                            .await?;
+                    }
+                    GatewayCommand::UnsubscribeInventory { bridge_id, minecraft_uuid } => {
+                        let key = inventory_subscription_key(&bridge_id, &minecraft_uuid);
+                        if !subscriptions.inventories.unsubscribe(&key) {
+                            continue;
+                        }
+                        send_frame(&mut writer, &inventory_frame(Opcode::InventoryUnsubscribe, &key)?)
+                            .await?;
+                    }
                     GatewayCommand::Request { opcode, nonce, mut fields } => {
                         if let Some(object) = fields.as_object_mut() {
                             object.insert("nonce".to_owned(), serde_json::Value::String(nonce));
@@ -429,6 +466,10 @@ async fn run_connection(
                                     serde_json::json!({ "userId": user_id }),
                                 )?;
                                 send_frame(&mut writer, &frame).await?;
+                            }
+                            for key in subscriptions.inventories.user_ids() {
+                                send_frame(&mut writer, &inventory_frame(Opcode::InventorySubscribe, key)?)
+                                    .await?;
                             }
                             if events
                                 .send(GatewayEvent::Status(ConnectionStatus::Connected))

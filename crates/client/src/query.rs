@@ -267,8 +267,34 @@ impl QueryCache {
             .collect()
     }
 
+    pub fn remove(&mut self, prefix: &[&str]) -> Vec<QueryKey> {
+        let removed: Vec<QueryKey> = self
+            .entries
+            .keys()
+            .filter(|key| key.starts_with(prefix))
+            .cloned()
+            .collect();
+        for key in &removed {
+            self.entries.remove(key);
+        }
+        removed
+    }
+
     pub fn clear(&mut self) {
         self.entries.clear();
+    }
+
+    pub fn stale_keys_used_since(&self, used_since: Instant, now: Instant) -> Vec<QueryKey> {
+        self.entries
+            .iter()
+            .filter(|(_key, entry)| {
+                !entry.fetching
+                    && entry.last_used.get() >= used_since
+                    && (entry.error.is_none() || entry.options.refetch_after_error)
+                    && entry.is_stale(now)
+            })
+            .map(|(key, _entry)| key.clone())
+            .collect()
     }
 
     pub fn collect_garbage(&mut self, now: Instant) {
@@ -374,6 +400,27 @@ mod tests {
     }
 
     #[test]
+    fn remove_drops_matching_prefixes_and_ignores_their_fetches() {
+        let mut cache = QueryCache::default();
+        let now = Instant::now();
+        let options = QueryOptions::default();
+        let detail = key(&["me", "bridges", "1"]);
+        let messages = key(&["me", "bridges", "1", "messages"]);
+        let other = key(&["me", "bridges", "2"]);
+        let detail_generation = cache.begin_fetch_if_needed(&detail, options, now).unwrap();
+        for query in [&messages, &other] {
+            let generation = cache.begin_fetch_if_needed(query, options, now).unwrap();
+            cache.finish_success(query, generation, Arc::new(()), now);
+        }
+        let mut removed = cache.remove(&["me", "bridges", "1"]);
+        removed.sort_by_key(|query| query.0.len());
+        assert_eq!(removed, vec![detail.clone(), messages.clone()]);
+        assert!(!cache.finish_success(&detail, detail_generation, Arc::new(()), now));
+        assert!(cache.data(&messages, now).is_none());
+        assert!(cache.data(&other, now).is_some());
+    }
+
+    #[test]
     fn stale_responses_from_older_fetches_are_ignored() {
         let mut cache = QueryCache::default();
         let now = Instant::now();
@@ -388,6 +435,27 @@ mod tests {
         assert!(!cache.finish_success(&query, first, Arc::new(9u8), now));
         assert!(cache.finish_success(&query, second, Arc::new(2u8), now));
         assert_eq!(cache.data_ref::<u8>(&query, now), Some(&2));
+    }
+
+    #[test]
+    fn only_stale_queries_used_since_are_refetched_on_focus() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let stale_options = QueryOptions::stale_after(Duration::from_secs(10));
+        let fresh_options = QueryOptions::stale_after(Duration::from_secs(600));
+        let stale_used = key(&["stale", "used"]);
+        let stale_unused = key(&["stale", "unused"]);
+        let fresh_used = key(&["fresh", "used"]);
+        cache.set_data(&stale_used, Arc::new(()), stale_options, start);
+        cache.set_data(&stale_unused, Arc::new(()), stale_options, start);
+        cache.set_data(&fresh_used, Arc::new(()), fresh_options, start);
+        let shown_at = start + Duration::from_secs(60);
+        cache.data(&stale_used, shown_at);
+        cache.data(&fresh_used, shown_at);
+        let keys = cache.stale_keys_used_since(shown_at, shown_at);
+        assert_eq!(keys, vec![stale_used.clone()]);
+        cache.begin_refetch(&stale_used);
+        assert!(cache.stale_keys_used_since(shown_at, shown_at).is_empty());
     }
 
     #[test]

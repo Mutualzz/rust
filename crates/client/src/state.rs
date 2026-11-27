@@ -213,6 +213,7 @@ pub struct ClientState {
     pub high_contrast: bool,
     pub default_member_list_visible: bool,
     pub ui_density: Option<String>,
+    pub voice_preferences: crate::voice::VoicePreferences,
     pub message_preferences: MessagePreferences,
     pub notification_preferences: NotificationPreferences,
     pub privacy_preferences: PrivacyPreferences,
@@ -224,6 +225,12 @@ pub struct ClientState {
     pub expressions: Vec<Expression>,
     pending_notifications: Vec<MessageNotification>,
     pub inbox: crate::inbox::Inbox,
+    pub bridge_chat: crate::bridges::BridgeChat,
+    pub voice_states: crate::voice::VoiceStates,
+    pub calls: crate::voice::Calls,
+    pub(crate) pending_call_effects: Vec<crate::voice::CallEffect>,
+    pub voice: crate::voice::VoiceConnection,
+    pub(crate) pending_voice_effects: Vec<crate::voice::VoiceEffect>,
     pub channel_last_messages: HashMap<String, mutualzz_protocol::Message>,
     pub last_mention_messages: HashMap<String, mutualzz_protocol::Message>,
     pub mention_inbox: crate::inbox_mentions::MentionsCache,
@@ -238,12 +245,92 @@ pub struct ClientState {
 }
 
 impl ClientState {
+    fn apply_bridge_event(&mut self, name: &str, data: &serde_json::Value) -> Result<()> {
+        use crate::bridges::BridgeChatEvent;
+        match BridgeChatEvent::parse(name, data)? {
+            Some(BridgeChatEvent::Entry(entry)) => self.bridge_chat.add(*entry),
+            Some(BridgeChatEvent::Presence { bridge_id, players }) => {
+                self.bridge_chat.set_players(&bridge_id, players)
+            }
+            Some(BridgeChatEvent::Removed { bridge_id }) => self.bridge_chat.clear(&bridge_id),
+            None => {}
+        }
+        Ok(())
+    }
+
     pub fn apply(&mut self, event: GatewayEvent) -> Result<()> {
         let GatewayEvent::Dispatch { name, data, .. } = event else {
             return Ok(());
         };
         match name.as_str() {
-            "READY" => self.apply_ready(serde_json::from_value(data)?),
+            "READY" => {
+                self.apply_ready(serde_json::from_value(data)?);
+                self.voice_gateway_reconnected();
+            }
+            "RESUME" => {
+                if let Some(calls) = data.get("calls").filter(|calls| !calls.is_null()) {
+                    let effects = self.calls.hydrate(serde_json::from_value(calls.clone())?);
+                    self.apply_call_effects(effects);
+                }
+                if let Some(states) = data.get("voiceStates").filter(|states| states.is_array()) {
+                    self.voice_states
+                        .replace(serde_json::from_value(states.clone())?);
+                }
+                self.voice_gateway_reconnected();
+            }
+            "VOICE_SERVER_UPDATE" => self.on_voice_server_update(serde_json::from_value(data)?),
+            "VOICE_STATE_UPDATE" => {
+                let state: mutualzz_protocol::VoiceState = serde_json::from_value(data)?;
+                if let Some(transition) = self.voice_states.apply_update(state.clone()) {
+                    self.sync_self_from_voice_state(&state);
+                    self.on_own_voice_state_update(&state);
+                    self.play_remote_voice_member_sound(&transition);
+                    if transition.channel_id.is_none() {
+                        self.voice.video.forget_user(&transition.user_id);
+                    }
+                }
+            }
+            "VOICE_STATE_SYNC" => {
+                let payload: mutualzz_protocol::VoiceStateSyncPayload =
+                    serde_json::from_value(data)?;
+                for state in &payload.states {
+                    self.sync_self_from_voice_state(state);
+                }
+                self.voice_states.apply_sync(payload);
+            }
+            "CALL_CREATE" => {
+                let self_id = self.current_user.as_ref().map(|user| user.id.clone());
+                let call: mutualzz_protocol::ApiCall = serde_json::from_value(data)?;
+                let channel_id = call.channel_id.clone();
+                let effects = self
+                    .calls
+                    .on_call_create(call, self_id.as_deref(), now_millis());
+                self.apply_call_effects(effects);
+                if !self.channels.contains_key(&channel_id) {
+                    self.pending_call_effects
+                        .push(crate::voice::CallEffect::ResolveChannel { channel_id });
+                }
+            }
+            "CALL_UPDATE" => {
+                let self_id = self.current_user.as_ref().map(|user| user.id.clone());
+                let effects = self.calls.on_call_update(
+                    serde_json::from_value(data)?,
+                    self_id.as_deref(),
+                    self.voice
+                        .joining_channel_id()
+                        .map(str::to_owned)
+                        .as_deref(),
+                    now_millis(),
+                );
+                self.apply_call_effects(effects);
+            }
+            "CALL_DELETE" => {
+                let self_id = self.current_user.as_ref().map(|user| user.id.clone());
+                let effects = self
+                    .calls
+                    .on_call_delete(serde_json::from_value(data)?, self_id.as_deref());
+                self.apply_call_effects(effects);
+            }
             "PRESENCE_SCHEDULE_UPDATE" => {
                 if self.is_own_user(data.get("userId")) {
                     self.presence_schedule = data
@@ -361,6 +448,9 @@ impl ClientState {
                 if let Some(space_id) = payload.space_id {
                     self.remove_space_invite(&space_id, &payload.code);
                 }
+            }
+            bridge_event if crate::bridges::is_bridge_dispatch(bridge_event) => {
+                self.apply_bridge_event(bridge_event, &data)?
             }
             "SPACE_BAN_ADD" => self.add_space_ban(serde_json::from_value(data)?),
             "SPACE_BAN_REMOVE" => {
@@ -516,6 +606,11 @@ impl ClientState {
         self.channels.clear();
         self.expressions.clear();
         self.custom_themes.clear();
+        let call_effects = self.calls.hydrate(ready.calls.clone().unwrap_or_default());
+        self.apply_call_effects(call_effects);
+        if let Some(voice_states) = ready.voice_states.clone() {
+            self.voice_states.replace(voice_states);
+        }
         for theme in ready.themes.iter().cloned() {
             self.add_custom_theme(theme);
         }
@@ -590,6 +685,10 @@ impl ClientState {
             self.high_contrast = settings.high_contrast.unwrap_or_default();
             self.default_member_list_visible = settings.default_member_list_visible.unwrap_or(true);
             self.ui_density = settings.ui_density;
+            self.voice_preferences = crate::voice::VoicePreferences {
+                self_mute: settings.preferred_self_mute.unwrap_or(false),
+                self_deaf: settings.preferred_self_deaf.unwrap_or(false),
+            };
             self.message_preferences = MessagePreferences::default();
             self.message_preferences
                 .apply(&settings.message_preferences);
@@ -976,6 +1075,12 @@ impl ClientState {
         }
         if let Some(ui_density) = settings.ui_density {
             self.ui_density = Some(ui_density);
+        }
+        if let Some(self_mute) = settings.preferred_self_mute {
+            self.voice_preferences.self_mute = self_mute;
+        }
+        if let Some(self_deaf) = settings.preferred_self_deaf {
+            self.voice_preferences.self_deaf = self_deaf;
         }
         self.message_preferences
             .apply(&settings.message_preferences);
@@ -1861,6 +1966,34 @@ impl ClientState {
         std::mem::take(&mut self.pending_inbox_alerts)
     }
 
+    pub fn take_call_effects(&mut self) -> Vec<crate::voice::CallEffect> {
+        std::mem::take(&mut self.pending_call_effects)
+    }
+
+    fn apply_call_effects(&mut self, effects: Vec<crate::voice::CallEffect>) {
+        use crate::voice::CallEffect;
+        for effect in effects {
+            match effect {
+                CallEffect::RemoveVoiceState { user_id } => self.voice_states.remove(&user_id),
+                CallEffect::RemoveChannelVoiceStates { channel_id } => {
+                    let user_ids: Vec<String> = self
+                        .voice_states
+                        .by_channel(&channel_id)
+                        .into_iter()
+                        .map(|state| state.user_id.clone())
+                        .collect();
+                    for user_id in user_ids {
+                        self.voice_states.remove(&user_id);
+                    }
+                }
+                CallEffect::RemoteCallEnded { channel_id } => {
+                    self.on_voice_remote_call_ended(&channel_id)
+                }
+                other => self.pending_call_effects.push(other),
+            }
+        }
+    }
+
     fn apply_ack(&mut self, ack: MessageAckPayload) {
         if ack.state_type != READ_STATE_TYPE_MESSAGES {
             return;
@@ -2245,6 +2378,13 @@ impl ClientState {
 
 fn snowflake_value(id: &str) -> u64 {
     id.parse().unwrap_or(0)
+}
+
+pub(crate) fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

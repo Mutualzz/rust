@@ -12,9 +12,13 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+mod bridges;
 mod staff;
+mod support;
 
-pub(crate) const USER_AGENT: &str = "MutualzzDesktop/0.1";
+pub use support::NewSupportTicket;
+
+pub(crate) const USER_AGENT: &str = concat!("Mutualzz-Desktop/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone)]
 pub struct RestClient {
@@ -1992,6 +1996,15 @@ impl RestClient {
             [("q", query)],
         )?;
         let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn get_channel(&self, channel_id: &str) -> Result<mutualzz_protocol::Channel> {
+        let response = self
+            .http
+            .get(format!("{}/channels/{channel_id}", self.base_url))
+            .send()
+            .await?;
         read_json(response).await
     }
 

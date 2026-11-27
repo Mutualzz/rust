@@ -4,6 +4,7 @@ mod models;
 mod opcode;
 mod payloads;
 mod profile_blocks;
+mod voice;
 
 pub use frame::GatewayFrame;
 pub use member_list::{
@@ -50,4 +51,8 @@ pub use payloads::{HelloPayload, IdentifyPayload, ResumePayload};
 pub use profile_blocks::{
     ProfileBlock, ProfileBlockAppearance, ProfileBlockContent, ProfileGalleryImage,
     ProfileLinkItem, parse_profile_blocks,
+};
+pub use voice::{
+    ApiCall, CallStatus, VOICE_CLIENT_MINECRAFT, VoiceServerUpdatePayload, VoiceState,
+    VoiceStateSyncPayload,
 };

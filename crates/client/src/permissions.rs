@@ -22,6 +22,8 @@ pub const PERMISSION_MENTION_EVERYONE: u64 = 1 << 28;
 pub const PERMISSION_USE_EXTERNAL_EMOJIS: u64 = 1 << 34;
 pub const PERMISSION_USE_EXTERNAL_STICKERS: u64 = 1 << 35;
 pub const PERMISSION_CHANGE_NICKNAME: u64 = 1 << 46;
+pub const PERMISSION_CONNECT: u64 = 1 << 38;
+pub const PERMISSION_USE_VAD: u64 = 1 << 41;
 
 pub fn resolve_base_bits(space_id: &str, roles: &[Role], member_role_ids: &[String]) -> u64 {
     let role = |id: &str| roles.iter().find(|role| role.id == id);

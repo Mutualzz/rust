@@ -17,6 +17,8 @@ pub struct SupportTicket {
     pub platform: Option<String>,
     #[serde(default)]
     pub app_version: Option<String>,
+    #[serde(default)]
+    pub last_message_at: String,
     pub user: StaffPerson,
 }
 

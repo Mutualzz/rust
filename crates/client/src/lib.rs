@@ -2,6 +2,7 @@ pub mod account;
 pub mod applications;
 pub mod auth;
 pub mod avatar;
+pub mod bridges;
 pub mod channel_order;
 pub mod channel_overwrites;
 pub mod chat_attachments;
@@ -43,8 +44,10 @@ pub mod settings;
 mod snowflake;
 pub mod staff;
 mod state;
+pub mod support;
 pub mod theme_adaptation;
 pub mod theme_creator;
+pub mod voice;
 
 pub use gateway::{ConnectionStatus, GatewayCommand, GatewayEvent, run_gateway};
 pub use member_list::{

@@ -93,6 +93,34 @@ impl ShortcutId {
             ShortcutId::ToggleMemberList | ShortcutId::OpenSettings
         )
     }
+
+    pub fn is_global(self) -> bool {
+        GLOBAL_SHORTCUT_IDS.contains(&self)
+    }
+}
+
+pub const GLOBAL_SHORTCUT_IDS: [ShortcutId; 2] = [ShortcutId::ToggleMute, ShortcutId::ToggleDeafen];
+
+pub fn global_accelerator(hotkey: &str, platform: Platform) -> Option<String> {
+    if hotkey.trim().is_empty() {
+        return None;
+    }
+    let parsed = parse_hotkey(hotkey, platform);
+    let mut parts: Vec<&str> = Vec::new();
+    if parsed.ctrl {
+        parts.push("Control");
+    }
+    if parsed.alt {
+        parts.push("Alt");
+    }
+    if parsed.shift {
+        parts.push("Shift");
+    }
+    if parsed.meta {
+        parts.push("Super");
+    }
+    parts.push(&parsed.key);
+    Some(parts.join("+"))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -663,5 +691,25 @@ mod tests {
         );
         assert_eq!(format_for_display("Mod+Shift+M", Platform::Mac), "⌘ ⇧ M");
         assert_eq!(format_for_display("Escape", Platform::Windows), "Esc");
+    }
+
+    #[test]
+    fn global_shortcuts_are_mute_and_deafen_with_os_accelerators() {
+        assert!(ShortcutId::ToggleMute.is_global());
+        assert!(ShortcutId::ToggleDeafen.is_global());
+        assert!(!ShortcutId::DisconnectVoice.is_global());
+        assert_eq!(
+            global_accelerator("Mod+Shift+M", Platform::Windows).as_deref(),
+            Some("Control+Shift+M")
+        );
+        assert_eq!(
+            global_accelerator("Mod+Shift+D", Platform::Mac).as_deref(),
+            Some("Shift+Super+D")
+        );
+        assert_eq!(
+            global_accelerator("Alt+ArrowDown", Platform::Windows).as_deref(),
+            Some("Alt+ArrowDown")
+        );
+        assert_eq!(global_accelerator("", Platform::Windows), None);
     }
 }

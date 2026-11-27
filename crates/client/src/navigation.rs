@@ -29,12 +29,22 @@ pub enum AppRoute {
         space_id: String,
         channel_id: String,
     },
+    SpaceBridge {
+        space_id: String,
+        bridge_id: String,
+    },
+    MeBridges(Option<String>),
     Avatar(AvatarEditorMethod),
     UserProfile(String),
     ProfileEditor,
     ThemeCreator,
     Onboarding,
     Staff(crate::staff::StaffPage),
+    Support,
+    SupportTickets {
+        new: bool,
+    },
+    SupportTicket(String),
 }
 
 pub fn normalize_path(pathname: &str) -> String {
@@ -69,12 +79,22 @@ impl AppRoute {
                 space_id,
                 channel_id,
             } => format!("/spaces/{space_id}/{channel_id}"),
+            Self::SpaceBridge {
+                space_id,
+                bridge_id,
+            } => format!("/spaces/{space_id}/bridges/{bridge_id}"),
+            Self::MeBridges(None) => "/@me/bridges".to_owned(),
+            Self::MeBridges(Some(bridge_id)) => format!("/@me/bridges/{bridge_id}"),
             Self::Avatar(method) => format!("/avatar?method={}", method.as_query()),
             Self::UserProfile(username) => format!("/users/{}", username.to_lowercase()),
             Self::ProfileEditor => "/profile".to_owned(),
             Self::ThemeCreator => "/theme-creator".to_owned(),
             Self::Onboarding => "/onboarding".to_owned(),
             Self::Staff(page) => page.to_path(),
+            Self::Support => "/support".to_owned(),
+            Self::SupportTickets { new: true } => "/support/tickets?new=true".to_owned(),
+            Self::SupportTickets { new: false } => "/support/tickets".to_owned(),
+            Self::SupportTicket(ticket_id) => format!("/support/tickets/{ticket_id}"),
         }
     }
 
@@ -92,9 +112,15 @@ impl AppRoute {
             ["feed", ..] => Some(Self::Feed(FeedTab::Explore)),
             ["@me"] => Some(Self::DirectMessagesHome),
             ["@me", "friends"] => Some(Self::Friends),
+            ["@me", "bridges"] => Some(Self::MeBridges(None)),
+            ["@me", "bridges", bridge_id] => Some(Self::MeBridges(Some((*bridge_id).to_owned()))),
             ["@me", channel_id] => Some(Self::DirectMessage((*channel_id).to_owned())),
             ["spaces"] => Some(Self::SpacesList),
             ["spaces", space_id] => Some(Self::SpaceHome((*space_id).to_owned())),
+            ["spaces", space_id, "bridges", bridge_id] => Some(Self::SpaceBridge {
+                space_id: (*space_id).to_owned(),
+                bridge_id: (*bridge_id).to_owned(),
+            }),
             ["spaces", space_id, channel_id] => Some(Self::SpaceChannel {
                 space_id: (*space_id).to_owned(),
                 channel_id: (*channel_id).to_owned(),
@@ -107,6 +133,11 @@ impl AppRoute {
             ["theme-creator"] => Some(Self::ThemeCreator),
             ["onboarding"] => Some(Self::Onboarding),
             ["staff", rest @ ..] => crate::staff::StaffPage::parse(rest).map(Self::Staff),
+            ["support"] => Some(Self::Support),
+            ["support", "tickets"] => Some(Self::SupportTickets {
+                new: query_value(pathname, "new") == Some("true"),
+            }),
+            ["support", "tickets", ticket_id] => Some(Self::SupportTicket((*ticket_id).to_owned())),
             _ => None,
         }
     }
@@ -408,6 +439,40 @@ mod tests {
         assert_eq!(AppRoute::ThemeCreator.to_path(), "/theme-creator");
         assert_eq!(AppRoute::parse("/onboarding"), Some(AppRoute::Onboarding));
         assert_eq!(AppRoute::Onboarding.to_path(), "/onboarding");
+    }
+
+    #[test]
+    fn bridge_routes_round_trip() {
+        let routes = [
+            AppRoute::SpaceBridge {
+                space_id: "1".to_owned(),
+                bridge_id: "2".to_owned(),
+            },
+            AppRoute::MeBridges(None),
+            AppRoute::MeBridges(Some("2".to_owned())),
+        ];
+        for route in routes {
+            assert_eq!(AppRoute::parse(&route.to_path()), Some(route));
+        }
+        assert!(is_resume_route_path("/spaces/1/bridges/2"));
+    }
+
+    #[test]
+    fn support_routes_round_trip() {
+        let routes = [
+            AppRoute::Support,
+            AppRoute::SupportTickets { new: false },
+            AppRoute::SupportTickets { new: true },
+            AppRoute::SupportTicket("123".to_owned()),
+        ];
+        for route in routes {
+            assert_eq!(AppRoute::parse(&route.to_path()), Some(route));
+        }
+        assert_eq!(
+            AppRoute::parse("/support/tickets?new=false"),
+            Some(AppRoute::SupportTickets { new: false })
+        );
+        assert!(!is_resume_route_path("/support/tickets"));
     }
 
     #[test]

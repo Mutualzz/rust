@@ -35,6 +35,10 @@ pub struct ReadyPayload {
     pub unread_notification_count: Option<u32>,
     #[serde(default)]
     pub themes: Vec<ApiTheme>,
+    #[serde(default)]
+    pub voice_states: Option<Vec<crate::VoiceState>>,
+    #[serde(default)]
+    pub calls: Option<Vec<crate::ApiCall>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -347,6 +351,10 @@ pub struct UserSettings {
     pub default_member_list_visible: Option<bool>,
     #[serde(default)]
     pub ui_density: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_self_mute: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_self_deaf: Option<bool>,
     #[serde(flatten)]
     pub message_preferences: MessagePreferencesPatch,
     #[serde(flatten)]
