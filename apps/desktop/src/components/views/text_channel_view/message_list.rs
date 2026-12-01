@@ -41,11 +41,17 @@ impl MessagePane {
             return;
         }
         if pending.pages_loaded >= JUMP_MAX_HISTORY_PAGES || !self.messages.has_more_history() {
-            self.pending_jump = None;
+            self.fail_jump(cx);
             return;
         }
         pending.pages_loaded += 1;
         self.load_older(cx);
+    }
+
+    fn fail_jump(&mut self, cx: &mut Context<Self>) {
+        if self.pending_jump.take().is_some() {
+            crate::components::toast::show_error(t("chat:message.jumpFailed"), cx);
+        }
     }
 
     pub(super) fn highlight_color(
@@ -190,7 +196,7 @@ impl MessagePane {
                     }
                     Err(error) => {
                         eprintln!("failed to load older messages: {error:#}");
-                        pane.pending_jump = None;
+                        pane.fail_jump(cx);
                     }
                 }
                 pane.continue_jump(cx);
@@ -445,6 +451,7 @@ impl MessagePane {
                     pinned: message.pinned,
                     is_pinned_notice: message.message_type
                         == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED,
+                    link: None,
                 },
                 position,
                 window,

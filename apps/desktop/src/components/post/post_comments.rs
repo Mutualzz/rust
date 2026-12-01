@@ -154,8 +154,8 @@ impl PostComments {
             let input = input.clone();
             let rest = rest.clone();
             let client_state = client_state.clone();
-            cx.new(|_cx| {
-                ExpressionPickerTrigger::new("comment-expressions", input, rest, client_state)
+            cx.new(|cx| {
+                ExpressionPickerTrigger::new("comment-expressions", input, rest, client_state, cx)
             })
         };
         let trigger_subscription = cx.subscribe_in(
@@ -442,6 +442,7 @@ impl PostComments {
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(label.to_owned())
                 .on_click(cx.listener(move |comments, _event, _window, cx| {
                     comments.sort = sort;
                     cx.notify();
@@ -495,9 +496,11 @@ impl PostComments {
             tooltip::props(label),
         )
         .child(
-            IconButton::new(SharedString::from(id), Icon::new(icon), props).on_click(
-                cx.listener(move |comments, _event, window, cx| on_click(comments, window, cx)),
-            ),
+            IconButton::new(SharedString::from(id), Icon::new(icon), props)
+                .aria_label(label.to_owned())
+                .on_click(
+                    cx.listener(move |comments, _event, window, cx| on_click(comments, window, cx)),
+                ),
         )
         .into_any_element()
     }
@@ -1143,6 +1146,7 @@ impl PostComments {
                     ..icon_button::default_props(cx)
                 },
             )
+            .aria_label(t("chat:feed.comments.sendReply"))
             .on_click(cx.listener(|comments, _event, window, cx| {
                 comments.submit(&SubmitComment, window, cx);
             })),

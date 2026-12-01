@@ -39,6 +39,8 @@ impl ThemeCreatorPage {
                 .collect(),
             on_select_dms: Rc::new(|_window, _cx| {}),
             on_select_space: Rc::new(|_space_id, _window, _cx| {}),
+            sortable: None,
+            on_sort_key: None,
         };
         let active_channel_id = data
             .channel_rows
@@ -51,6 +53,7 @@ impl ThemeCreatorPage {
                 .clone()
                 .unwrap_or_else(|| PREVIEW_SPACE_ID.to_owned()),
             space_name: SharedString::from(data.space_name.clone()),
+            space_flags: 0,
             menu_open: false,
             can_invite: false,
             can_manage: false,
@@ -70,6 +73,7 @@ impl ThemeCreatorPage {
                     active: row.active,
                     is_collapsed: false,
                     can_manage: false,
+                    can_open_settings: false,
                     can_invite: false,
                     can_connect: true,
                     voice_active: false,

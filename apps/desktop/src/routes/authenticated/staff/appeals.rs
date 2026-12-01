@@ -1,11 +1,10 @@
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Entity, FontWeight, HighlightStyle, IntoElement, Render, SharedString,
     StyledText, Subscription, WeakEntity, Window, div, prelude::*, px,
 };
-use gpui_phosphor::IconName;
+use gpui_phosphor::{IconName, Weight};
 use mutualzz_client::RestClient;
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::staff::{
@@ -24,8 +23,11 @@ use mutualzz_ui_core::{
 use super::{navigate_staff, staff_scroll_paper};
 use crate::components::paper;
 use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
-use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
+use crate::components::staff::staff_panel_header::{
+    StaffPanelHeaderProps, staff_header_icon, staff_panel_header,
+};
 use crate::components::staff::staff_report_labels::staff_status_badge;
+use crate::components::staff::staff_requests::invalidate_queue_counts;
 use crate::components::staff::{
     load_more_button, muted_text, shadowless_paper, spawn_staff_request,
 };
@@ -49,7 +51,7 @@ fn appeals_key(status: Option<&str>) -> QueryKey {
     ])
 }
 
-fn appeal_status_color(status: &str) -> Color {
+pub(super) fn appeal_status_color(status: &str) -> Color {
     match status {
         "pending" => Color::Warning,
         "accepted" => Color::Success,
@@ -181,7 +183,10 @@ impl StaffAppeals {
             |appeals: &mut Self, result, cx| {
                 appeals.deciding = false;
                 match result {
-                    Ok(()) => query_client::invalidate(&["staff-appeals"], cx),
+                    Ok(()) => {
+                        query_client::invalidate(&["staff-appeals"], cx);
+                        invalidate_queue_counts(cx);
+                    }
                     Err(error) => toast::show_error(mutualzz_client::rest_message(&error), cx),
                 }
             },
@@ -393,15 +398,12 @@ impl Render for StaffAppeals {
             .map(|appeal| self.appeal_card(appeal, cx))
             .collect();
 
-        let back_chat = self.chat.clone();
         let header = staff_panel_header(
             StaffPanelHeaderProps {
                 title: t("staff:nav.appeals").into(),
-                icon: IconName::Gavel,
-                back_label: t("staff:title").into(),
-                on_back: Rc::new(move |window, cx| {
-                    navigate_staff(&back_chat, StaffPage::Home, window, cx);
-                }),
+                icon: Some(staff_header_icon(IconName::Gavel, Weight::Fill, cx)),
+                title_decorator: None,
+                back: None,
                 trailing: None,
             },
             window,

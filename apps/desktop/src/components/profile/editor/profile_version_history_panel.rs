@@ -20,6 +20,7 @@ use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
 use crate::components::profile::editor::utils::profile_editor::{
     api_error_message, draft_from_profile,
 };
+use crate::components::profile::editor::utils::space_profile_draft::space_draft_from_snapshot;
 use crate::stores::query_client;
 
 pub const PROFILE_VERSIONS_QUERY_KEY: &str = "profile-versions";
@@ -31,8 +32,25 @@ const ICON_OPACITY: f32 = 0.6;
 const LOCALE_FORMAT: &str = "%-m/%-d/%Y, %-I:%M:%S %p";
 const STALE_TIME: Duration = Duration::ZERO;
 
-fn versions_key(account_id: &str) -> QueryKey {
-    QueryKey::new([PROFILE_VERSIONS_QUERY_KEY, account_id])
+const MAIN_VERSIONS_SCOPE: &str = "main";
+
+pub fn versions_key(account_id: &str, space_id: Option<&str>) -> QueryKey {
+    QueryKey::new([
+        PROFILE_VERSIONS_QUERY_KEY,
+        account_id,
+        space_id.unwrap_or(MAIN_VERSIONS_SCOPE),
+    ])
+}
+
+pub fn invalidate_versions(account_id: &str, space_id: Option<&str>, cx: &mut App) {
+    query_client::invalidate(
+        &[
+            PROFILE_VERSIONS_QUERY_KEY,
+            account_id,
+            space_id.unwrap_or(MAIN_VERSIONS_SCOPE),
+        ],
+        cx,
+    );
 }
 
 fn account_id(state: &ProfileEditorState, cx: &App) -> Option<String> {
@@ -48,12 +66,19 @@ pub fn ensure_profile_versions(state: &Entity<ProfileEditorState>, cx: &mut App)
         return;
     };
     let rest = state.read(cx).rest().clone();
+    let space_id = state.read(cx).selected_space_id.clone();
     query_client::ensure(
-        &versions_key(&account_id),
+        &versions_key(&account_id, space_id.as_deref()),
         QueryOptions::stale_after(STALE_TIME),
         move || {
             let rest = rest.clone();
-            async move { rest.profile_versions().await }
+            let space_id = space_id.clone();
+            async move {
+                match space_id {
+                    Some(space_id) => rest.space_profile_versions(&space_id).await,
+                    None => rest.profile_versions().await,
+                }
+            }
         },
         cx,
     );
@@ -64,10 +89,19 @@ impl ProfileEditorState {
         let Some(account_id) = account_id(self, cx) else {
             return;
         };
-        let Some(profile) = version.profile_for(&account_id) else {
-            return;
+        let draft = if self.selected_space_id.is_some() {
+            let Some(snapshot) = version.space_snapshot() else {
+                return;
+            };
+            let main_profile =
+                crate::stores::profile_store::own_profile_or_default(&account_id, cx);
+            space_draft_from_snapshot(&main_profile, &snapshot)
+        } else {
+            let Some(profile) = version.profile_for(&account_id) else {
+                return;
+            };
+            draft_from_profile(&profile)
         };
-        let draft = draft_from_profile(&profile);
         self.update_draft(cx, |current| *current = draft);
         self.selected_block_ids.clear();
         crate::components::toast::show_success(t("settings:profile.history.restored"), cx);
@@ -81,11 +115,17 @@ impl ProfileEditorState {
         cx.notify();
         let rest = self.rest().clone();
         let delete_id = version_id.clone();
-        let request =
-            Tokio::spawn_result(
-                cx,
-                async move { rest.delete_profile_version(&delete_id).await },
-            );
+        let space_id = self.selected_space_id.clone();
+        let key = versions_key(&account_id, space_id.as_deref());
+        let request = Tokio::spawn_result(cx, async move {
+            match space_id {
+                Some(space_id) => {
+                    rest.delete_space_profile_version(&space_id, &delete_id)
+                        .await
+                }
+                None => rest.delete_profile_version(&delete_id).await,
+            }
+        });
         cx.spawn(async move |state, cx| {
             let result = request.await;
             let _ = state.update(cx, |state, cx| {
@@ -93,7 +133,7 @@ impl ProfileEditorState {
                 match result {
                     Ok(()) => {
                         query_client::update_data::<Vec<ProfileVersion>>(
-                            &versions_key(&account_id),
+                            &key,
                             |versions| versions.retain(|version| version.id != version_id),
                             cx,
                         );
@@ -134,7 +174,9 @@ fn version_row(
         .map(|date| date.with_timezone(&Local).format(LOCALE_FORMAT).to_string())
         .unwrap_or_default();
     let count = version.block_count();
-    let block_count = if count == 1 {
+    let block_count = if version.uses_main_layout() {
+        t("settings:profile.history.usesMainLayout")
+    } else if count == 1 {
         "1 block".to_owned()
     } else {
         t_count("settings:profile.history.blockCount", (count) as i64, &[])
@@ -174,6 +216,7 @@ fn version_row(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(t("common:cancel"))
                 .on_click(move |_event, _window, cx| {
                     cancel_state.update(cx, |state, cx| {
                         state.pending_delete_version = None;
@@ -217,6 +260,7 @@ fn version_row(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(t("settings:profile.history.delete"))
                 .on_click(move |_event, _window, cx| {
                     let pending = delete_id.clone();
                     delete_state.update(cx, |state, cx| {
@@ -283,7 +327,8 @@ pub fn profile_version_history_panel(
     let Some(account_id) = account_id(state.read(cx), cx) else {
         return muted_text(&t("settings:profile.history.empty"), cx);
     };
-    let key = versions_key(&account_id);
+    let space_id = state.read(cx).selected_space_id.clone();
+    let key = versions_key(&account_id, space_id.as_deref());
     let query_state = query_client::state(&key, cx);
     let versions = query_client::data::<Vec<ProfileVersion>>(&key, cx).cloned();
     let Some(versions) = versions else {

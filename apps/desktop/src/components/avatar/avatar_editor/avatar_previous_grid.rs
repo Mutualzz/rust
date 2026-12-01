@@ -12,6 +12,8 @@ use crate::components::avatar::avatar_editor::avatar_default_grid::{
 use crate::components::avatar::use_previous_avatar::{PreviousAvatarRemoved, PreviousAvatarState};
 use crate::components::icon_button;
 
+const KEY_RING_RADIUS: f32 = 999.0;
+
 pub fn avatar_previous_grid(
     state: &Entity<PreviousAvatarState>,
     account: &User,
@@ -56,6 +58,8 @@ pub fn avatar_previous_grid(
         let hover_hash = hash.clone();
         let select_state = state.clone();
         let select_hash = hash.clone();
+        let key_state = state.clone();
+        let key_hash = hash.clone();
         let delete_state = state.clone();
         let delete_hash = hash.clone();
         let delete_rest = rest.clone();
@@ -81,6 +85,14 @@ pub fn avatar_previous_grid(
                     .on_click(move |_event, _window, cx| {
                         let hash = select_hash.clone();
                         select_state.update(cx, |state, cx| state.select(hash, cx));
+                    }),
+            )
+            .child(
+                mutualzz_ui::KeyTarget::new("previous-avatar-key")
+                    .radius(gpui::px(KEY_RING_RADIUS))
+                    .on_click(move |_event, _window, cx| {
+                        let hash = key_hash.clone();
+                        key_state.update(cx, |state, cx| state.select(hash, cx));
                     }),
             )
             .when(show_delete, |item| {

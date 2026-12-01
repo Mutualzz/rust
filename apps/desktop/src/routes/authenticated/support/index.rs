@@ -1,238 +1,214 @@
-use std::rc::Rc;
-
-use gpui::{
-    AnyElement, App, FontWeight, IntoElement, SharedString, WeakEntity, Window, div, prelude::*, px,
-};
-use gpui_phosphor::{Icon, IconName};
+use gpui::{AnyElement, App, FontWeight, WeakEntity, Window, div, prelude::*, px};
+use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::navigation::AppRoute;
+use mutualzz_client::support::{TicketPages, merge_ticket_pages, pending_ticket};
 use mutualzz_i18n::{t, t_args};
-use mutualzz_ui::{ActiveTheme, Button, ButtonProps, PaperProps, PaperVariant, StyledTypography};
-use mutualzz_ui_core::{Breakpoint, TypographyLevel, Variant, breakpoint_for_width, theme_spacing};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant};
 
-use super::{CARD_RADIUS, exit_support, navigate_support};
-use crate::components::paper::{self, paper};
-use crate::components::support::support_header::{SupportHeaderProps, support_header};
+use super::{exit_action, navigate_action, tickets_key, user_ticket_row};
+use crate::components::support::support_faq::support_faq;
+use crate::components::support::support_layout::{SupportLayoutProps, support_layout};
 use crate::routes::authenticated::ChatView;
+use crate::stores::query_client;
 
 const SUPPORT_EMAIL: &str = "contact@mutualzz.com";
 const PRIVACY_URL: &str = "https://mutualzz.com/privacy";
 const TERMS_URL: &str = "https://mutualzz.com/tos";
-const CARD_MAX_WIDTH: f32 = 760.0;
-const CARD_PAGE_RADIUS: f32 = 16.0;
-const CARD_SHADOW: usize = 2;
-const QUICK_LINK_ICON_SIZE: f32 = 18.0;
-const FAQ_KEYS: [&str; 4] = ["report", "appeal", "delete", "block"];
-const QUICK_LINKS: [(&str, IconName); 3] = [
-    ("report", IconName::ShieldWarning),
-    ("appeals", IconName::Gavel),
-    ("delete", IconName::Trash),
-];
-
-fn muted(text: impl Into<SharedString>, level: TypographyLevel, cx: &App) -> gpui::Div {
-    div()
-        .typography(level)
-        .text_color(cx.theme().typography.colors.muted)
-        .child(text.into())
-}
+const MAX_WIDTH: f32 = 760.0;
+const PAGE_GAP: f32 = 32.0;
+const PADDING_TOP: f32 = 36.0;
+const PADDING_X: f32 = 28.0;
+const PADDING_BOTTOM: f32 = 24.0;
+const HERO_GAP: f32 = 12.0;
+const INTRO_MAX_WIDTH: f32 = 460.0;
+const ACTIONS_GAP: f32 = 10.0;
+const ACTIONS_MARGIN: f32 = 8.0;
+const SECTION_GAP: f32 = 12.0;
+const PENDING_RADIUS: f32 = 12.0;
+const PENDING_ALPHA: f32 = 0.06;
+const FOOTER_GAP: f32 = 6.0;
 
 fn section(title: String, content: AnyElement) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(theme_spacing(1.5))
+        .flex_none()
         .w_full()
-        .mt(theme_spacing(2.0))
-        .child(div().typography(TypographyLevel::H6).child(title))
+        .gap(px(SECTION_GAP))
+        .child(
+            div()
+                .typography(TypographyLevel::TitleMd)
+                .font_weight(FontWeight::BOLD)
+                .child(title),
+        )
         .child(content)
         .into_any_element()
 }
 
-fn faq_card(key: &str, cx: &App) -> AnyElement {
-    paper(
-        PaperProps {
-            variant: PaperVariant::Soft,
-            ..paper::default_props()
+fn legal_button(id: &'static str, label_key: &str, url: &'static str) -> Button {
+    Button::new(
+        id,
+        t(label_key),
+        ButtonProps {
+            size: SizeValue::Size(Size::Sm),
+            variant: Variant::Plain,
+            color: Color::Neutral.into(),
+            ..ButtonProps::default()
         },
-        cx,
     )
-    .rounded(px(CARD_RADIUS))
-    .p(theme_spacing(2.0))
-    .flex_col()
-    .gap(theme_spacing(0.75))
-    .child(
-        div()
-            .typography(TypographyLevel::BodyMd)
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(t(&format!("common:support.faqItems.{key}.q"))),
-    )
-    .child(muted(
-        t(&format!("common:support.faqItems.{key}.a")),
-        TypographyLevel::BodySm,
-        cx,
-    ))
-    .into_any_element()
+    .on_click(move |_event, _window, cx| cx.open_url(url))
 }
 
-fn quick_link(key: &str, icon: IconName, cx: &App) -> AnyElement {
+fn hero(chat: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let new_ticket = navigate_action(chat, AppRoute::SupportNewTicket);
+    let my_tickets = navigate_action(chat, AppRoute::SupportTickets);
     div()
         .flex()
-        .flex_row()
-        .items_start()
-        .gap(theme_spacing(1.25))
-        .child(Icon::new(icon).size(px(QUICK_LINK_ICON_SIZE)))
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .w_full()
+        .gap(px(HERO_GAP))
+        .child(
+            div()
+                .typography(TypographyLevel::H3)
+                .text_center()
+                .child(t("common:support.pageTitle")),
+        )
+        .child(
+            div()
+                .typography(TypographyLevel::BodyMd)
+                .text_color(cx.theme().typography.colors.secondary)
+                .text_center()
+                .max_w(px(INTRO_MAX_WIDTH))
+                .child(t("common:support.pageIntro")),
+        )
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(theme_spacing(0.25))
+                .flex_row()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(ACTIONS_GAP))
+                .mt(px(ACTIONS_MARGIN))
                 .child(
-                    div()
-                        .typography(TypographyLevel::BodyMd)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(t(&format!("common:support.quickLinkItems.{key}.label"))),
+                    Button::new(
+                        "support-home-new-ticket",
+                        t("common:support.newTicket"),
+                        ButtonProps::default(),
+                    )
+                    .start_decorator(Icon::new(IconName::Plus).weight(Weight::Bold))
+                    .on_click(move |_event, window, cx| new_ticket(window, cx)),
                 )
-                .child(muted(
-                    t(&format!("common:support.quickLinkItems.{key}.hint")),
-                    TypographyLevel::BodySm,
-                    cx,
+                .child(
+                    Button::new(
+                        "support-home-my-tickets",
+                        t("common:support.myTickets"),
+                        ButtonProps {
+                            variant: Variant::Soft,
+                            ..crate::components::button::default_props()
+                        },
+                    )
+                    .start_decorator(Icon::new(IconName::ChatsCircle))
+                    .on_click(move |_event, window, cx| my_tickets(window, cx)),
+                ),
+        )
+        .into_any_element()
+}
+
+fn footer(cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .items_center()
+        .w_full()
+        .gap(px(FOOTER_GAP))
+        .mt_auto()
+        .child(
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(cx.theme().typography.colors.muted)
+                .text_center()
+                .child(t_args(
+                    "common:support.contactEmailLoggedIn",
+                    &[("email", &SUPPORT_EMAIL)],
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .justify_center()
+                .child(legal_button(
+                    "support-privacy",
+                    "common:support.privacyPolicy",
+                    PRIVACY_URL,
+                ))
+                .child(legal_button(
+                    "support-terms",
+                    "common:support.termsOfService",
+                    TERMS_URL,
                 )),
         )
         .into_any_element()
 }
 
-pub fn support_home(chat: WeakEntity<ChatView>, window: &mut Window, cx: &mut App) -> AnyElement {
-    let compact = breakpoint_for_width(f32::from(window.viewport_size().width)) == Breakpoint::Xs;
-    let exit_chat = chat.clone();
-    let header = support_header(
-        SupportHeaderProps {
-            title: t("settings:helpAndSupport").into(),
-            icon: Some(IconName::Lifebuoy),
-            back: None,
-            on_exit: Some(Rc::new(move |window, cx| {
-                exit_support(&exit_chat, window, cx)
-            })),
-        },
-        window,
-        cx,
-    );
-    let soft = || ButtonProps {
-        variant: Variant::Soft,
-        ..crate::components::button::default_props()
-    };
-    let tickets_chat = chat.clone();
-    let contact_chat = chat;
-    let actions = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .gap(theme_spacing(1.0))
-        .child(
-            Button::new(
-                "support-my-tickets",
-                t("common:support.myTickets"),
-                crate::components::button::default_props(),
-            )
-            .start_decorator(Icon::new(IconName::ChatsCircle))
-            .on_click(move |_event, window, cx| {
-                navigate_support(
-                    &tickets_chat,
-                    AppRoute::SupportTickets { new: false },
-                    window,
-                    cx,
-                )
-            }),
+pub(super) fn support_home(
+    chat: &WeakEntity<ChatView>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let tickets = query_client::data::<TicketPages>(&tickets_key(), cx)
+        .map(merge_ticket_pages)
+        .unwrap_or_default();
+    let pending = pending_ticket(&tickets).map(|ticket| {
+        section(
+            t("common:support.yourOpenTicket"),
+            div()
+                .w_full()
+                .rounded(px(PENDING_RADIUS))
+                .bg(cx.theme().typography.colors.primary.opacity(PENDING_ALPHA))
+                .child(user_ticket_row(ticket, false, chat, cx))
+                .into_any_element(),
         )
-        .child(
-            Button::new(
-                "support-contact",
-                t("common:support.contactSupport"),
-                soft(),
-            )
-            .on_click(move |_event, window, cx| {
-                navigate_support(
-                    &contact_chat,
-                    AppRoute::SupportTickets { new: true },
-                    window,
-                    cx,
-                )
-            }),
-        )
-        .child(
-            Button::new("support-privacy", t("common:support.privacyPolicy"), soft())
-                .on_click(|_event, _window, cx| cx.open_url(PRIVACY_URL)),
-        )
-        .child(
-            Button::new("support-terms", t("common:support.termsOfService"), soft())
-                .on_click(|_event, _window, cx| cx.open_url(TERMS_URL)),
-        );
-    let faq = div()
+    });
+    let faq = support_faq(window, cx);
+    let content = div()
+        .id("support-home-scroll")
         .flex()
         .flex_col()
-        .gap(theme_spacing(2.0))
-        .children(FAQ_KEYS.iter().map(|key| faq_card(key, cx)))
-        .into_any_element();
-    let quick_links = div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(1.0))
-        .children(
-            QUICK_LINKS
-                .iter()
-                .map(|(key, icon)| quick_link(key, *icon, cx)),
-        )
-        .into_any_element();
-    let contact = div()
-        .typography(TypographyLevel::BodyMd)
-        .child(t_args(
-            "common:support.contactEmailLoggedIn",
-            &[("email", &SUPPORT_EMAIL)],
-        ))
-        .into_any_element();
-    let card = paper(paper::default_props(), cx)
+        .flex_1()
         .w_full()
-        .max_w(px(CARD_MAX_WIDTH))
-        .rounded(px(CARD_PAGE_RADIUS))
-        .shadow(cx.theme().shadow(CARD_SHADOW))
-        .px(theme_spacing(if compact { 5.0 } else { 8.0 }))
-        .py(theme_spacing(if compact { 7.0 } else { 12.0 }))
-        .flex_col()
-        .gap(theme_spacing(2.0))
+        .min_h_0()
+        .overflow_y_scroll()
         .child(
             div()
-                .typography(TypographyLevel::H3)
-                .child(t("settings:helpAndSupport")),
+                .flex()
+                .flex_col()
+                .flex_none()
+                .w_full()
+                .min_h_full()
+                .gap(px(PAGE_GAP))
+                .pt(px(PADDING_TOP))
+                .px(px(PADDING_X))
+                .pb(px(PADDING_BOTTOM))
+                .child(hero(chat, cx))
+                .children(pending)
+                .child(section(t("common:support.faq"), faq))
+                .child(footer(cx)),
         )
-        .child(muted(
-            t("common:support.pageIntro"),
-            TypographyLevel::BodyLg,
-            cx,
-        ))
-        .child(actions)
-        .child(section(t("common:support.faq"), faq))
-        .child(section(t("common:support.quickLinks"), quick_links))
-        .child(section(t("common:support.contactUs"), contact));
-    div()
-        .flex()
-        .flex_col()
-        .size_full()
-        .overflow_hidden()
-        .child(header)
-        .child(
-            div()
-                .id("support-home-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .min_h_full()
-                        .py(theme_spacing(if compact { 4.0 } else { 8.0 }))
-                        .child(card),
-                ),
-        )
-        .into_any_element()
+        .into_any_element();
+    support_layout(
+        SupportLayoutProps {
+            title: t("settings:helpAndSupport").into(),
+            max_width: MAX_WIDTH,
+            on_back: None,
+            on_exit: exit_action(chat),
+        },
+        content,
+        cx,
+    )
 }

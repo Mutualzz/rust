@@ -43,6 +43,13 @@ fn open_external(url: &str, cx: &mut App) {
     }
 }
 
+pub fn open_path(path: String, window: &mut Window, cx: &mut App) {
+    if let Some(handler) = cx.try_global::<LinkHandler>() {
+        let navigate = handler.navigate.clone();
+        navigate(path, window, cx);
+    }
+}
+
 pub fn open_link(href: &str, window: &mut Window, cx: &mut App) {
     let skip_warning = cx.global::<AppStore>().dont_show_link_warning;
     let Some(handler) = cx.try_global::<LinkHandler>() else {

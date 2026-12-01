@@ -13,8 +13,9 @@ use crate::components::modals::report_content_modal::{ReportClosed, ReportConten
 use crate::stores::voice_store::VoiceStore;
 use mutualzz_client::MemberListRow;
 use mutualzz_client::permissions::{
-    PERMISSION_ADMINISTRATOR, PERMISSION_BAN_MEMBERS, PERMISSION_KICK_MEMBERS,
-    PERMISSION_MANAGE_NICKNAMES, PERMISSION_MANAGE_ROLES,
+    PERMISSION_ADMINISTRATOR, PERMISSION_BAN_MEMBERS, PERMISSION_DEAFEN_MEMBERS,
+    PERMISSION_KICK_MEMBERS, PERMISSION_MANAGE_NICKNAMES, PERMISSION_MANAGE_ROLES,
+    PERMISSION_MOVE_MEMBERS, PERMISSION_MUTE_MEMBERS,
 };
 use mutualzz_client::permissions::{PERMISSION_CREATE_INVITES, has_permission};
 use mutualzz_client::voice::MAX_USER_VOICE_VOLUME;
@@ -25,7 +26,7 @@ use mutualzz_ui_core::{Size, SizeValue, TypographyLevel};
 const MENU_ELEVATION: i8 = 1;
 const ROLES_SUBMENU_HEIGHT: f32 = 240.0;
 
-fn member_permission(
+pub(super) fn member_permission(
     chat: &ChatView,
     user_id: &str,
     space_member: &MenuSpaceMember,
@@ -157,6 +158,28 @@ fn role_row(
 const VOICE_MIX_ITEM_RADIUS: f32 = 6.0;
 const VOICE_VOLUME_ITEM_MIN_WIDTH: f32 = 220.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VoiceModeration {
+    Mute,
+    Deafen,
+}
+
+impl VoiceModeration {
+    fn is_on(self, state: &mutualzz_protocol::VoiceState) -> bool {
+        match self {
+            Self::Mute => state.space_mute,
+            Self::Deafen => state.space_deaf,
+        }
+    }
+
+    fn patch(self, enabled: bool) -> serde_json::Value {
+        match self {
+            Self::Mute => serde_json::json!({ "spaceMute": enabled }),
+            Self::Deafen => serde_json::json!({ "spaceDeaf": enabled }),
+        }
+    }
+}
+
 fn voice_mix_item(id: &'static str, cx: &App) -> mutualzz_ui::Button {
     mutualzz_ui::Button::new(
         id,
@@ -193,9 +216,6 @@ pub(super) enum MemberModal {
         space_id: String,
         user: User,
         nickname: Option<String>,
-    },
-    SpaceProfile {
-        space_id: String,
     },
     Kick {
         space_id: String,
@@ -403,31 +423,41 @@ impl ChatView {
             entries.push(ContextMenuEntry::Divider);
         }
         let username = user.username.clone();
+        let profile_space_id = target
+            .space_member
+            .as_ref()
+            .map(|space_member| space_member.space_id.clone());
         entries.push(ContextMenuEntry::Item(self.user_menu_item(
             &t("chat:contextMenu.viewProfile"),
             cx,
             move |chat, window, cx| {
-                chat.navigate(AppRoute::UserProfile(username.clone()), window, cx)
+                chat.navigate(
+                    AppRoute::UserProfile(username.clone(), profile_space_id.clone()),
+                    window,
+                    cx,
+                )
             },
         )));
+        let profile_url = mutualzz_client::app_url::build_profile_url(&user.username);
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:contextMenu.copyProfileLink"), move |_window, cx| {
+                crate::components::copy_link::copy_link(&profile_url, cx)
+            })
+            .end_icon(IconName::Link, Weight::Fill),
+        ));
         if is_self {
             entries.push(ContextMenuEntry::Item(self.user_menu_item(
                 &t("chat:contextMenu.editProfile"),
                 cx,
-                |chat, window, cx| chat.navigate(AppRoute::ProfileEditor, window, cx),
+                |chat, window, cx| chat.navigate(AppRoute::ProfileEditor(None), window, cx),
             )));
             if let Some(space_member) = target.space_member.as_ref() {
                 let space_id = space_member.space_id.clone();
                 entries.push(ContextMenuEntry::Item(self.user_menu_item(
                     &t("space:spaceProfile.menuEdit"),
                     cx,
-                    move |chat, _window, cx| {
-                        chat.open_member_modal(
-                            MemberModal::SpaceProfile {
-                                space_id: space_id.clone(),
-                            },
-                            cx,
-                        )
+                    move |chat, window, cx| {
+                        chat.navigate(AppRoute::ProfileEditor(Some(space_id.clone())), window, cx)
                     },
                 )));
             }
@@ -616,7 +646,7 @@ impl ChatView {
         {
             entries.push(ContextMenuEntry::Submenu(roles));
         }
-        let in_same_voice_channel = target.space_member.as_ref().is_some_and(|space_member| {
+        let in_same_voice_channel = {
             let state = self.state.read(cx);
             let current_channel_id = state
                 .voice
@@ -624,11 +654,10 @@ impl ChatView {
                 .as_ref()
                 .map(|voice_target| voice_target.channel_id.as_str());
             state.voice_states.get(&user_id).is_some_and(|voice_state| {
-                voice_state.space_id.as_deref() == Some(space_member.space_id.as_str())
-                    && voice_state.channel_id.is_some()
+                voice_state.channel_id.is_some()
                     && voice_state.channel_id.as_deref() == current_channel_id
             })
-        });
+        };
         if !is_self && in_same_voice_channel {
             entries.push(ContextMenuEntry::Divider);
             entries.extend(self.user_voice_mix_entries(&user_id, false, cx));
@@ -664,6 +693,9 @@ impl ChatView {
                     },
                 )));
             }
+        }
+        if let Some(space_member) = target.space_member.as_ref() {
+            entries.extend(self.voice_moderation_entries(&user_id, &space_member.space_id, cx));
         }
         if let Some(space_member) = target.space_member.as_ref()
             && !is_self
@@ -723,6 +755,168 @@ impl ChatView {
             )));
         }
         (entries, unknown_membership)
+    }
+
+    fn voice_moderation_entries(
+        &self,
+        user_id: &str,
+        space_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<ContextMenuEntry> {
+        let state = self.state.read(cx);
+        let in_voice = state
+            .voice_states
+            .get(user_id)
+            .is_some_and(|voice_state| voice_state.space_id.as_deref() == Some(space_id));
+        if !in_voice {
+            return Vec::new();
+        }
+        let permissions = state.own_space_permissions(space_id);
+        let mut entries = Vec::new();
+        for (moderation, permission) in [
+            (VoiceModeration::Mute, PERMISSION_MUTE_MEMBERS),
+            (VoiceModeration::Deafen, PERMISSION_DEAFEN_MEMBERS),
+        ] {
+            if has_permission(permissions, permission) {
+                entries.push(self.voice_moderation_entry(user_id, space_id, moderation, cx));
+            }
+        }
+        if has_permission(permissions, PERMISSION_MOVE_MEMBERS) {
+            let disconnect_user_id = user_id.to_owned();
+            let disconnect_space_id = space_id.to_owned();
+            entries.push(ContextMenuEntry::Item(
+                self.user_menu_item(
+                    &t("chat:voice.connection.disconnect"),
+                    cx,
+                    move |chat, _window, cx| {
+                        chat.moderate_voice_member(
+                            disconnect_space_id.clone(),
+                            disconnect_user_id.clone(),
+                            serde_json::json!({ "disconnect": true }),
+                            cx,
+                        )
+                    },
+                )
+                .color(Color::Danger)
+                .disabled(self.moderating_member.as_deref() == Some(user_id)),
+            ));
+        }
+        entries
+    }
+
+    fn voice_moderation_entry(
+        &self,
+        user_id: &str,
+        space_id: &str,
+        moderation: VoiceModeration,
+        cx: &mut Context<Self>,
+    ) -> ContextMenuEntry {
+        let chat = cx.weak_entity();
+        let user_id = user_id.to_owned();
+        let space_id = space_id.to_owned();
+        ContextMenuEntry::Element(std::rc::Rc::new(move |menu, cx| {
+            let (checked, moderating) = chat.upgrade().map_or((false, true), |chat| {
+                let chat = chat.read(cx);
+                (
+                    chat.state
+                        .read(cx)
+                        .voice_states
+                        .get(&user_id)
+                        .is_some_and(|voice_state| moderation.is_on(voice_state)),
+                    chat.moderating_member.as_deref() == Some(user_id.as_str()),
+                )
+            });
+            let (id, check_id, label) = match moderation {
+                VoiceModeration::Mute => (
+                    "context-voice-space-mute",
+                    "context-voice-space-mute-check",
+                    "chat:voice.moderation.spaceMuteToggle",
+                ),
+                VoiceModeration::Deafen => (
+                    "context-voice-space-deafen",
+                    "context-voice-space-deafen-check",
+                    "chat:voice.moderation.spaceDeafenToggle",
+                ),
+            };
+            let danger = cx.theme().colors.danger;
+            let click_chat = chat.clone();
+            let click_user_id = user_id.clone();
+            let click_space_id = space_id.clone();
+            mutualzz_ui::Button::new(
+                id,
+                "",
+                mutualzz_ui::ButtonProps {
+                    variant: mutualzz_ui_core::Variant::Plain,
+                    color: ButtonColor::from(Color::Danger),
+                    size: SizeValue::Size(Size::Sm),
+                    shape: mutualzz_ui_core::ShapeValue::Radius(VOICE_MIX_ITEM_RADIUS),
+                    horizontal_align: mutualzz_ui::HorizontalAlign::Left,
+                    full_width: true,
+                    disabled: moderating,
+                    ..mutualzz_ui::ButtonProps::default()
+                },
+            )
+            .content(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_1()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_color(danger)
+                            .child(t(label)),
+                    )
+                    .child(mutualzz_ui::Checkbox::new(
+                        check_id,
+                        mutualzz_ui::CheckboxProps {
+                            color: mutualzz_ui_core::ColorValue::Theme(Color::Neutral),
+                            checked,
+                            disabled: moderating,
+                            ..mutualzz_ui::CheckboxProps::default()
+                        },
+                    )),
+            )
+            .on_click(move |_event, _window, cx| {
+                let _ = click_chat.update(cx, |chat, cx| {
+                    chat.moderate_voice_member(
+                        click_space_id.clone(),
+                        click_user_id.clone(),
+                        moderation.patch(!checked),
+                        cx,
+                    )
+                });
+                menu.update(cx, |_menu, cx| cx.notify());
+            })
+            .into_any_element()
+        }))
+    }
+
+    fn moderate_voice_member(
+        &mut self,
+        space_id: String,
+        user_id: String,
+        patch: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
+        self.moderating_member = Some(user_id.clone());
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.update_member_voice(&space_id, &user_id, &patch).await
+        });
+        cx.spawn(async move |chat, cx| {
+            if let Err(error) = request.await {
+                eprintln!("failed to moderate voice member: {error:#}");
+            }
+            let _ = chat.update(cx, |chat, cx| {
+                chat.moderating_member = None;
+                chat.user_menu.update(cx, |_menu, cx| cx.notify());
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn user_voice_mix_entries(
@@ -1086,7 +1280,7 @@ impl ChatView {
             });
         });
         let save_chat = cx.weak_entity();
-        let on_save: crate::components::space::space_profile_editor::SaveSpaceProfile =
+        let on_save: crate::components::modals::member_nickname_modal::SaveSpaceProfile =
             Rc::new(move |space_id, fields, cx| {
                 save_chat
                     .update(cx, |chat, cx| {
@@ -1136,51 +1330,6 @@ impl ChatView {
                         name: user.display_name().to_owned(),
                         on_close,
                         on_done,
-                    },
-                    window,
-                    cx,
-                )
-            }
-            MemberModal::SpaceProfile { space_id } => {
-                let state = self.state.read(cx);
-                let space_name = state
-                    .spaces
-                    .iter()
-                    .find(|space| space.id == space_id)
-                    .map(|space| space.name.clone())
-                    .unwrap_or_default();
-                let member = state.own_space_member(&space_id).cloned();
-                let permissions = state.own_space_permissions(&space_id);
-                let user = state.current_user.as_ref();
-                let user_id = user.map(|user| user.id.clone());
-                let display_name = SharedString::from(
-                    user.map(|user| user.display_name().to_owned())
-                        .unwrap_or_default(),
-                );
-                let toast: crate::components::user_settings::ToastHandler =
-                    Rc::new(|toast, cx| match toast {
-                        crate::components::user_settings::SettingsToast::Success(message) => {
-                            crate::components::toast::show_success(message, cx)
-                        }
-                        crate::components::user_settings::SettingsToast::Error(message) => {
-                            crate::components::toast::show_error(message, cx)
-                        }
-                    });
-                crate::components::modals::space_profile_modal::space_profile_modal(
-                    crate::components::modals::space_profile_modal::SpaceProfileModalProps {
-                        space_name,
-                        editor: crate::components::space::space_profile_editor::SpaceProfileEditorProps {
-                            space_id,
-                            member,
-                            permissions,
-                            user_id,
-                            display_name,
-                            rest: self.rest.clone(),
-                            toast,
-                            on_save,
-                            on_saved: Some(on_done),
-                        },
-                        on_close,
                     },
                     window,
                     cx,
@@ -1251,12 +1400,7 @@ impl ChatView {
                         state.upsert_role(role);
                         cx.notify();
                     });
-                    chat.show_space_settings(
-                        space_id,
-                        Some(crate::components::space_settings::SpaceSettingsPage::Roles),
-                        window,
-                        cx,
-                    );
+                    chat.show_space_settings(space_id, Some("roles".to_owned()), window, cx);
                 });
             });
         })

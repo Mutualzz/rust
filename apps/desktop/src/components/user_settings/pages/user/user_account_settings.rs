@@ -1,40 +1,25 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, SharedString, Window, div, prelude::*, px,
-};
+use gpui::{AnyElement, App, Context, Entity, Window, div, prelude::*, px};
 use gpui_tokio::Tokio;
 use mutualzz_client::RestClient;
 use mutualzz_client::account::mask_email;
 use mutualzz_protocol::{USER_FLAG_VERIFIED, User};
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, ModalCloseHandler, PaperProps, PaperVariant,
-    StyledTypography, paper as ui_paper,
-};
-use mutualzz_ui_core::{
-    Color, ColorValue, TypographyLevel, contrast_color, parse_css_color, theme_spacing,
-};
+use mutualzz_ui::{ActiveTheme, ModalCloseHandler, StyledTypography};
+use mutualzz_ui_core::{Color, TypographyLevel, contrast_color, theme_spacing};
 
-use crate::components::modals::change_password::{ChangePasswordProps, change_password};
 use crate::components::modals::delete_account::{DeleteAccountProps, delete_account};
 use crate::components::modals::email_change::{EmailChangeProps, email_change};
 use crate::components::modals::email_verify_code::{EmailVerifyCodeProps, email_verify_code};
 use crate::components::modals::modal_form::FormDone;
 use crate::components::modals::username_change::{UsernameChangeProps, username_change};
-use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge};
-use crate::components::user_settings::settings_field::{
-    ActionRowDescription, ActionRowProps, settings_action_row_with,
-};
-use crate::components::user_settings::user_settings_sidebar::SettingsAction;
-use crate::components::user_settings::{SettingsToast, ToastHandler, UserSettingsPage};
 
-const CARD_RADIUS: f32 = 8.0;
-const AVATAR_SIZE: f32 = 72.0;
-const AVATAR_TOP: f32 = 20.0;
-const AVATAR_LEFT: f32 = 2.5;
-const NAME_MARGIN_LEFT: f32 = 22.5;
-const SUNKEN_ELEVATION: i8 = -2;
+use crate::components::settings::SettingsAction;
+use crate::components::settings::state::{SettingsState, navigate};
+use crate::components::user_settings::settings_field::{
+    ActionRowDescription, ActionRowProps, settings_action_row_with, settings_section,
+};
 const VERIFY_PADDING_X: f32 = 8.0;
 const VERIFY_PADDING_Y: f32 = 2.0;
 const VERIFY_RADIUS: f32 = 16.0;
@@ -44,7 +29,6 @@ enum AccountModal {
     EmailVerification,
     EmailChange,
     Username,
-    Password,
     DeleteAccount,
 }
 
@@ -107,13 +91,10 @@ impl AccountSettingsState {
 
 pub struct AccountProps {
     pub account: User,
-    pub status: String,
     pub rest: RestClient,
-    pub toast: ToastHandler,
-    pub page_state: Entity<UserSettingsPage>,
+    pub settings: Entity<SettingsState>,
     pub on_log_out: SettingsAction,
-    pub on_open_studio:
-        crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio,
+    pub on_run_setup: SettingsAction,
 }
 
 fn email_description(
@@ -210,54 +191,17 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
     });
     let AccountProps {
         account,
-        status,
         rest,
-        toast,
-        page_state,
+        settings,
         on_log_out,
-        on_open_studio,
+        on_run_setup,
     } = props;
     let snapshot = state.read(cx);
     let hide_email = snapshot.hide_email;
     let sending_code = snapshot.sending_code;
     let confirming_email = snapshot.confirming_email;
     let open_modal = snapshot.open_modal;
-    let theme = cx.theme().clone();
     let verified = account.has_flag(USER_FLAG_VERIFIED);
-    let accent = account.accent_color.as_deref().and_then(parse_css_color);
-
-    let banner = ui_paper(
-        PaperProps {
-            variant: PaperVariant::Solid,
-            color: accent.map_or(ColorValue::Theme(Color::Neutral), ColorValue::Custom),
-            ..PaperProps::default()
-        },
-        cx,
-    )
-    .relative()
-    .w_full()
-    .py(theme_spacing(12.5))
-    .rounded(px(CARD_RADIUS))
-    .child(
-        div()
-            .absolute()
-            .top(theme_spacing(AVATAR_TOP))
-            .left(theme_spacing(AVATAR_LEFT))
-            .child(user_avatar_with_badge(
-                Some(&account),
-                &rest,
-                AVATAR_SIZE,
-                false,
-                AvatarBadge {
-                    status: &status,
-                    cut_color: theme.colors.surface.solid(),
-                    show_offline: false,
-                },
-                cx,
-            )),
-    );
-
-    let profile_state = page_state.clone();
     let display_name_row = settings_action_row_with(
         ActionRowProps {
             id: "account-edit-display-name".into(),
@@ -273,12 +217,7 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
             action_color: None,
             action_disabled: false,
         },
-        move |_window, cx| {
-            profile_state.update(cx, |page, cx| {
-                *page = UserSettingsPage::Profile;
-                cx.notify();
-            });
-        },
+        move |window, cx| navigate(&settings, "profile/page", window, cx),
         cx,
     );
     let username_state = state.clone();
@@ -320,56 +259,45 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
         },
         cx,
     );
-    let password_state = state.clone();
-    let password_row = settings_action_row_with(
-        ActionRowProps {
-            id: "account-change-password".into(),
-            title: t("settings:account.password").into(),
-            description: None,
-            action_label: t("settings:account.changePassword").into(),
-            action_color: None,
-            action_disabled: false,
-        },
-        move |_window, cx| {
-            password_state.update(cx, |state, cx| state.open(AccountModal::Password, cx));
-        },
+    let setup = settings_section(
+        "",
+        vec![settings_action_row_with(
+            ActionRowProps {
+                id: "account-run-setup".into(),
+                title: t("settings:onboarding.runAgain").into(),
+                description: Some(ActionRowDescription::Text(
+                    t("settings:onboarding.runAgainHint").into(),
+                )),
+                action_label: t("settings:onboarding.runAgainAction").into(),
+                action_color: None,
+                action_disabled: false,
+            },
+            move |window, cx| on_run_setup(window, cx),
+            cx,
+        )],
         cx,
     );
-
     let delete_state = state.clone();
-    let danger_zone = div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(1.25))
-        .mt(theme_spacing(5.0))
-        .child(
-            div()
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme.colors.danger)
-                .child(t("settings:account.dangerZone")),
-        )
-        .child(
-            div()
-                .typography(TypographyLevel::BodySm)
-                .child(t("settings:account.dangerZoneDescription")),
-        )
-        .child(
-            div().flex().child(
-                Button::new(
-                    "account-delete",
-                    t("settings:account.deleteAccount"),
-                    ButtonProps {
-                        color: Color::Danger.into(),
-                        ..ButtonProps::default()
-                    },
-                )
-                .on_click(move |_event, _window, cx| {
-                    delete_state
-                        .update(cx, |state, cx| state.open(AccountModal::DeleteAccount, cx));
-                }),
-            ),
-        );
-
+    let danger_zone = settings_section(
+        &t("settings:account.dangerZone"),
+        vec![settings_action_row_with(
+            ActionRowProps {
+                id: "account-delete".into(),
+                title: t("settings:account.deleteAccount").into(),
+                description: Some(ActionRowDescription::Text(
+                    t("settings:account.dangerZoneDescription").into(),
+                )),
+                action_label: t("settings:account.deleteAccount").into(),
+                action_color: Some(Color::Danger),
+                action_disabled: false,
+            },
+            move |_window, cx| {
+                delete_state.update(cx, |state, cx| state.open(AccountModal::DeleteAccount, cx));
+            },
+            cx,
+        )],
+        cx,
+    );
     let close_state = state.clone();
     let on_close: ModalCloseHandler = Rc::new(move |_window, cx| {
         close_state.update(cx, |state, cx| state.close(cx));
@@ -408,27 +336,6 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
             window,
             cx,
         ),
-        AccountModal::Password => {
-            let close = close_on_done.clone();
-            let toast = toast.clone();
-            change_password(
-                ChangePasswordProps {
-                    rest: rest.clone(),
-                    on_close: on_close.clone(),
-                    on_done: Rc::new(move |cx| {
-                        toast(
-                            SettingsToast::Success(
-                                t("settings:account.changePasswordSuccess").to_owned(),
-                            ),
-                            cx,
-                        );
-                        close(cx);
-                    }),
-                },
-                window,
-                cx,
-            )
-        }
         AccountModal::DeleteAccount => {
             let close = close_on_done.clone();
             let log_out = on_log_out.clone();
@@ -455,72 +362,13 @@ pub fn user_account_settings(props: AccountProps, window: &mut Window, cx: &mut 
         .flex()
         .flex_col()
         .flex_1()
-        .mx(theme_spacing(20.0))
         .gap(theme_spacing(2.5))
-        .child(
-            ui_paper(PaperProps::default(), cx)
-                .flex_col()
-                .my(theme_spacing(10.0))
-                .rounded(px(CARD_RADIUS))
-                .child(banner)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(1.25))
-                        .my(theme_spacing(2.5))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .justify_between()
-                                .w_full()
-                                .pr(theme_spacing(2.5))
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::TitleMd)
-                                        .ml(theme_spacing(NAME_MARGIN_LEFT))
-                                        .child(SharedString::from(
-                                            account.display_name().to_owned(),
-                                        )),
-                                )
-                                .child(
-                                    Button::new(
-                                        "account-edit-avatar",
-                                        t("settings:account.editAvatar"),
-                                        ButtonProps::default(),
-                                    )
-                                    .on_click(
-                                        move |_event, window, cx| {
-                                            on_open_studio(
-                                                mutualzz_client::avatar::AvatarEditorMethod::Upload,
-                                                window,
-                                                cx,
-                                            )
-                                        },
-                                    ),
-                                ),
-                        )
-                        .child(
-                            ui_paper(
-                                PaperProps {
-                                    elevation: SUNKEN_ELEVATION,
-                                    ..PaperProps::default()
-                                },
-                                cx,
-                            )
-                            .flex_col()
-                            .gap(theme_spacing(5.0))
-                            .p(theme_spacing(2.0))
-                            .m(theme_spacing(7.5))
-                            .rounded(px(CARD_RADIUS))
-                            .child(display_name_row)
-                            .child(username_row)
-                            .child(email_row),
-                        ),
-                ),
-        )
-        .child(password_row)
+        .child(settings_section(
+            "",
+            vec![display_name_row, username_row, email_row],
+            cx,
+        ))
+        .child(setup)
         .child(danger_zone)
         .children(modal)
         .into_any_element()

@@ -1,3 +1,4 @@
+use chrono::NaiveDateTime;
 use gpui::{
     AnyElement, App, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgba,
     white,
@@ -10,8 +11,9 @@ use mutualzz_client::message_search::{
 use mutualzz_i18n::t;
 use mutualzz_protocol::{ChannelType, User};
 use mutualzz_ui::{
-    ActiveTheme, Input, InputProps, PaperProps, PaperVariant, StyledTypography, Switch,
-    SwitchProps, icon_slot,
+    ActiveTheme, DateTimeInputEvent, DateTimeType, Input, InputProps, PaperProps, PaperVariant,
+    StyledTypography, Switch, SwitchProps, format_date_time_value, icon_slot,
+    parse_date_time_value,
 };
 use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, SurfaceRole, TypographyLevel, WallpaperSurfaceRole,
@@ -190,40 +192,52 @@ impl ChannelSearch {
         people
     }
 
-    pub(super) fn apply_date_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.filter_tab != FilterTab::Options {
-            return;
-        }
-        let query = self.filter_query(cx);
-        let before = self.before.read(cx).text().to_owned();
-        let after = self.after.read(cx).text().to_owned();
-        let parsed = parse_message_search_query(&query);
-        if parsed.before.as_deref().unwrap_or_default() == before
-            && parsed.after.as_deref().unwrap_or_default() == after
-        {
-            return;
-        }
+    fn set_date_filter(
+        &mut self,
+        modifier: SearchModifier,
+        value: Option<NaiveDateTime>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = format_date_time_value(value, DateTimeType::Date);
         let next = set_message_search_modifier(
-            &query,
-            SearchModifier::Before,
-            (!before.is_empty()).then_some(before),
-        );
-        let next = set_message_search_modifier(
-            &next,
-            SearchModifier::After,
-            (!after.is_empty()).then_some(after),
+            &self.filter_query(cx),
+            modifier,
+            (!value.is_empty()).then_some(value),
         );
         self.change_filter_query(next, window, cx);
     }
 
-    pub(super) fn sync_date_drafts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sync_date_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.date_subscriptions.is_empty() {
+            self.date_subscriptions = [
+                (self.before.clone(), SearchModifier::Before),
+                (self.after.clone(), SearchModifier::After),
+            ]
+            .into_iter()
+            .map(|(input, modifier)| {
+                cx.subscribe_in(
+                    &input,
+                    window,
+                    move |search, input, _event: &DateTimeInputEvent, window, cx| {
+                        let value = input.read(cx).value();
+                        search.set_date_filter(modifier, value, window, cx);
+                    },
+                )
+            })
+            .collect();
+        }
         let parsed = parse_message_search_query(&self.filter_query(cx));
-        let before = parsed.before.unwrap_or_default();
-        let after = parsed.after.unwrap_or_default();
+        let today = chrono::Local::now().date_naive();
+        let to_date_filter_value = |value: Option<String>| {
+            value.and_then(|value| parse_date_time_value(&value, DateTimeType::Date, today))
+        };
+        let before = to_date_filter_value(parsed.before);
+        let after = to_date_filter_value(parsed.after);
         self.before
-            .update(cx, |input, cx| input.set_content(before, window, cx));
+            .update(cx, |input, cx| input.set_value(before, cx));
         self.after
-            .update(cx, |input, cx| input.set_content(after, window, cx));
+            .update(cx, |input, cx| input.set_value(after, cx));
     }
 
     fn user_row(
@@ -492,7 +506,7 @@ impl ChannelSearch {
                 .bg(rgba(OPTIONS_CARD_BACKGROUND))
         };
         let date_input = |id: &'static str, state| {
-            Input::new(
+            Input::date_time(
                 id,
                 state,
                 InputProps {
@@ -558,13 +572,6 @@ impl ChannelSearch {
             )
             .child(
                 options_card()
-                    .on_key_down(
-                        cx.listener(|search, event: &gpui::KeyDownEvent, window, cx| {
-                            if event.keystroke.key == "enter" {
-                                search.apply_date_filters(window, cx);
-                            }
-                        }),
-                    )
                     .child(
                         div()
                             .flex()
@@ -596,6 +603,7 @@ impl ChannelSearch {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        self.sync_date_filters(window, cx);
         let theme = cx.theme().clone();
         let viewport_height = f32::from(window.viewport_size().height);
         let max_height = PANEL_MAX_HEIGHT.min(viewport_height * PANEL_MAX_HEIGHT_FRACTION);
@@ -647,12 +655,8 @@ impl ChannelSearch {
                             .text_color(muted)
                             .hover(move |style| style.bg(rgba(TAB_IDLE_HOVER)).text_color(primary))
                     })
-                    .on_click(cx.listener(move |search, _event, window, cx| {
-                        search.apply_date_filters(window, cx);
+                    .on_click(cx.listener(move |search, _event, _window, cx| {
                         search.filter_tab = tab;
-                        if tab == FilterTab::Options {
-                            search.sync_date_drafts(window, cx);
-                        }
                         cx.notify();
                     }))
                     .child(label)
@@ -698,6 +702,11 @@ impl ChannelSearch {
                     .get()
                     .is_some_and(|bounds| bounds.contains(&event.position))
                 {
+                    return;
+                }
+                let date_picker_open = search.before.read(cx).is_picker_open()
+                    || search.after.read(cx).is_picker_open();
+                if date_picker_open {
                     return;
                 }
                 search.close_filters(window, cx);

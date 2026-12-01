@@ -1,8 +1,8 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::StaffPerson;
 
-pub const ANY_SUPPORT_STATUS: &str = "any";
+pub const ANY_SUPPORT_FILTER: &str = "any";
 pub const DEFAULT_SUPPORT_STATUS: &str = "open";
 pub const SUPPORT_STATUSES: [&str; 4] = ["open", "awaiting_reply", "resolved", "closed"];
 
@@ -19,29 +19,36 @@ pub struct SupportTicket {
     pub app_version: Option<String>,
     #[serde(default)]
     pub last_message_at: String,
+    #[serde(default)]
+    pub created_at: String,
     pub user: StaffPerson,
+    #[serde(default)]
+    pub assigned_to: Option<StaffPerson>,
 }
 
 impl SupportTicket {
-    pub fn accepts_replies(&self) -> bool {
-        self.status != "closed" && self.status != "resolved"
+    pub fn is_pending(&self) -> bool {
+        self.status == "open" || self.status == "awaiting_reply"
     }
 
-    pub fn client_line(&self) -> String {
-        let mut line = format!("@{}", self.user.username);
-        if let Some(platform) = self.platform.as_deref().filter(|value| !value.is_empty()) {
-            line.push_str(" · ");
-            line.push_str(platform);
-        }
-        if let Some(version) = self
+    pub fn platform_text(&self) -> Option<String> {
+        let platform = self
+            .platform
+            .clone()
+            .filter(|platform| !platform.is_empty());
+        let version = self
             .app_version
             .as_deref()
-            .filter(|value| !value.is_empty())
-        {
-            line.push_str(" v");
-            line.push_str(version);
-        }
-        line
+            .filter(|version| !version.is_empty())
+            .map(|version| format!("v{version}"));
+        let parts: Vec<String> = platform.into_iter().chain(version).collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
+    }
+
+    pub fn is_assigned_to(&self, user_id: &str) -> bool {
+        self.assigned_to
+            .as_ref()
+            .is_some_and(|assignee| assignee.id == user_id)
     }
 }
 
@@ -65,8 +72,22 @@ pub struct SupportTicketDetail {
     pub messages: Vec<SupportMessage>,
 }
 
-pub fn support_status_filter(status: &str) -> Option<String> {
-    (status != ANY_SUPPORT_STATUS).then(|| status.to_owned())
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StaffTicketFilter {
+    pub status: Option<String>,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum StaffTicketUpdate {
+    #[serde(rename = "status")]
+    Status(String),
+    #[serde(rename = "assignedToId")]
+    Assignee(Option<String>),
+}
+
+pub fn support_filter(value: &str) -> Option<String> {
+    (value != ANY_SUPPORT_FILTER).then(|| value.to_owned())
 }
 
 pub fn support_status_key(status: &str) -> String {
@@ -88,25 +109,53 @@ mod tests {
             "lastMessageAt": "2025-01-01T00:00:00.000Z",
             "createdAt": "2025-01-01T00:00:00.000Z",
             "user": { "id": "2", "username": "bob" },
+            "assignedTo": { "id": "7", "username": "mod", "avatar": null },
         }))
         .expect("ticket")
     }
 
     #[test]
-    fn client_line_adds_platform_and_version_when_present() {
+    fn platform_text_joins_what_is_present() {
         assert_eq!(
-            ticket("open", Some("windows"), Some("6.1.0")).client_line(),
-            "@bob · windows v6.1.0"
+            ticket("open", Some("windows"), Some("6.1.0")).platform_text(),
+            Some("windows v6.1.0".to_owned())
         );
-        assert_eq!(ticket("open", None, None).client_line(), "@bob");
+        assert_eq!(
+            ticket("open", None, Some("6.1.0")).platform_text(),
+            Some("v6.1.0".to_owned())
+        );
+        assert_eq!(ticket("open", Some(""), None).platform_text(), None);
     }
 
     #[test]
-    fn replies_stop_once_a_ticket_is_resolved_or_closed() {
-        assert!(ticket("open", None, None).accepts_replies());
-        assert!(ticket("awaiting_reply", None, None).accepts_replies());
-        assert!(!ticket("resolved", None, None).accepts_replies());
-        assert!(!ticket("closed", None, None).accepts_replies());
+    fn only_open_and_awaiting_tickets_are_pending() {
+        assert!(ticket("open", None, None).is_pending());
+        assert!(ticket("awaiting_reply", None, None).is_pending());
+        assert!(!ticket("resolved", None, None).is_pending());
+        assert!(!ticket("closed", None, None).is_pending());
+    }
+
+    #[test]
+    fn assignee_is_matched_by_id() {
+        assert!(ticket("open", None, None).is_assigned_to("7"));
+        assert!(!ticket("open", None, None).is_assigned_to("2"));
+    }
+
+    #[test]
+    fn updates_serialize_to_one_field() {
+        let json = |update: StaffTicketUpdate| serde_json::to_value(update).expect("update");
+        assert_eq!(
+            json(StaffTicketUpdate::Status("resolved".to_owned())),
+            serde_json::json!({ "status": "resolved" })
+        );
+        assert_eq!(
+            json(StaffTicketUpdate::Assignee(None)),
+            serde_json::json!({ "assignedToId": null })
+        );
+        assert_eq!(
+            json(StaffTicketUpdate::Assignee(Some("7".to_owned()))),
+            serde_json::json!({ "assignedToId": "7" })
+        );
     }
 
     #[test]
@@ -122,11 +171,11 @@ mod tests {
                 "body": "help",
                 "isStaff": false,
                 "createdAt": "2025-01-01T00:00:00.000Z",
-                "author": { "id": "2", "username": "bob" },
+                "author": { "id": "2", "username": "bob", "avatar": "hash" },
             }],
         }))
         .expect("detail");
-        assert_eq!(detail.messages.len(), 1);
-        assert_eq!(support_status_filter(ANY_SUPPORT_STATUS), None);
+        assert_eq!(detail.messages[0].author.avatar.as_deref(), Some("hash"));
+        assert_eq!(support_filter(ANY_SUPPORT_FILTER), None);
     }
 }

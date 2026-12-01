@@ -194,7 +194,10 @@ impl RenderOnce for Input {
         let root_focus_handle = focus_handle.clone();
         let focused = focus_handle.contains_focused(window, cx);
         let is_password = self.state.is_password(cx);
-        let is_text = matches!(self.state, InputContent::Text(_));
+        let is_text = matches!(
+            self.state,
+            InputContent::Text(_) | InputContent::DateTime(_)
+        );
         let search_cancel = match (&self.state, &search_hover) {
             (InputContent::Text(text_state), Some(hover_state)) => {
                 let hovered = *hover_state.read(cx);
@@ -214,11 +217,8 @@ impl RenderOnce for Input {
         let ring_color = focus_styles.and_then(|focus| focus.ring_color);
         let hover_styles = styles.hover.filter(|_| !focused && !props.disabled);
 
-        let end_decorator = self.end_decorator.or_else(|| {
-            let InputContent::Text(text_state) = &self.state else {
-                return None;
-            };
-            (is_password && props.icon_visible).then(|| {
+        let end_decorator = self.end_decorator.or_else(|| match &self.state {
+            InputContent::Text(text_state) => (is_password && props.icon_visible).then(|| {
                 password_toggle(
                     text_state,
                     password_icon_size(props.size),
@@ -227,7 +227,12 @@ impl RenderOnce for Input {
                     cx,
                 )
                 .into_any_element()
-            })
+            }),
+            InputContent::DateTime(date_state) => Some(DateTimeInputState::picker_decorator(
+                date_state,
+                props.disabled,
+                cx,
+            )),
         });
 
         div()

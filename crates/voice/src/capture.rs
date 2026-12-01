@@ -16,6 +16,7 @@ pub fn set_capture_gain(gain: f32) {
     CAPTURE_GAIN_BITS.store(gain.to_bits(), Ordering::Relaxed);
 }
 
+#[cfg(any(windows, test))]
 fn capture_gain() -> f32 {
     f32::from_bits(CAPTURE_GAIN_BITS.load(Ordering::Relaxed))
 }
@@ -42,7 +43,9 @@ impl std::error::Error for CaptureError {}
 pub use own::{MicCapture, process_render};
 
 #[cfg(not(windows))]
-pub struct MicCapture;
+pub struct MicCapture {
+    source: NativeAudioSource,
+}
 
 #[cfg(not(windows))]
 impl MicCapture {
@@ -51,7 +54,7 @@ impl MicCapture {
     }
 
     pub fn source(&self) -> NativeAudioSource {
-        unreachable!("own capture is Windows only")
+        self.source.clone()
     }
 }
 

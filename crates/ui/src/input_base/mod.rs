@@ -235,9 +235,15 @@ fn pasted_files(item: &ClipboardItem) -> Vec<PastedFile> {
         .collect()
 }
 
+const ATOM_SEPARATOR: &str = " ";
+
 pub trait InputAtoms {
     fn ranges(&self, text: &str) -> Vec<Range<usize>>;
     fn render(&self, source: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement>;
+
+    fn needs_separator(&self, _source: &str, _following: &str) -> bool {
+        false
+    }
 
     fn decorations(&self, _text: &str, _hovered: Option<usize>, _cx: &App) -> Vec<InputDecoration> {
         Vec::new()
@@ -361,6 +367,7 @@ pub struct InputState {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: Option<SharedString>,
+    placeholder_color: Option<gpui::Hsla>,
     input_type: InputType,
     password_visible: bool,
     read_only: bool,
@@ -642,11 +649,11 @@ impl InputState {
     }
 
     fn focus_next(&mut self, _: &FocusNext, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus_next(cx);
+        crate::focus_target::focus_next(window, cx);
     }
 
     fn focus_previous(&mut self, _: &FocusPrevious, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus_prev(cx);
+        crate::focus_target::focus_previous(window, cx);
     }
 
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -654,6 +661,7 @@ impl InputState {
             focus_handle: cx.focus_handle().tab_stop(true),
             content: SharedString::default(),
             placeholder: None,
+            placeholder_color: None,
             input_type: InputType::Text,
             password_visible: false,
             read_only: false,
@@ -795,6 +803,11 @@ impl InputState {
         self
     }
 
+    pub fn with_placeholder_color(mut self, color: gpui::Hsla) -> Self {
+        self.placeholder_color = Some(color);
+        self
+    }
+
     pub fn set_placeholder(&mut self, placeholder: Option<SharedString>, cx: &mut Context<Self>) {
         if self.placeholder != placeholder {
             self.placeholder = placeholder;
@@ -840,6 +853,16 @@ impl InputState {
         self.replace_selection(None, text, window, cx);
     }
 
+    fn needs_separator(&self, range: &Range<usize>, new_text: &str) -> bool {
+        let Some(atoms) = self.atoms.as_ref() else {
+            return false;
+        };
+        let following = format!("{new_text}{}", &self.content[range.end..]);
+        self.atom_ranges().into_iter().any(|atom| {
+            atom.end == range.start && atoms.needs_separator(&self.content[atom], &following)
+        })
+    }
+
     fn replace_selection(
         &mut self,
         range_utf16: Option<Range<usize>>,
@@ -855,6 +878,18 @@ impl InputState {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let separator = if self.needs_separator(&range, new_text) {
+            ATOM_SEPARATOR
+        } else {
+            ""
+        };
+        let separated_text = format!("{separator}{new_text}");
+        let caret_length = if new_text.is_empty() {
+            0
+        } else {
+            separated_text.len()
+        };
+        let new_text = separated_text.as_str();
         let new_text = match self.max_length {
             Some(max_length) => {
                 let kept = self.content[..range.start].encode_utf16().count()
@@ -874,7 +909,8 @@ impl InputState {
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        let caret = range.start + caret_length.min(new_text.len());
+        self.selected_range = caret..caret;
         self.selection_reversed = false;
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
@@ -1540,6 +1576,13 @@ impl EntityInputHandler for InputState {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
 
+        let mut range = range;
+        if !new_text.is_empty() && self.needs_separator(&range, new_text) {
+            let mut content = self.content.to_string();
+            content.insert_str(range.start, ATOM_SEPARATOR);
+            self.content = content.into();
+            range = range.start + ATOM_SEPARATOR.len()..range.end + ATOM_SEPARATOR.len();
+        }
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
@@ -1699,6 +1742,7 @@ impl Element for TextElement {
         let content = input.content.clone();
         let masked = input.masked();
         let placeholder = input.placeholder.clone();
+        let placeholder_color = input.placeholder_color;
         let marked_range = input.marked_range.clone();
         let atoms = input.atoms.clone();
         let candidate_ranges = if masked || content.is_empty() {
@@ -1715,7 +1759,7 @@ impl Element for TextElement {
         let (display_text, text_color) = if content.is_empty() {
             (
                 placeholder.unwrap_or_default(),
-                style.color.opacity(PLACEHOLDER_OPACITY),
+                placeholder_color.unwrap_or_else(|| style.color.opacity(PLACEHOLDER_OPACITY)),
             )
         } else if masked {
             (

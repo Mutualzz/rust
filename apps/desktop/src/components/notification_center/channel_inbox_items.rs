@@ -11,6 +11,7 @@ use crate::components::notification_center::inbox_parts::{
 };
 use crate::components::space::space_icon::space_icon;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar, user_avatar_with_badge};
+use crate::stores::client_state_store;
 
 const ICON_SIZE: f32 = 32.0;
 const GROUP_AVATAR_SIZE: f32 = 36.0;
@@ -122,7 +123,10 @@ fn message_preview_body(
     let preview = message
         .content
         .as_deref()
-        .and_then(mutualzz_client::inbox::inbox_preview_text);
+        .zip(client_state_store::get(cx))
+        .and_then(|(content, state)| {
+            mutualzz_client::inbox::inbox_preview_text(content, state.read(cx))
+        });
     let has_preview = preview.is_some();
     div()
         .flex()

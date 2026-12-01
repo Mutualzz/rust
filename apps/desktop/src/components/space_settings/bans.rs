@@ -2,13 +2,14 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::
 use gpui_tokio::Tokio;
 use mutualzz_i18n::t;
 use mutualzz_protocol::SpaceBan;
-use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography};
-use mutualzz_ui_core::{TypographyLevel, theme_spacing};
+use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant};
+use mutualzz_ui_core::theme_spacing;
 
 use super::{SpaceSettingsEvent, SpaceSettingsModal};
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::invite_table::EMPTY_PADDING_Y;
 use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::settings_card;
 use crate::components::user::user_avatar::user_avatar;
 
 const AVATAR_SIZE: f32 = 36.0;
@@ -155,28 +156,8 @@ impl SpaceSettingsModal {
             window,
             cx,
         );
-        paper(paper::default_props(), cx)
-            .mt(theme_spacing(2.5))
-            .p(theme_spacing(2.0))
+        settings_card(cx)
             .gap(theme_spacing(2.5))
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(1.25))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::H5)
-                            .child(t("space:bans.title")),
-                    )
-                    .child(
-                        div()
-                            .text_color(muted)
-                            .mb(theme_spacing(2.5))
-                            .child(t("space:bans.description")),
-                    ),
-            )
             .child(search_field)
             .when(empty, |column| {
                 column.child(

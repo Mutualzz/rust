@@ -42,11 +42,20 @@ pub type CenterExtra = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 #[derive(IntoElement)]
 pub struct WindowTitleBar {
     chat_view: Option<Entity<ChatView>>,
+    on_leave: Option<TitleBarAction>,
 }
 
 impl WindowTitleBar {
     pub fn new(chat_view: Option<Entity<ChatView>>) -> Self {
-        Self { chat_view }
+        Self {
+            chat_view,
+            on_leave: None,
+        }
+    }
+
+    pub fn on_leave(mut self, on_leave: Option<TitleBarAction>) -> Self {
+        self.on_leave = on_leave;
+        self
     }
 }
 
@@ -164,7 +173,14 @@ fn window_control(
 
 impl RenderOnce for WindowTitleBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let chat_view = self.chat_view;
+        let shows_navigation = self
+            .chat_view
+            .as_ref()
+            .is_some_and(|chat| !chat.read(cx).onboarding_visible());
+        let on_leave = self.on_leave;
+        let chat_view = self
+            .chat_view
+            .filter(|_| shows_navigation && on_leave.is_none());
         let mut page = chat_view
             .as_ref()
             .and_then(|chat| chat.read(cx).page_title_bar(chat.clone(), cx));
@@ -237,6 +253,36 @@ impl RenderOnce for WindowTitleBar {
                 )
             },
         );
+
+        let left = left.when_some(on_leave, |left, on_leave| {
+            left.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .pl(if IS_MAC {
+                        theme_spacing(MAC_TRAFFIC_LIGHT_INSET)
+                    } else {
+                        theme_spacing(1.25)
+                    })
+                    .child(no_drag(
+                        Tooltip::new(
+                            "page-leave-tooltip",
+                            crate::components::tooltip::props(t("common:nav.goBack")),
+                        )
+                        .child(
+                            IconButton::new(
+                                "page-leave",
+                                Icon::new(IconName::ArrowLeft).weight(Weight::Fill),
+                                IconButtonProps {
+                                    size: SizeValue::Size(Size::Sm),
+                                    ..icon_button::default_props(cx)
+                                },
+                            )
+                            .on_click(move |_event, window, cx| on_leave(window, cx)),
+                        ),
+                    )),
+            )
+        });
 
         let center = div()
             .relative()

@@ -3,29 +3,39 @@ use regex::{Captures, Regex};
 
 use markdown_it::parser::inline::Text;
 
-#[derive(Debug)]
-pub struct StrongText {
-    pub content: String,
+use super::timestamp::ParsedTimestamp;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatKind {
+    Strong,
+    Emphasis,
+    Underline,
+    Strikethrough,
 }
-impl NodeValue for StrongText {}
 
 #[derive(Debug)]
-pub struct EmphasisText {
-    pub content: String,
+pub struct FormatNode {
+    pub kind: FormatKind,
 }
-impl NodeValue for EmphasisText {}
+impl NodeValue for FormatNode {}
 
 #[derive(Debug)]
-pub struct UnderlineText {
+pub struct PlainText {
     pub content: String,
 }
-impl NodeValue for UnderlineText {}
+impl NodeValue for PlainText {}
 
 #[derive(Debug)]
-pub struct StrikethroughText {
-    pub content: String,
+pub struct ChannelLinkNode {
+    pub id: String,
 }
-impl NodeValue for StrikethroughText {}
+impl NodeValue for ChannelLinkNode {}
+
+#[derive(Debug)]
+pub struct TimestampNode {
+    pub timestamp: ParsedTimestamp,
+}
+impl NodeValue for TimestampNode {}
 
 #[derive(Debug)]
 pub struct MentionNode {
@@ -81,7 +91,7 @@ pub fn split_text_nodes(
     children: &mut Vec<Node>,
     pattern: &Regex,
     only_when_replaced: bool,
-    make_node: impl Fn(&Captures) -> Option<Vec<Node>>,
+    make_node: impl Fn(&Captures, &str) -> Option<Vec<Node>>,
 ) {
     let mut index = 0;
     while index < children.len() {
@@ -95,7 +105,7 @@ pub fn split_text_nodes(
         let mut replaced = false;
         for captures in pattern.captures_iter(&content) {
             let whole = captures.get(0).expect("match has a whole group");
-            let Some(nodes) = make_node(&captures) else {
+            let Some(nodes) = make_node(&captures, &content) else {
                 continue;
             };
             if whole.start() > last_index {

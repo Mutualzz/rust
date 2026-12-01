@@ -47,7 +47,6 @@ impl ChatView {
         let chat_view = cx.weak_entity();
         let client_state = self.state.clone();
         self.selected_channel_id = Some(channel_id.clone());
-        self.voice_selected_tile = None;
         self.voice_chat_open = false;
         self.message_pane = Some(cx.new(|cx| {
             MessagePane::new(
@@ -73,7 +72,7 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn open_channel_by_id(
+    pub(crate) fn open_channel_by_id(
         &mut self,
         channel_id: &str,
         window: &mut Window,
@@ -90,6 +89,71 @@ impl ChatView {
             None => AppRoute::DirectMessage(channel_id.to_owned()),
         };
         self.navigate(route, window, cx);
+    }
+
+    pub(crate) fn open_channel_message(
+        &mut self,
+        channel_id: &str,
+        message_id: Option<String>,
+        can_reopen_direct_message: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let channel_type = self
+            .state
+            .read(cx)
+            .channels
+            .get(channel_id)
+            .map(|channel| channel.channel_type);
+        let Some(channel_type) = channel_type else {
+            if can_reopen_direct_message {
+                self.reopen_direct_message(channel_id.to_owned(), message_id, window, cx);
+            }
+            return;
+        };
+        let opens_voice_chat = message_id.is_some() && channel_type == ChannelType::Voice;
+        self.jump_to_message(channel_id, message_id, window, cx);
+        if opens_voice_chat && self.selected_channel_id.as_deref() == Some(channel_id) {
+            self.voice_chat_open = true;
+            cx.notify();
+        }
+    }
+
+    fn reopen_direct_message(
+        &mut self,
+        channel_id: String,
+        message_id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rest = self.rest.clone();
+        let request =
+            Tokio::spawn_result(
+                cx,
+                async move { rest.reopen_direct_message(&channel_id).await },
+            );
+        cx.spawn_in(window, async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update_in(cx, |chat, window, cx| match result {
+                Ok(channel) => {
+                    let channel_id = channel.id.clone();
+                    chat.state.update(cx, |state, cx| {
+                        state.upsert_channel(channel);
+                        cx.notify();
+                    });
+                    chat.jump_to_message(&channel_id, message_id, window, cx);
+                }
+                Err(error) => {
+                    eprintln!("failed to reopen direct message: {error:#}");
+                    crate::components::toast::show_error(
+                        mutualzz_i18n::t("chat:message.jumpFailed"),
+                        cx,
+                    );
+                    chat.navigate(AppRoute::DirectMessagesHome, window, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn show_channel(
@@ -147,7 +211,9 @@ impl ChatView {
         match route {
             AppRoute::Feed(tab) => Some(AppRoute::Feed(tab)),
             AppRoute::FeedPost(post_id) => Some(AppRoute::FeedPost(post_id)),
-            AppRoute::SpacesList => None,
+            AppRoute::SpacesList
+            | AppRoute::DirectMessageJump { .. }
+            | AppRoute::SpaceChannelJump { .. } => None,
             AppRoute::Friends => Some(AppRoute::Friends),
             AppRoute::DirectMessagesHome => Some(match preferred_direct_message(state, &memory) {
                 Some(channel_id) => AppRoute::DirectMessage(channel_id),
@@ -195,12 +261,15 @@ impl ChatView {
             }),
             AppRoute::MeBridges(bridge_id) => Some(AppRoute::MeBridges(bridge_id)),
             AppRoute::Avatar(method) => Some(AppRoute::Avatar(method)),
-            AppRoute::UserProfile(username) => Some(AppRoute::UserProfile(username)),
-            AppRoute::ProfileEditor => Some(AppRoute::ProfileEditor),
+            AppRoute::UserProfile(username, space_id) => {
+                Some(AppRoute::UserProfile(username, space_id))
+            }
+            AppRoute::ProfileEditor(space_id) => Some(AppRoute::ProfileEditor(space_id)),
             AppRoute::ThemeCreator => Some(AppRoute::ThemeCreator),
             AppRoute::Onboarding => Some(AppRoute::Onboarding),
             AppRoute::Support => Some(AppRoute::Support),
-            AppRoute::SupportTickets { new } => Some(AppRoute::SupportTickets { new }),
+            AppRoute::SupportTickets => Some(AppRoute::SupportTickets),
+            AppRoute::SupportNewTicket => Some(AppRoute::SupportNewTicket),
             AppRoute::SupportTicket(ticket_id) => Some(AppRoute::SupportTicket(ticket_id)),
             AppRoute::Staff(page) => state
                 .current_user
@@ -250,7 +319,11 @@ impl ChatView {
         }
         self.apply_feed_route(route, cx);
         self.profile_username = match route {
-            AppRoute::UserProfile(username) => Some(username.clone()),
+            AppRoute::UserProfile(username, _space_id) => Some(username.clone()),
+            _ => None,
+        };
+        let profile_space_id = match route {
+            AppRoute::UserProfile(_username, space_id) => space_id.clone(),
             _ => None,
         };
         let viewer_matches = self
@@ -263,6 +336,7 @@ impl ChatView {
                 let rest = self.rest.clone();
                 let gateway_commands = self.gateway_commands.clone();
                 let client_state = self.state.clone();
+                let space_id = profile_space_id.clone();
                 cx.new(|cx| {
                     crate::components::profile::viewer::profile_viewer_state::ProfileViewerState::new(
                         username,
@@ -271,7 +345,12 @@ impl ChatView {
                         &client_state,
                         cx,
                     )
+                    .with_space(space_id)
                 })
+            });
+        } else if let Some(viewer) = self.profile_viewer.clone() {
+            viewer.update(cx, |viewer, cx| {
+                viewer.set_space(profile_space_id.clone(), cx)
             });
         }
         self.onboarding_active = matches!(route, AppRoute::Onboarding);
@@ -279,9 +358,29 @@ impl ChatView {
         self.apply_support_route(route, cx);
         self.apply_theme_creator_route(route, window, cx);
         self.profile_preview = std::mem::take(&mut self.profile_preview_requested)
-            && matches!(route, AppRoute::UserProfile(_));
-        let wants_editor = matches!(route, AppRoute::ProfileEditor);
+            && matches!(route, AppRoute::UserProfile(..));
+        let editor_space_id = match route {
+            AppRoute::ProfileEditor(space_id) => Some(space_id.clone()),
+            _ => None,
+        };
+        let wants_editor = editor_space_id.is_some();
+        let editor_matches_route = self
+            .profile_editor
+            .as_ref()
+            .zip(editor_space_id.as_ref())
+            .is_some_and(|(editor, space_id)| &editor.read(cx).route_space_id == space_id);
+        if wants_editor && !editor_matches_route {
+            self.profile_editor = None;
+        }
         if wants_editor && self.profile_editor.is_none() {
+            let route_space_id = editor_space_id.clone().flatten();
+            let initial_space_id = route_space_id.clone().or_else(|| {
+                self.current_user_id(cx).and_then(|owner_id| {
+                    crate::components::profile::editor::utils::profile_editor::preview_space_id(
+                        &owner_id, cx,
+                    )
+                })
+            });
             let rest = self.rest.clone();
             let chat = cx.weak_entity();
             let patcher: crate::components::profile::editor::profile_editor_page::MessagesPatcher =
@@ -298,6 +397,7 @@ impl ChatView {
                     rest, cx,
                 )
                 .with_messages_patcher(patcher)
+                .with_space(initial_space_id, route_space_id)
             }));
             let guard_chat = cx.weak_entity();
             crate::main_process::windows::set_unload_guard(
@@ -312,7 +412,7 @@ impl ChatView {
                         return false;
                     };
                     let profile = super::profile_editor::own_profile(&owner_id, cx);
-                    editor.read(cx).is_dirty(&profile)
+                    editor.read(cx).is_dirty(&profile, cx)
                 })),
                 cx,
             );
@@ -323,14 +423,17 @@ impl ChatView {
             AppRoute::Feed(_)
             | AppRoute::FeedPost(_)
             | AppRoute::SpacesList
+            | AppRoute::DirectMessageJump { .. }
+            | AppRoute::SpaceChannelJump { .. }
             | AppRoute::Avatar(_)
-            | AppRoute::UserProfile(_)
-            | AppRoute::ProfileEditor
+            | AppRoute::UserProfile(..)
+            | AppRoute::ProfileEditor(_)
             | AppRoute::ThemeCreator
             | AppRoute::Onboarding
             | AppRoute::Staff(_)
             | AppRoute::Support
-            | AppRoute::SupportTickets { .. }
+            | AppRoute::SupportTickets
+            | AppRoute::SupportNewTicket
             | AppRoute::SupportTicket(_) => {}
             AppRoute::MeBridges(_) => {
                 self.set_section(Section::DirectMessages);
@@ -414,6 +517,21 @@ impl ChatView {
             AppRoute::MeBridges(bridge_id) => self
                 .redirect_me_bridges(bridge_id.clone(), cx)
                 .unwrap_or(AppRoute::MeBridges(bridge_id)),
+            AppRoute::SpaceChannelJump {
+                channel_id,
+                message_id,
+                ..
+            } => {
+                self.open_channel_message(&channel_id, Some(message_id), false, window, cx);
+                return;
+            }
+            AppRoute::DirectMessageJump {
+                channel_id,
+                message_id,
+            } => {
+                self.open_channel_message(&channel_id, Some(message_id), true, window, cx);
+                return;
+            }
             route => route,
         };
         if let AppRoute::SpaceHome(space_id) = &route {
@@ -483,10 +601,6 @@ impl ChatView {
             return;
         }
         self.route_resumed = true;
-        if self.needs_onboarding(cx) {
-            self.navigate(AppRoute::Onboarding, window, cx);
-            return;
-        }
         let last_route = cx.global::<NavigationStore>().history.last_route.clone();
         let most_recent_space_id = self.route_memory_space(cx);
         let memory = RouteMemory {
@@ -501,6 +615,7 @@ impl ChatView {
         if let Some(space_id) = self
             .state
             .update(cx, |state, _cx| state.take_created_space())
+            && !self.onboarding_visible()
         {
             self.navigate(AppRoute::SpaceHome(space_id), window, cx);
         }

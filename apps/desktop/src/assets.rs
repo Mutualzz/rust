@@ -10,8 +10,9 @@ pub const TOAST_INFO_ICON: &str = "mutualzz-desktop/icons/toast/info.svg";
 pub const TOAST_WARNING_ICON: &str = "mutualzz-desktop/icons/toast/warning.svg";
 pub const VOICE_SLASH_ICON: &str = "mutualzz-desktop/icons/voice/slash.svg";
 pub const VOICE_PHONE_HANGUP_ICON: &str = "mutualzz-desktop/icons/voice/phone_hangup.svg";
+pub const LIFEBUOY_DUOTONE_ICON: &str = "mutualzz-desktop/icons/support/lifebuoy_duotone.svg";
 
-const EMBEDDED_ASSETS: [(&str, &[u8]); 7] = [
+const EMBEDDED_ASSETS: [(&str, &[u8]); 8] = [
     (
         TOAST_CLOSE_ICON,
         include_bytes!("../assets/icons/toast/close.svg"),
@@ -39,6 +40,10 @@ const EMBEDDED_ASSETS: [(&str, &[u8]); 7] = [
     (
         VOICE_PHONE_HANGUP_ICON,
         include_bytes!("../assets/icons/voice/phone_hangup.svg"),
+    ),
+    (
+        LIFEBUOY_DUOTONE_ICON,
+        include_bytes!("../assets/icons/support/lifebuoy_duotone.svg"),
     ),
 ];
 

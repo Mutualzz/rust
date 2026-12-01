@@ -436,7 +436,7 @@ fn image_content(
     cx: &App,
 ) -> Vec<AnyElement> {
     use mutualzz_client::profile::image::{
-        is_profile_image_cdn_hash, is_profile_image_video_url, resolve_profile_image_block_url,
+        is_profile_image_cdn_hash, resolve_profile_image_block_url,
     };
     let snapshot = state.read(cx);
     let owner_id = snapshot
@@ -449,8 +449,7 @@ fn image_content(
         == Some(crate::components::profile::editor::profile_asset_upload::BlockAsset::Image);
     let preview_url = resolve_profile_image_block_url(src, |hash, animated| {
         rest.profile_block_image_url(&owner_id, hash, animated)
-    })
-    .filter(|url| !is_profile_image_video_url(url));
+    });
     let neutral_soft = mutualzz_ui_core::with_alpha(cx.theme().colors.neutral, NEUTRAL_SOFT_ALPHA);
     let input_value = if !src.is_empty() && !is_profile_image_cdn_hash(src) {
         src.to_owned()
@@ -472,10 +471,13 @@ fn image_content(
                 .overflow_hidden()
                 .bg(neutral_soft)
                 .child(
-                    gpui::img(preview_url)
-                        .rounded(px(PREVIEW_RADIUS))
-                        .size_full()
-                        .object_fit(gpui::ObjectFit::Contain),
+                    crate::components::profile::blocks::media::ProfileMedia::new(
+                        "inspector-image-preview",
+                        preview_url,
+                    )
+                    .rounded(px(PREVIEW_RADIUS))
+                    .size_full()
+                    .object_fit(gpui::ObjectFit::Contain),
                 )
                 .into_any_element(),
         );

@@ -1,4 +1,6 @@
-use gpui::{App, Div, Hsla, MouseButton, ObjectFit, div, img, prelude::*, px};
+use gpui::{
+    App, Div, Hsla, MouseButton, ObjectFit, SharedString, Window, div, img, prelude::*, px,
+};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::{DefaultAvatarVersion, RestClient};
 use mutualzz_protocol::User;
@@ -18,7 +20,13 @@ pub fn user_avatar(
     animate: bool,
     cx: &App,
 ) -> Surface {
-    let avatar = user_avatar_without_menu(user, rest, size, animate, cx);
+    with_user_menu(
+        user_avatar_without_menu(user, rest, size, animate, cx),
+        user,
+    )
+}
+
+fn with_user_menu(avatar: Surface, user: Option<&User>) -> Surface {
     let Some(user) = user.cloned() else {
         return avatar;
     };
@@ -44,6 +52,61 @@ pub fn user_avatar_without_menu(
     animate: bool,
     cx: &App,
 ) -> Surface {
+    avatar_surface(user, rest, size, AvatarAnimation::Fixed(animate), None, cx)
+}
+
+#[derive(Clone, Copy)]
+enum AvatarAnimation {
+    Fixed(bool),
+    OnHover,
+}
+
+#[derive(IntoElement)]
+struct HoverAnimatedImage {
+    id: SharedString,
+    still_url: String,
+    animated_url: String,
+}
+
+impl RenderOnce for HoverAnimatedImage {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let hovered = window.use_keyed_state(self.id.clone(), cx, |_window, _cx| false);
+        let show_animated = *hovered.read(cx)
+            && self.animated_url != self.still_url
+            && crate::components::profile::blocks::image_pixel_size(&self.animated_url, window, cx)
+                .is_some();
+        let url = if show_animated {
+            self.animated_url
+        } else {
+            self.still_url
+        };
+        div()
+            .id(self.id)
+            .flex()
+            .size_full()
+            .on_hover(move |is_hovered, _window, cx| {
+                hovered.update(cx, |hovered, cx| {
+                    *hovered = *is_hovered;
+                    cx.notify();
+                });
+            })
+            .child(
+                img(url)
+                    .size_full()
+                    .rounded_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+    }
+}
+
+fn avatar_surface(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    animation: AvatarAnimation,
+    avatar_hash_override: Option<&str>,
+    cx: &App,
+) -> Surface {
     let Some(user) = user else {
         return missing_user_avatar(size, cx);
     };
@@ -62,7 +125,7 @@ pub fn user_avatar_without_menu(
         },
     };
 
-    let has_avatar = user.avatar.is_some();
+    let has_avatar = avatar_hash_override.is_some() || user.avatar.is_some();
     let variant = match (has_avatar, default_avatar_color) {
         (true, _) => PaperVariant::Plain,
         (false, Some(_)) => PaperVariant::Solid,
@@ -81,19 +144,30 @@ pub fn user_avatar_without_menu(
         cx,
     );
 
-    let avatar_url = rest.user_avatar_url(user, version, size as u32, animate);
+    let avatar_url = |animated: bool| match avatar_hash_override {
+        Some(hash) => rest.profile_image_url(&user.id, hash, animated),
+        None => rest.user_avatar_url(user, version, size as u32, animated),
+    };
+    let image = match animation {
+        AvatarAnimation::Fixed(animate) => img(avatar_url(animate))
+            .size_full()
+            .rounded_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        AvatarAnimation::OnHover => HoverAnimatedImage {
+            id: format!("hover-avatar-{}", user.id).into(),
+            still_url: avatar_url(false),
+            animated_url: avatar_url(true),
+        }
+        .into_any_element(),
+    };
 
     paper
         .flex_none()
         .size(px(size))
         .rounded_full()
         .overflow_hidden()
-        .child(
-            img(avatar_url)
-                .size_full()
-                .rounded_full()
-                .object_fit(ObjectFit::Cover),
-        )
+        .child(image)
 }
 
 fn missing_user_avatar(size: f32, cx: &App) -> Surface {
@@ -135,6 +209,44 @@ pub fn user_avatar_with_badge(
     cx: &App,
 ) -> Div {
     with_badge(user_avatar(user, rest, size, animate, cx), size, badge, cx)
+}
+
+pub fn profile_avatar_with_badge(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    avatar_hash_override: Option<&str>,
+    badge: AvatarBadge,
+    cx: &App,
+) -> Div {
+    let avatar = avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::OnHover,
+        avatar_hash_override,
+        cx,
+    );
+    with_badge(with_user_menu(avatar, user), size, badge, cx)
+}
+
+pub fn profile_avatar_with_badge_without_menu(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    avatar_hash_override: Option<&str>,
+    badge: AvatarBadge,
+    cx: &App,
+) -> Div {
+    let avatar = avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::OnHover,
+        avatar_hash_override,
+        cx,
+    );
+    with_badge(avatar, size, badge, cx)
 }
 
 pub fn user_avatar_with_badge_without_menu(

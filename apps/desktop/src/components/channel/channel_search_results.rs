@@ -237,6 +237,8 @@ impl ChannelSearch {
                                 "search-pill-remove-{}",
                                 pill.key
                             )))
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(t("chat:search.removeFilter"))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -418,7 +420,11 @@ impl ChannelSearch {
         }
         let count = data.len();
         let title = if !ready {
-            t("chat:search.hintFilters").to_owned()
+            t(if self.space_id.is_some() {
+                "chat:search.hintFilters"
+            } else {
+                "chat:search.hintConversationFilters"
+            })
         } else if is_searching {
             t("chat:search.searching").to_owned()
         } else if count == 1 {

@@ -189,12 +189,13 @@ fn run(key: QueryKey, generation: u64, attempt: u32, cx: &mut App) {
                     generation,
                     format!("{error:#}"),
                     attempt,
+                    Instant::now(),
                 ) {
                     FetchFailure::RetryAfter(delay) => Some(delay),
                     FetchFailure::GiveUp => None,
                 },
             };
-            if retry.is_none() {
+            if retry.is_none() && !state(&key, cx).is_fetching {
                 notify_settled(&key, cx);
             }
             cx.refresh_windows();
@@ -253,9 +254,24 @@ pub fn invalidate(prefix: &[&str], cx: &mut App) {
         if !client.fetchers.contains_key(&key) {
             continue;
         }
-        if let Some(generation) = client.cache.begin_refetch(&key) {
+        if let Some(generation) = client.cache.begin_invalidated_refetch(&key) {
             run(key, generation, 1, cx);
         }
+    }
+}
+
+pub fn cancel_refetch(key: &QueryKey, cx: &mut App) {
+    cx.global_mut::<QueryClient>().cache.cancel_refetch(key);
+    notify_settled(key, cx);
+}
+
+pub fn refetch(key: &QueryKey, cx: &mut App) {
+    let client = cx.global_mut::<QueryClient>();
+    if !client.fetchers.contains_key(key) {
+        return;
+    }
+    if let Some(generation) = client.cache.begin_refetch(key) {
+        run(key.clone(), generation, 1, cx);
     }
 }
 

@@ -1,23 +1,23 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Window, div, prelude::*};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*};
 use gpui_tokio::Tokio;
 use mutualzz_client::Invite;
-use mutualzz_ui::{Button, ButtonProps};
-use mutualzz_ui_core::{Color, Variant, theme_spacing};
+use mutualzz_ui::{Button, ButtonProps, StyledTypography};
+use mutualzz_ui_core::{Color, TypographyLevel, Variant, theme_spacing};
 
 use super::SpaceSettingsModal;
 use crate::components::invite_table::{
     COPIED_RESET, InviteAction, InviteHoverAction, InviteRowProps, copy_invite_url, delete_invite,
     invite_row, invite_table_header, invites_empty,
 };
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
+use crate::components::settings::settings_card::flush_settings_card;
 
 const HEADER_BUTTON_GAP: f32 = 10.0;
 
 impl SpaceSettingsModal {
-    fn copy_space_invite(&mut self, code: String, cx: &mut Context<Self>) {
+    pub(super) fn copy_space_invite(&mut self, code: String, cx: &mut Context<Self>) {
         copy_invite_url(&code, cx);
         self.copied_invite = Some(code.clone());
         cx.notify();
@@ -67,9 +67,10 @@ impl SpaceSettingsModal {
 
     pub(super) fn invites_page(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let vanity_section = self.vanity_section(window, cx);
         let (invites, channel_names): (Vec<Invite>, Vec<Option<String>>) = {
             let state = self.client_state.read(cx);
             let invites = state
@@ -139,7 +140,7 @@ impl SpaceSettingsModal {
             .flex()
             .flex_col()
             .gap(theme_spacing(4.0))
-            .mt(theme_spacing(1.0))
+            .children(vanity_section)
             .child(
                 div()
                     .flex()
@@ -148,7 +149,8 @@ impl SpaceSettingsModal {
                     .justify_between()
                     .child(
                         div()
-                            .font_family(MONOSPACE_FONT)
+                            .typography(TypographyLevel::TitleSm)
+                            .font_weight(FontWeight::BOLD)
                             .child(t("space:invites.activeLinks")),
                     )
                     .child(
@@ -190,10 +192,10 @@ impl SpaceSettingsModal {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(count > 0, |column| column.child(invite_table_header(cx)))
+                flush_settings_card(cx)
+                    .when(count > 0, |column| {
+                        column.child(div().pt(theme_spacing(2.5)).child(invite_table_header(cx)))
+                    })
                     .when(count == 0, |column| {
                         column.child(invites_empty(&t("space:invites.empty"), cx))
                     })

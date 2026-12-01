@@ -39,6 +39,27 @@ pub fn open_channel_menu(
     });
 }
 
+pub fn open_channel_message(
+    channel_id: String,
+    message_id: Option<String>,
+    can_reopen_direct_message: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(chat) = space_menu::opener_chat(cx) else {
+        return;
+    };
+    chat.update(cx, |chat, cx| {
+        chat.open_channel_message(
+            &channel_id,
+            message_id,
+            can_reopen_direct_message,
+            window,
+            cx,
+        )
+    });
+}
+
 pub fn open_channel_settings(
     space_id: String,
     channel_id: String,
@@ -95,6 +116,11 @@ impl ChatView {
             return;
         };
         let can_modify = state.has_channel_permission(&channel_id, PERMISSION_MANAGE_CHANNELS);
+        let can_open_settings = can_modify
+            || state.has_channel_permission(
+                &channel_id,
+                mutualzz_client::permissions::PERMISSION_MANAGE_ROLES,
+            );
         let can_invite = state.has_channel_permission(&channel_id, PERMISSION_CREATE_INVITES);
         let is_category = channel.channel_type == ChannelType::Category;
         let has_children = state
@@ -122,7 +148,16 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
-        if can_modify {
+        if !is_category {
+            let url = mutualzz_client::app_url::build_channel_url(&space_id, &channel_id);
+            entries.push(ContextMenuEntry::Item(
+                ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
+                })
+                .end_icon(IconName::Link, Weight::Fill),
+            ));
+        }
+        if can_open_settings {
             let settings_space = space_id.clone();
             let settings_channel = channel_id.clone();
             let settings_chat = cx.weak_entity();
@@ -143,6 +178,8 @@ impl ChatView {
                 )
                 .end_icon(IconName::Gear, Weight::Fill),
             ));
+        }
+        if can_modify {
             let delete_chat = cx.weak_entity();
             let delete_state = ChannelDeleteState {
                 channel_id: channel_id.clone(),

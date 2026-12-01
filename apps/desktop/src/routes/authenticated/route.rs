@@ -18,6 +18,7 @@ mod relationships;
 mod removed_selection;
 mod settings;
 mod shortcuts;
+mod space_drag;
 mod space_menu;
 mod space_settings;
 mod staff_panel;
@@ -26,9 +27,11 @@ mod support_panel;
 mod theme_creator;
 mod user_menu;
 mod voice;
+mod voice_member_drag;
 
 pub use channel_menu::{
-    open_channel_create, open_channel_list_menu, open_channel_menu, open_channel_settings,
+    open_channel_create, open_channel_list_menu, open_channel_menu, open_channel_message,
+    open_channel_settings,
 };
 pub use inbox::open_inbox;
 pub use message_search::SearchSelect;
@@ -90,8 +93,10 @@ use crate::components::paper::{self, paper};
 use crate::components::presence::{request_custom_status_emojis, summarize};
 use crate::components::profile::popout::{PopoutProfile, PopoutProps, user_profile_popout};
 use crate::components::profile::trigger::PopoverPlacement;
+use crate::components::quick_switcher::quick_switcher_button::quick_switcher_button;
 
 use crate::components::space::spaces_sidebar::{SpaceRailItem, SpacesSidebar};
+use crate::components::space_settings::space_settings_categories::space_settings_categories;
 use crate::components::toast::{OpenChannelFromToast, ToastHost};
 use crate::components::user::user_bar::UserBar;
 use crate::components::user_settings::SettingsToast;
@@ -118,7 +123,9 @@ use crate::stores::navigation_store::NavigationStore;
 use crate::stores::recent_emoji_store::RecentEmojiStore;
 use crate::stores::sound_store::{self, AppSound};
 use crate::stores::space_store::{SpaceSidebarTab, SpaceStore};
-use crate::utils::idle::{AutoIdle, IDLE_POLL_INTERVAL, IdleTransition, system_idle_state};
+use crate::utils::idle::{
+    AutoIdle, IDLE_POLL_INTERVAL, IdleState, IdleTransition, system_idle_state,
+};
 
 const RESIZE_HOVER_ELEVATION: i8 = 2;
 
@@ -166,11 +173,15 @@ struct ProfilePopoutState {
     display_name: String,
     anchor: gpui::Bounds<Pixels>,
     placement: PopoverPlacement,
-    composer: Entity<mutualzz_ui::InputState>,
+    composer: Option<Entity<crate::components::profile::popout_composer::PopoutComposer>>,
+    _composer_subscription: Option<gpui::Subscription>,
     opened_at: std::time::Instant,
     expanded: bool,
     recent_expanded: bool,
     sending: bool,
+    space_id: Option<String>,
+    show_main: bool,
+    view_switch_focus: gpui::FocusHandle,
     _tick: Task<()>,
 }
 
@@ -305,21 +316,26 @@ pub struct ChatView {
     applied_theme_key: Option<AppliedThemeKey>,
     message_pane: Option<Entity<MessagePane>>,
     pub(crate) voice_chat_open: bool,
-    pub(crate) voice_selected_tile: Option<(
-        String,
-        crate::components::views::voice_channel_view::VoiceTileKind,
-    )>,
     toast_host: Entity<ToastHost>,
     channel_list_resize: Option<(Pixels, f32)>,
     channel_sortable: crate::components::sortable::SortableList,
     channel_drag_released: bool,
+    channel_row_bounds: crate::components::voice::member_drag::ChannelRowBounds,
+    voice_member_drag: Option<crate::components::voice::member_drag::VoiceMemberDrag>,
+    moderating_member: Option<String>,
+    space_sortable: crate::components::sortable::SortableList,
+    space_drag_released: bool,
     onboarding_active: bool,
+    onboarding_view: Option<(
+        Entity<crate::components::onboarding::OnboardingView>,
+        Subscription,
+    )>,
     staff_panel: Option<Entity<super::staff::StaffPanel>>,
     support_panel: Option<Entity<super::support::SupportPanel>>,
     profile_preview: bool,
     profile_preview_requested: bool,
     user_settings_open: bool,
-    user_settings_initial_page: crate::components::user_settings::UserSettingsPage,
+    user_settings_initial_address: &'static str,
     friends_open: bool,
     invite_page: Option<Entity<InvitePage>>,
     pending_join: Option<(String, String)>,
@@ -385,7 +401,10 @@ impl ChatView {
         let notification_click_task = cx.spawn_in(window, async move |chat, cx| {
             while let Some(click) = notification_clicks.recv().await {
                 let opened = chat.update_in(cx, |chat, window, cx| {
-                    crate::main_process::windows::show_window(window);
+                    crate::main_process::windows::show_window_with_token(
+                        click.activation_token.clone(),
+                        window,
+                    );
                     if let Some(channel_id) = &click.channel_id {
                         chat.open_channel_by_id(channel_id, window, cx);
                         if let (Some(message_id), Some(pane)) =
@@ -470,19 +489,138 @@ impl ChatView {
                         }
                         if matches!(
                             name.as_str(),
-                            "SpaceMemberProfileAck"
+                            "SPACE_MEMBER_PROFILE_ACK"
                                 | "DISCORD_IMPORT_ACK"
                                 | "MESSAGE_BOOKMARK_ACK"
                                 | "MESSAGE_REMINDER_ACK"
                                 | "SCHEDULED_MESSAGE_ACK"
                                 | "NOTIFICATION_ACK"
                                 | "MENTION_ACK"
+                                | "STAFF_ACK"
+                                | "SPACE_VANITY_ACK"
+                                | "ONBOARDING_ACK"
                                 | "SPACE_MEMBERS_CHUNK"
                                 | "BRIDGE_INVENTORY_EDIT_ACK"
+                                | "BRIDGE_SETUP_ACK"
+                                | "BRIDGE_SERVER_REMOVE_ACK"
+                                | "BRIDGE_SERVER_SETTINGS_ACK"
                         ) {
                             let result = data.clone();
                             cx.update(|cx| crate::stores::gateway_requests::resolve(&result, cx));
                             continue;
+                        }
+                        if name == "BRIDGE_SERVERS_UPDATE" {
+                            if let Some(space_id) =
+                                data.get("spaceId").and_then(serde_json::Value::as_str)
+                            {
+                                let bridge_key = mutualzz_client::query::QueryKey::new([
+                                    "space", space_id, "bridge",
+                                ]);
+                                let flag = |name: &str| {
+                                    data.get(name)
+                                        .and_then(serde_json::Value::as_bool)
+                                        .unwrap_or(false)
+                                };
+                                let space_id = space_id.to_owned();
+                                let bridge_id = data
+                                    .get("bridgeId")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_owned();
+                                let (bans, members, inventories, created, deleted) = (
+                                    flag("bans"),
+                                    flag("members"),
+                                    flag("inventories"),
+                                    flag("created"),
+                                    flag("deleted"),
+                                );
+                                cx.update(|cx| {
+                                    crate::stores::query_client::refetch(&bridge_key, cx);
+                                    if bans {
+                                        crate::stores::query_client::invalidate(
+                                            &["space", &space_id, "bridge", "bans"],
+                                            cx,
+                                        );
+                                    }
+                                    if members {
+                                        crate::stores::query_client::invalidate(
+                                            &["space", &space_id, "bridge", "members"],
+                                            cx,
+                                        );
+                                    }
+                                    if inventories && !bridge_id.is_empty() {
+                                        crate::stores::query_client::invalidate(
+                                            &["bridges", &bridge_id, "inventories"],
+                                            cx,
+                                        );
+                                    }
+                                    if created {
+                                        crate::stores::query_client::refetch(
+                                            &crate::stores::bridge_queries::bridges_key(),
+                                            cx,
+                                        );
+                                    }
+                                    if deleted && !bridge_id.is_empty() {
+                                        crate::stores::bridge_queries::apply_dispatch(
+                                            "BRIDGE_MEMBER_REMOVE",
+                                            &serde_json::json!({ "bridgeId": bridge_id }),
+                                            cx,
+                                        );
+                                    }
+                                });
+                            }
+                            if let (Some(bridge_id), Some(paired_server_id)) = (
+                                data.get("bridgeId").and_then(serde_json::Value::as_str),
+                                data.get("pairedServerId")
+                                    .and_then(serde_json::Value::as_str),
+                            ) {
+                                let bridge_id = bridge_id.to_owned();
+                                let paired_server_id = paired_server_id.to_owned();
+                                cx.update(|cx| {
+                                    crate::stores::bridge_queries::record_pairing(
+                                        &bridge_id,
+                                        &paired_server_id,
+                                        cx,
+                                    )
+                                });
+                            }
+                            continue;
+                        }
+                        if name == "SPACE_MEMBER_UPDATE"
+                            && let Ok(member) = serde_json::from_value::<
+                                mutualzz_protocol::SpaceMember,
+                            >(data.clone())
+                        {
+                            cx.update(|cx| {
+                                crate::stores::profile_store::store_space_member(&member, cx)
+                            });
+                        }
+                        if name == "SPACE_MEMBER_PROFILE_UPDATE" || name == "SPACE_MEMBER_REMOVE" {
+                            let field = |key: &str| {
+                                data.get(key)
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(str::to_owned)
+                            };
+                            if let (Some(space_id), Some(user_id)) =
+                                (field("spaceId"), field("userId"))
+                            {
+                                let removed = name == "SPACE_MEMBER_REMOVE";
+                                cx.update(|cx| {
+                                    if removed {
+                                        crate::stores::profile_store::forget_space_profile(
+                                            &space_id, &user_id, cx,
+                                        );
+                                    } else {
+                                        crate::stores::query_client::invalidate(
+                                            &["space-profile", &space_id, &user_id],
+                                            cx,
+                                        );
+                                    }
+                                });
+                            }
+                            if name == "SPACE_MEMBER_PROFILE_UPDATE" {
+                                continue;
+                            }
                         }
                         if name == "USER_PROFILE_UPDATE" {
                             let user_id = data
@@ -601,7 +739,11 @@ impl ChatView {
                             apply_ui_density(UiDensityScale::from_setting(
                                 state.ui_density.as_deref().unwrap_or_default(),
                             ));
-                            logo::set_current_icon(state.current_icon.clone(), cx);
+                            logo::set_current_icon(
+                                state.current_icon.clone(),
+                                &state.custom_themes,
+                                cx,
+                            );
                             if is_ready && !initial_settings_applied.replace(true) {
                                 let visible = state.default_member_list_visible;
                                 cx.update_global::<AppStore, _>(|store, _cx| {
@@ -738,7 +880,6 @@ impl ChatView {
             applied_theme_key: None,
             message_pane: None,
             voice_chat_open: false,
-            voice_selected_tile: None,
             toast_host,
             user_menu: crate::components::context_menu::ContextMenu::entity(cx),
             space_menu: crate::components::context_menu::ContextMenu::entity(cx),
@@ -790,13 +931,19 @@ impl ChatView {
             channel_list_resize: None,
             channel_sortable: channel_drag::channel_sortable(),
             channel_drag_released: false,
+            channel_row_bounds: Rc::default(),
+            voice_member_drag: None,
+            moderating_member: None,
+            space_sortable: space_drag::space_sortable(),
+            space_drag_released: false,
             onboarding_active: false,
+            onboarding_view: None,
             staff_panel: None,
             support_panel: None,
             profile_preview: false,
             profile_preview_requested: false,
             user_settings_open: false,
-            user_settings_initial_page: Default::default(),
+            user_settings_initial_address: "",
             friends_open: false,
             invite_page: None,
             pending_join: None,
@@ -820,10 +967,16 @@ impl ChatView {
     pub(crate) fn own_banner_url(&self, cx: &App) -> Option<String> {
         let user_id = self.state.read(cx).current_user.as_ref()?.id.clone();
         match crate::stores::profile_store::read(cx).view(&user_id) {
-            crate::stores::profile_store::ProfileView::Loaded(profile) => profile
-                .banner
-                .as_deref()
-                .map(|hash| self.rest.profile_banner_url(&user_id, hash)),
+            crate::stores::profile_store::ProfileView::Loaded(profile) => {
+                profile.banner.as_deref().map(|hash| {
+                    self.rest.profile_banner_url(
+                        &user_id,
+                        hash,
+                        512,
+                        !mutualzz_ui::reduced_motion(),
+                    )
+                })
+            }
             _ => None,
         }
     }
@@ -905,7 +1058,7 @@ impl ChatView {
                 on_open_settings: Rc::new(move |window, cx| {
                     space_settings::open_space_settings(
                         settings_space_id.clone(),
-                        Some(crate::components::space_settings::SpaceSettingsPage::MinecraftBridge),
+                        Some("minecraft-bridge".to_owned()),
                         window,
                         cx,
                     );
@@ -1134,6 +1287,9 @@ impl ChatView {
         chat: Entity<ChatView>,
         cx: &App,
     ) -> Option<crate::components::window_title_bar::PageTitleBar> {
+        if self.onboarding_visible() {
+            return None;
+        }
         if let Some((page, _subscription)) = &self.theme_creator {
             return Some(self.theme_creator_title_bar(page, chat, cx));
         }
@@ -1187,7 +1343,7 @@ impl ChatView {
                     on_back: Rc::new(move |window, cx| {
                         back_chat.update(cx, |chat, cx| {
                             chat.navigate(
-                                mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                 window,
                                 cx,
                             )
@@ -1207,7 +1363,7 @@ impl ChatView {
                             .on_click(move |_event, window, cx| {
                                 keep_chat.update(cx, |chat, cx| {
                                     chat.navigate(
-                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                         window,
                                         cx,
                                     )
@@ -1234,8 +1390,16 @@ impl ChatView {
                 on_back: Rc::new(move |window, cx| {
                     back_chat.update(cx, |chat, cx| chat.navigate_to_resume_route(window, cx));
                 }),
-                end: if is_self {
-                    vec![
+                end: {
+                    let switch_line =
+                        crate::components::profile::viewer::profile_viewer_page::viewer_switch_line(
+                            viewer,
+                            client_state,
+                            false,
+                            &self.rest,
+                            cx,
+                        );
+                    let customize = is_self.then(|| {
                         crate::components::profile::viewer::profile_viewer_page::customize_profile_button(
                             "profile-viewer-customize",
                             {
@@ -1243,7 +1407,7 @@ impl ChatView {
                                 move |window, cx| {
                                     customize_chat.update(cx, |chat, cx| {
                                         chat.navigate(
-                                            mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                            mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                             window,
                                             cx,
                                         );
@@ -1251,10 +1415,21 @@ impl ChatView {
                                 }
                             },
                         )
-                        .into_any_element(),
-                    ]
-                } else {
-                    Vec::new()
+                        .into_any_element()
+                    });
+                    match switch_line {
+                        Some(switch_line) => vec![
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(2.5))
+                                .child(switch_line)
+                                .children(customize)
+                                .into_any_element(),
+                        ],
+                        None => customize.into_iter().collect(),
+                    }
                 },
             });
         }
@@ -1373,8 +1548,10 @@ impl ChatView {
         let custom_themes = state.custom_themes.clone();
         let user_theme_id = state.current_theme_id.clone();
         let space_theme_id = match &self.selected_section {
-            Section::Space(space_id) => state.space_theme_id(space_id).map(str::to_owned),
-            Section::DirectMessages => None,
+            Section::Space(space_id) if self.onboarding_view.is_none() => {
+                state.space_theme_id(space_id).map(str::to_owned)
+            }
+            _ => None,
         };
         let preview_wallpaper: Option<String> = None;
         let key = (
@@ -1388,6 +1565,7 @@ impl ChatView {
         }
         let account_id = state.current_user.as_ref().map(|user| user.id.clone());
         let rest = self.rest.clone();
+        logo::refresh_custom_icon(&key.2, cx);
         crate::contexts::app_theme::apply_app_theme(
             key.0.as_deref(),
             key.1.as_deref(),
@@ -1407,12 +1585,13 @@ impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.guard_space_lockdown(window, cx);
         self.guard_removed_selection(window, cx);
+        self.sync_onboarding(window, cx);
         self.apply_app_theme(cx);
         crate::main_process::global_shortcuts::sync(cx);
         self.sync_call_sounds(cx);
         crate::components::voice::video_view::flush_dropped_frames(window);
         if !self.user_settings_open {
-            self.user_settings_initial_page = Default::default();
+            self.user_settings_initial_address = "";
             if cx
                 .try_global::<crate::components::global_keyboard_shortcuts::KeybindRecorder>()
                 .is_some_and(|recorder| recorder.recording.is_some())
@@ -1491,18 +1670,19 @@ impl Render for ChatView {
                     chat.navigate(AppRoute::SpaceHome(space_id), window, cx);
                 });
             }),
+            sortable: Some(self.spaces_sidebar_sortable(cx)),
+            on_sort_key: Some(self.spaces_sidebar_key_handler(cx)),
         };
 
         let channel_list = match &self.selected_section {
             Section::Space(space_id) => {
                 let collapsed = cx.global::<ChannelStore>().collapsed_categories(space_id);
-                let space_name: SharedString = state
-                    .spaces
-                    .iter()
-                    .find(|space| space.id == *space_id)
+                let selected_space = state.spaces.iter().find(|space| space.id == *space_id);
+                let space_name: SharedString = selected_space
                     .map(|space| space.name.clone())
                     .unwrap_or_default()
                     .into();
+                let space_flags = selected_space.map_or(0, |space| space.flag_bits());
                 let known_members = if state.voice_states.by_space(Some(space_id)).is_empty() {
                     Vec::new()
                 } else {
@@ -1520,6 +1700,13 @@ impl Render for ChatView {
                         can_manage: state.has_channel_permission(
                             &channel.id,
                             mutualzz_client::permissions::PERMISSION_MANAGE_CHANNELS,
+                        ),
+                        can_open_settings: state.has_channel_permission(
+                            &channel.id,
+                            mutualzz_client::permissions::PERMISSION_MANAGE_CHANNELS,
+                        ) || state.has_channel_permission(
+                            &channel.id,
+                            mutualzz_client::permissions::PERMISSION_MANAGE_ROLES,
                         ),
                         can_invite: state.has_channel_permission(
                             &channel.id,
@@ -1559,21 +1746,20 @@ impl Render for ChatView {
                 let join_chat = cx.weak_entity();
                 let join_space_id = space_id.clone();
                 let bridges = self.channel_list_bridges(space_id, cx);
+                let voice_drag = self.channel_list_voice_drag(&entries, cx);
                 ChannelList {
                     space_id: space_id.clone(),
                     space_name,
+                    space_flags,
                     menu_open: self.space_menu_open(cx),
                     can_invite: mutualzz_client::permissions::has_permission(
                         self.state.read(cx).own_space_permissions(space_id),
                         mutualzz_client::permissions::PERMISSION_CREATE_INVITES,
                     ),
-                    can_manage: mutualzz_client::permissions::has_any_permission(
+                    can_manage: !space_settings_categories(
                         self.state.read(cx).own_space_permissions(space_id),
-                        &[
-                            mutualzz_client::permissions::PERMISSION_MANAGE_SPACE,
-                            mutualzz_client::permissions::PERMISSION_MANAGE_ROLES,
-                        ],
-                    ),
+                    )
+                    .is_empty(),
                     active_channel_id: self.selected_channel_id.clone(),
                     entries,
                     handlers: ChannelListItemHandlers {
@@ -1602,6 +1788,7 @@ impl Render for ChatView {
                     voice: Some(crate::components::channel::channel_list::ChannelListVoice {
                         rest: self.rest.clone(),
                         on_open_profile: Some(profile_popout_opener(cx.weak_entity())),
+                        drag: Some(voice_drag),
                     }),
                     bridges: Some(bridges),
                 }
@@ -1704,6 +1891,12 @@ impl Render for ChatView {
                         .flex_col()
                         .p(theme_spacing(1.75))
                         .gap(theme_spacing(1.25))
+                        .child(quick_switcher_button(
+                            cx.listener(|chat, _event, window, cx| {
+                                chat.toggle_quick_switcher(window, cx);
+                            }),
+                            cx,
+                        ))
                         .child(
                             Button::new(
                                 "friends",
@@ -1891,14 +2084,15 @@ impl Render for ChatView {
                 ),
             )
         });
-        let studio_page = studio_page
+        let studio_page = self
+            .onboarding_page()
+            .or(studio_page)
             .or_else(|| self.staff_panel.clone().map(IntoElement::into_any_element))
             .or_else(|| {
                 self.support_panel
                     .clone()
                     .map(IntoElement::into_any_element)
             })
-            .or_else(|| self.onboarding_page(cx))
             .or_else(|| self.profile_editor_page(window, cx))
             .or_else(|| self.theme_creator_page(window, cx));
         let studio_page = match studio_page {
@@ -1918,7 +2112,7 @@ impl Render for ChatView {
                             Rc::new(move |window, cx| {
                                 let _ = editor_chat.update(cx, |chat, cx| {
                                     chat.navigate(
-                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                         window,
                                         cx,
                                     );
@@ -1936,7 +2130,7 @@ impl Render for ChatView {
                             Rc::new(move |window, cx| {
                                 let _ = customize_chat.update(cx, |chat, cx| {
                                     chat.navigate(
-                                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                        mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                         window,
                                         cx,
                                     );
@@ -1950,6 +2144,12 @@ impl Render for ChatView {
             )
         });
         let in_studio = studio_page.is_some();
+        let page_visible = !in_studio
+            && !(self.friends_open && self.selected_section == Section::DirectMessages)
+            && self.bridge_pane.is_none()
+            && !self.me_bridges_index;
+        self.sync_call_stage(page_visible, window, cx);
+        let call_player = self.call_player_element(window, cx);
 
         div()
             .relative()
@@ -2023,6 +2223,7 @@ impl Render for ChatView {
                         .children(main_lockdown),
                 )
             })
+            .children(call_player)
             .child(self.toast_host.clone())
             .child(self.user_menu.clone())
             .children(self.user_report_element(cx))
@@ -2048,7 +2249,7 @@ impl Render for ChatView {
                 let log_out_chat = cx.weak_entity();
                 let discord_chat = cx.weak_entity();
                 layout.child(UserSettingsModal {
-                    initial_page: self.user_settings_initial_page,
+                    initial_address: self.user_settings_initial_address,
                     expressions: self.state.read(cx).expressions.clone(),
                     client_state: self.state.clone(),
                     on_run_discord_import: {
@@ -2069,14 +2270,19 @@ impl Render for ChatView {
                             });
                         })
                     },
-                    on_save_space_profile: {
+                    on_open_space_profile: {
                         let profile_chat = cx.weak_entity();
-                        Rc::new(move |space_id, fields, cx| {
-                            profile_chat
-                                .update(cx, |chat, cx| {
-                                    chat.update_space_member_profile(space_id, fields, cx)
-                                })
-                                .unwrap_or_else(|_| Task::ready(Err(String::new())))
+                        Rc::new(move |space_id, window, cx| {
+                            let _ = profile_chat.update(cx, |chat, cx| {
+                                chat.user_settings_open = false;
+                                chat.navigate(
+                                    mutualzz_client::navigation::AppRoute::ProfileEditor(Some(
+                                        space_id,
+                                    )),
+                                    window,
+                                    cx,
+                                );
+                            });
                         })
                     },
                     on_discord_unlinked: Rc::new(move |cx| {
@@ -2116,11 +2322,18 @@ impl Render for ChatView {
                         Rc::new(move |window, cx| {
                             let _ = customize_chat.update(cx, |chat, cx| {
                                 chat.navigate(
-                                    mutualzz_client::navigation::AppRoute::ProfileEditor,
+                                    mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                                     window,
                                     cx,
                                 );
                             });
+                        })
+                    },
+                    on_run_setup: {
+                        let setup_chat = cx.weak_entity();
+                        Rc::new(move |window, cx| {
+                            let _ = setup_chat
+                                .update(cx, |chat, cx| chat.run_onboarding_again(window, cx));
                         })
                     },
                     on_open_avatar_studio: {
@@ -2204,7 +2417,7 @@ impl Render for ChatView {
                 })
             })
             .children(self.screen_share_picker_element(window, cx))
-            .children(self.incoming_call_modal(cx))
+            .children(self.incoming_call_elements(window, cx))
             .into_any_element()
     }
 }

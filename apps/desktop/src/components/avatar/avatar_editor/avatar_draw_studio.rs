@@ -38,17 +38,18 @@ fn tool_button(
     action: impl Fn(&mut AvatarDrawState) + 'static,
 ) -> AnyElement {
     let click_state = state.clone();
+    let aria_label = label.clone();
     with_tooltip(
         id,
         label,
-        IconButton::new(SharedString::from(format!("{id}-button")), icon, props).on_click(
-            move |_event, _window, cx| {
+        IconButton::new(SharedString::from(format!("{id}-button")), icon, props)
+            .aria_label(aria_label)
+            .on_click(move |_event, _window, cx| {
                 click_state.update(cx, |state, cx| {
                     action(state);
                     cx.notify();
                 });
-            },
-        ),
+            }),
     )
 }
 

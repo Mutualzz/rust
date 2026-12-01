@@ -1,5 +1,6 @@
 mod audio_mix;
 mod call_actions;
+mod call_stage;
 mod calls;
 mod connection;
 mod controller;
@@ -14,6 +15,11 @@ pub use audio_mix::{
     clamp_user_volume,
 };
 pub use call_actions::{CALL_SOLO_TIMEOUT_MS, CallRecovery, CallRequest};
+pub use call_stage::{
+    CALL_TILE_GAP, CallFocusLayout, CallGridLayout, CallPlayerCorner, CallStage, CallStrip,
+    CallTile, CallTileKind, PLAYER_HEIGHT, PLAYER_WIDTH, STRIP_TILE_HEIGHT, STRIP_TILE_WIDTH,
+    TILE_ASPECT, clamp_player, fit_call_focus, fit_call_grid,
+};
 pub use calls::{CALL_DELETE_REASON_LEFT_CHANNEL, CallEffect, Calls};
 pub use connection::{
     VOICE_JOIN_TIMEOUT, VOICE_KEEP_ALIVE, VoiceConnection, VoiceConnectionStatus, VoiceCredentials,

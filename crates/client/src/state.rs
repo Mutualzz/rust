@@ -195,12 +195,15 @@ impl KnownSpaceMember {
     }
 }
 
+use crate::onboarding::OnboardingStep;
+
 #[derive(Default)]
 pub struct ClientState {
     pub presence_schedule: Option<crate::custom_status::PresenceSchedule>,
     pending_custom_status_schedule: Option<Option<crate::custom_status::CustomStatusSchedule>>,
     pending_own_custom_activity: Option<Option<crate::presence::PresenceActivity>>,
     presence_schedule_changed: bool,
+    pub(crate) gateway_session_id: Option<String>,
     pub current_user: Option<User>,
     pub spaces: Vec<Space>,
     pub channels: HashMap<String, Channel>,
@@ -209,6 +212,7 @@ pub struct ClientState {
     pub current_theme_id: Option<String>,
     pub prefer_embossed: bool,
     pub current_icon: Option<String>,
+    onboarding_step: Option<OnboardingStep>,
     pub reduced_motion: bool,
     pub high_contrast: bool,
     pub default_member_list_visible: bool,
@@ -229,6 +233,7 @@ pub struct ClientState {
     pub bridge_chat: crate::bridges::BridgeChat,
     pub voice_states: crate::voice::VoiceStates,
     pub calls: crate::voice::Calls,
+    pub call_stage: crate::voice::CallStage,
     pub(crate) pending_call_effects: Vec<crate::voice::CallEffect>,
     pub voice: crate::voice::VoiceConnection,
     pub(crate) pending_voice_effects: Vec<crate::voice::VoiceEffect>,
@@ -281,10 +286,11 @@ impl ClientState {
             }
             "VOICE_SERVER_UPDATE" => self.on_voice_server_update(serde_json::from_value(data)?),
             "VOICE_STATE_UPDATE" => {
-                let state: mutualzz_protocol::VoiceState = serde_json::from_value(data)?;
+                let state: mutualzz_protocol::VoiceState = serde_json::from_value(data.clone())?;
+                let join_error = self.voice_join_error(&state, &data);
                 if let Some(transition) = self.voice_states.apply_update(state.clone()) {
                     self.sync_self_from_voice_state(&state);
-                    self.on_own_voice_state_update(&state);
+                    self.on_own_voice_state_update(&state, join_error);
                     self.play_remote_voice_member_sound(&transition);
                     if transition.channel_id.is_none() {
                         self.voice.video.forget_user(&transition.user_id);
@@ -303,9 +309,7 @@ impl ClientState {
                 let self_id = self.current_user.as_ref().map(|user| user.id.clone());
                 let call: mutualzz_protocol::ApiCall = serde_json::from_value(data)?;
                 let channel_id = call.channel_id.clone();
-                let effects = self
-                    .calls
-                    .on_call_create(call, self_id.as_deref(), now_millis());
+                let effects = self.calls.on_call_create(call, self_id.as_deref());
                 self.apply_call_effects(effects);
                 if !self.channels.contains_key(&channel_id) {
                     self.pending_call_effects
@@ -321,7 +325,6 @@ impl ClientState {
                         .joining_channel_id()
                         .map(str::to_owned)
                         .as_deref(),
-                    now_millis(),
                 );
                 self.apply_call_effects(effects);
             }
@@ -592,6 +595,7 @@ impl ClientState {
     }
 
     fn apply_ready(&mut self, ready: ReadyPayload) {
+        self.gateway_session_id = Some(ready.session_id.clone());
         self.presence_schedule = ready
             .presence_schedule
             .as_ref()
@@ -683,6 +687,11 @@ impl ClientState {
             self.current_theme_id = settings.current_theme.flatten();
             self.prefer_embossed = settings.prefer_embossed.unwrap_or_default();
             self.current_icon = settings.current_icon.flatten();
+            self.onboarding_step = settings
+                .onboarding_step
+                .flatten()
+                .as_deref()
+                .and_then(OnboardingStep::parse);
             self.reduced_motion = settings.reduced_motion.unwrap_or_default();
             self.high_contrast = settings.high_contrast.unwrap_or_default();
             self.default_member_list_visible = settings.default_member_list_visible.unwrap_or(true);
@@ -1053,6 +1062,20 @@ impl ClientState {
             .unwrap_or("offline")
     }
 
+    pub fn onboarding_step(&self) -> Option<OnboardingStep> {
+        self.onboarding_step
+    }
+
+    pub fn needs_onboarding(&self) -> bool {
+        self.onboarding_step.is_some()
+    }
+
+    pub fn set_onboarding_step(&mut self, step: Option<OnboardingStep>) {
+        if self.onboarding_step.is_some() {
+            self.onboarding_step = step;
+        }
+    }
+
     fn apply_settings(&mut self, settings: UserSettings) {
         if let Some(theme_id) = settings.current_theme {
             self.current_theme_id = theme_id;
@@ -1065,6 +1088,9 @@ impl ClientState {
         }
         if let Some(current_icon) = settings.current_icon {
             self.current_icon = current_icon;
+        }
+        if let Some(onboarding_step) = settings.onboarding_step {
+            self.set_onboarding_step(onboarding_step.as_deref().and_then(OnboardingStep::parse));
         }
         if let Some(reduced_motion) = settings.reduced_motion {
             self.reduced_motion = reduced_motion;
@@ -1132,6 +1158,21 @@ impl ClientState {
             .iter()
             .filter(|space| !self.space_positions.contains(&space.id));
         positioned.chain(unpositioned).collect()
+    }
+
+    pub fn move_space(&mut self, old_index: usize, new_index: usize) -> Option<Vec<String>> {
+        let mut space_ids: Vec<String> = self
+            .positioned_spaces()
+            .into_iter()
+            .map(|space| space.id.clone())
+            .collect();
+        if old_index == new_index || old_index.max(new_index) >= space_ids.len() {
+            return None;
+        }
+        let space_id = space_ids.remove(old_index);
+        space_ids.insert(new_index, space_id);
+        self.space_positions = space_ids.clone();
+        Some(space_ids)
     }
 
     pub fn total_mention_count(&self) -> u32 {
@@ -1256,6 +1297,15 @@ impl ClientState {
             .find(|member| member.user_id == user_id)
     }
 
+    pub fn owns_space(&self, space_id: &str) -> bool {
+        let current_user_id = self.current_user.as_ref().map(|user| user.id.as_str());
+        self.spaces.iter().any(|space| {
+            space.id == space_id
+                && space.owner_id.is_some()
+                && space.owner_id.as_deref() == current_user_id
+        })
+    }
+
     pub fn own_space_permissions(&self, space_id: &str) -> u64 {
         let Some(user_id) = self.current_user.as_ref().map(|user| user.id.as_str()) else {
             return 0;
@@ -1342,6 +1392,115 @@ impl ClientState {
             self.member_access.touch(space_id, &member.user_id);
             known.insert(member.user_id.clone(), member);
         }
+    }
+
+    pub fn known_member_nickname(&self, space_id: &str, user_id: &str) -> Option<&str> {
+        let space_member = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_ref())
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .map(|member| member.nickname.as_deref());
+        let window_member = || {
+            self.member_list_windows
+                .get(space_id)
+                .into_iter()
+                .flat_map(|window| window.rows.iter().flatten())
+                .find_map(|row| match row {
+                    crate::MemberListRow::Member(member) if member.user_id == user_id => {
+                        Some(member.nickname.as_deref())
+                    }
+                    _ => None,
+                })
+        };
+        let searched_member = || {
+            self.searched_members
+                .get(space_id)
+                .and_then(|members| members.get(user_id))
+                .map(|member| member.nickname.as_deref())
+        };
+        space_member
+            .or_else(window_member)
+            .or_else(searched_member)
+            .flatten()
+            .filter(|nickname| !nickname.is_empty())
+    }
+
+    pub fn known_space_member(&self, space_id: &str, user_id: &str) -> Option<SpaceMember> {
+        let space_member = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_ref())
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .cloned();
+        let from_payload = |member: &mutualzz_protocol::SpaceMemberPayload| SpaceMember {
+            space_id: Some(member.space_id.clone()),
+            user_id: member.user_id.clone(),
+            nickname: member.nickname.clone(),
+            avatar: member.avatar.clone(),
+            banner: member.banner.clone(),
+            bio: member.bio.clone(),
+            pronouns: member.pronouns.clone(),
+            display_name_style: member.display_name_style.clone(),
+            roles: member.roles.clone(),
+        };
+        let window_member = || {
+            self.member_list_windows
+                .get(space_id)
+                .into_iter()
+                .flat_map(|window| window.rows.iter().flatten())
+                .find_map(|row| match row {
+                    crate::MemberListRow::Member(member) if member.user_id == user_id => {
+                        Some(from_payload(member))
+                    }
+                    _ => None,
+                })
+        };
+        let searched_member = || {
+            self.searched_members
+                .get(space_id)
+                .and_then(|members| members.get(user_id))
+                .map(from_payload)
+        };
+        space_member.or_else(window_member).or_else(searched_member)
+    }
+
+    pub fn known_member_name_style(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Option<&mutualzz_protocol::DisplayNameStyle> {
+        let space_member = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_ref())
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .map(|member| member.display_name_style.as_ref());
+        let window_member = || {
+            self.member_list_windows
+                .get(space_id)
+                .into_iter()
+                .flat_map(|window| window.rows.iter().flatten())
+                .find_map(|row| match row {
+                    crate::MemberListRow::Member(member) if member.user_id == user_id => {
+                        Some(member.display_name_style.as_ref())
+                    }
+                    _ => None,
+                })
+        };
+        let searched_member = || {
+            self.searched_members
+                .get(space_id)
+                .and_then(|members| members.get(user_id))
+                .map(|member| member.display_name_style.as_ref())
+        };
+        space_member
+            .or_else(window_member)
+            .or_else(searched_member)
+            .flatten()
     }
 
     pub fn searched_member(
@@ -1448,8 +1607,26 @@ impl ClientState {
         {
             searched.nickname = member.nickname.clone();
             searched.avatar = member.avatar.clone();
+            searched.display_name_style = member.display_name_style.clone();
+            searched.banner = member.banner.clone();
+            searched.bio = member.bio.clone();
+            searched.pronouns = member.pronouns.clone();
             if member.roles.is_some() {
                 searched.roles = member.roles.clone();
+            }
+        }
+        if let Some(window) = self.member_list_windows.get_mut(&space_id) {
+            for row in window.rows.iter_mut().flatten() {
+                if let crate::MemberListRow::Member(row_member) = row
+                    && row_member.user_id == member.user_id
+                {
+                    row_member.nickname = member.nickname.clone();
+                    row_member.avatar = member.avatar.clone();
+                    row_member.display_name_style = member.display_name_style.clone();
+                    row_member.banner = member.banner.clone();
+                    row_member.bio = member.bio.clone();
+                    row_member.pronouns = member.pronouns.clone();
+                }
             }
         }
         let Some(members) = self
@@ -1582,6 +1759,8 @@ impl ClientState {
         space.icon = update.icon;
         space.owner_id = update.owner_id;
         space.flags = update.flags;
+        space.vanity_code = update.vanity_code;
+        space.vanity_channel_id = update.vanity_channel_id;
         if let Some(members) = update.members {
             let existing = space.members.get_or_insert_with(Vec::new);
             for member in members {
@@ -1662,6 +1841,48 @@ impl ClientState {
         if is_self {
             self.current_user = Some(user);
         }
+    }
+
+    pub fn add_users(&mut self, users: Vec<User>) {
+        for user in users {
+            self.users.entry(user.id.clone()).or_insert(user);
+        }
+    }
+
+    pub fn find_user(&self, user_id: &str) -> Option<&User> {
+        self.users
+            .get(user_id)
+            .or_else(|| self.current_user.as_ref().filter(|user| user.id == user_id))
+    }
+
+    pub fn find_user_by_username(&self, username: &str) -> Option<&User> {
+        self.current_user
+            .iter()
+            .chain(self.users.values())
+            .find(|user| user.username.eq_ignore_ascii_case(username))
+    }
+
+    pub fn find_role(&self, role_id: &str) -> Option<&Role> {
+        self.spaces
+            .iter()
+            .flat_map(|space| space.roles.iter().flatten())
+            .find(|role| role.id == role_id)
+    }
+
+    pub fn searchable_channel_name(&self, channel: &Channel) -> Option<String> {
+        let current_user_id = self.current_user.as_ref().map(|user| user.id.as_str());
+        let recipients = channel
+            .recipients
+            .iter()
+            .flatten()
+            .filter(|recipient| Some(recipient.id.as_str()) != current_user_id);
+        if channel.channel_type != ChannelType::Dm
+            && let Some(name) = channel.name.as_ref().filter(|name| !name.is_empty())
+        {
+            return Some(name.clone());
+        }
+        let names: Vec<&str> = recipients.map(User::display_name).collect();
+        (!names.is_empty()).then(|| names.join(", "))
     }
 
     pub fn roles_for_channel(&self, channel_id: &str) -> &[Role] {
@@ -2061,7 +2282,19 @@ impl ClientState {
         use crate::voice::CallEffect;
         for effect in effects {
             match effect {
-                CallEffect::RemoveVoiceState { user_id } => self.voice_states.remove(&user_id),
+                CallEffect::RemoveVoiceState {
+                    user_id,
+                    channel_id,
+                } => {
+                    let applies = channel_id.is_none()
+                        || self
+                            .voice_states
+                            .get(&user_id)
+                            .is_some_and(|state| state.channel_id == channel_id);
+                    if applies {
+                        self.voice_states.remove(&user_id);
+                    }
+                }
                 CallEffect::RemoveChannelVoiceStates { channel_id } => {
                     let user_ids: Vec<String> = self
                         .voice_states
@@ -2348,50 +2581,6 @@ impl ClientState {
             .collect()
     }
 
-    pub fn quick_switcher_channels(&self) -> Vec<&Channel> {
-        let mut channels = self.direct_message_channels();
-        for space in &self.spaces {
-            channels.extend(self.navigable_space_channels(&space.id));
-        }
-        channels
-    }
-
-    pub fn search_quick_switcher(&self, raw_query: &str, limit: usize) -> Vec<&Channel> {
-        let mut query = raw_query.trim().to_lowercase();
-        let mut candidates = self.quick_switcher_channels();
-        if let Some(rest) = query.strip_prefix('#') {
-            candidates.retain(|channel| channel.space_id.is_some());
-            query = rest.to_owned();
-        } else if let Some(rest) = query.strip_prefix('@') {
-            candidates.retain(|channel| channel.space_id.is_none());
-            query = rest.to_owned();
-        }
-        if query.is_empty() {
-            candidates.truncate(limit);
-            return candidates;
-        }
-        let mut matches: Vec<(&Channel, u8, bool)> = candidates
-            .into_iter()
-            .filter_map(|channel| {
-                let name = self.channel_searchable_name(channel)?.to_lowercase();
-                let score = if name.starts_with(&query) {
-                    2
-                } else if name.contains(&query) {
-                    1
-                } else {
-                    return None;
-                };
-                Some((channel, score, self.read_state_unread(channel)))
-            })
-            .collect();
-        matches.sort_by_key(|(_channel, score, is_unread)| Reverse((*score, *is_unread)));
-        matches
-            .into_iter()
-            .take(limit)
-            .map(|(channel, _score, _is_unread)| channel)
-            .collect()
-    }
-
     pub fn read_state_unread(&self, channel: &Channel) -> bool {
         self.read_states.get(&channel.id).is_some_and(|state| {
             channel
@@ -2465,13 +2654,6 @@ impl ClientState {
 
 fn snowflake_value(id: &str) -> u64 {
     id.parse().unwrap_or(0)
-}
-
-pub(crate) fn now_millis() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -2973,21 +3155,8 @@ mod tests {
     }
 
     #[test]
-    fn quick_switcher_and_unread_navigation_follow_electron() {
+    fn unread_navigation_follows_electron() {
         let mut state = state_with_dms();
-        let names: Vec<String> = state
-            .search_quick_switcher("@ali", 20)
-            .into_iter()
-            .map(|channel| channel.id.clone())
-            .collect();
-        assert_eq!(names, vec!["100".to_owned()]);
-        let group: Vec<String> = state
-            .search_quick_switcher("bo", 20)
-            .into_iter()
-            .map(|channel| channel.id.clone())
-            .collect();
-        assert_eq!(group, vec!["200".to_owned()]);
-        assert!(state.search_quick_switcher("#", 20).is_empty());
         state.read_states.insert(
             "100".to_owned(),
             ReadState {
@@ -3295,6 +3464,55 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(order(&state), ["20", "30", "10"]);
+
+        assert_eq!(
+            state.move_space(0, 2),
+            Some(vec!["30".to_owned(), "10".to_owned(), "20".to_owned()])
+        );
+        assert_eq!(order(&state), ["30", "10", "20"]);
+        assert_eq!(state.move_space(1, 1), None);
+        assert_eq!(state.move_space(0, 3), None);
+    }
+
+    #[test]
+    fn finished_onboarding_never_reopens() {
+        let mut state = ClientState::default();
+        let ready = |step: serde_json::Value| {
+            dispatch(
+                "READY",
+                json!({
+                    "sessionId": "session",
+                    "user": { "id": "1", "username": "alice", "accentColor": "#fff", "defaultAvatar": { "type": 0 } },
+                    "spaces": [],
+                    "channels": [],
+                    "settings": { "onboardingStep": step }
+                }),
+            )
+        };
+        let update = |step: serde_json::Value| {
+            dispatch("USER_SETTINGS_UPDATE", json!({ "onboardingStep": step }))
+        };
+
+        state.apply(ready(json!(null))).unwrap();
+        assert!(!state.needs_onboarding());
+        state.apply(update(json!("look"))).unwrap();
+        assert!(!state.needs_onboarding());
+
+        state.apply(ready(json!("verify"))).unwrap();
+        assert_eq!(state.onboarding_step(), Some(OnboardingStep::Verify));
+        state.apply(update(json!("look"))).unwrap();
+        assert_eq!(state.onboarding_step(), Some(OnboardingStep::Look));
+        state
+            .apply(dispatch(
+                "USER_SETTINGS_UPDATE",
+                json!({ "reducedMotion": true }),
+            ))
+            .unwrap();
+        assert_eq!(state.onboarding_step(), Some(OnboardingStep::Look));
+        state.apply(update(json!(null))).unwrap();
+        assert!(!state.needs_onboarding());
+        state.apply(update(json!("privacy"))).unwrap();
+        assert!(!state.needs_onboarding());
     }
 
     #[test]

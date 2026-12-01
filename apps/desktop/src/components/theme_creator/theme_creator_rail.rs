@@ -60,23 +60,29 @@ pub(super) fn theme_creator_rail(cx: &App) -> AnyElement {
                 .on_click(move |_event, _window, cx| {
                     theme_creator_store::update(cx, |state| state.toggle_page(page));
                 })
-                .child(IconButton::new(
-                    SharedString::from(format!("theme-creator-rail-button-{id}")),
-                    page_icon(page),
-                    IconButtonProps {
-                        variant: if active {
-                            Variant::Soft
-                        } else {
-                            Variant::Plain
+                .child(
+                    IconButton::new(
+                        SharedString::from(format!("theme-creator-rail-button-{id}")),
+                        page_icon(page),
+                        IconButtonProps {
+                            variant: if active {
+                                Variant::Soft
+                            } else {
+                                Variant::Plain
+                            },
+                            color: if active {
+                                Color::Primary.into()
+                            } else {
+                                icon_button::default_props(cx).color
+                            },
+                            ..icon_button::default_props(cx)
                         },
-                        color: if active {
-                            Color::Primary.into()
-                        } else {
-                            icon_button::default_props(cx).color
-                        },
-                        ..icon_button::default_props(cx)
-                    },
-                ))
+                    )
+                    .on_key_click(move |_event, _window, cx| {
+                        theme_creator_store::update(cx, |state| state.toggle_page(page));
+                    })
+                    .aria_label(label.clone()),
+                )
                 .child(
                     div()
                         .typography(TypographyLevel::BodyXs)

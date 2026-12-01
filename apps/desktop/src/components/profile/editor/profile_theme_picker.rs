@@ -3,24 +3,26 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName};
+use mutualzz_protocol::ApiTheme;
 use mutualzz_themes::{BUILT_IN_THEME_SNAPSHOTS, ThemeSnapshot};
-use mutualzz_ui::{ActiveTheme, Button, ButtonProps, InputProps, StyledTypography};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, parse_css_color, theme_spacing};
 
-use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
 use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
 use crate::components::profile::editor::profile_editor_popover::{
     EditorPopover, editor_popover, popover_trigger,
 };
+use crate::components::theme_list::{ThemeList, ThemeListProps};
+use crate::stores::theme_store::build_custom_theme;
 
 const SWATCH_SIZE: f32 = 32.0;
 const ACCENT_SIZE: f32 = 12.0;
 const OUTLINE_WIDTH: f32 = 2.0;
 const OUTLINE_OFFSET: f32 = 2.0;
 const PROHIBIT_ICON_SIZE: f32 = 16.0;
-const SECTION_LABEL_OPACITY: f32 = 0.6;
 const POPOVER_WIDTH: f32 = 300.0;
 const POPOVER_MAX_HEIGHT: f32 = 420.0;
+const LIST_MAX_HEIGHT: f32 = 320.0;
 
 pub fn create_profile_theme_snapshot(snapshot: &ThemeSnapshot) -> serde_json::Value {
     serde_json::json!({
@@ -106,142 +108,74 @@ impl ProfileEditorState {
     }
 }
 
+fn own_themes(state: &Entity<ProfileEditorState>, cx: &App) -> Vec<ApiTheme> {
+    state
+        .read(cx)
+        .client_state
+        .as_ref()
+        .map(|client_state| {
+            client_state
+                .read(cx)
+                .custom_themes
+                .iter()
+                .filter(|theme| theme.author_id.is_some() && theme.space_id.is_none())
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn custom_theme_snapshot(theme: &ApiTheme) -> serde_json::Value {
+    serde_json::json!({
+        "sourceId": theme.id,
+        "name": theme.name,
+        "type": theme.kind,
+        "style": theme.style,
+        "colors": theme.colors,
+        "typographyColors": theme.typography.colors,
+    })
+}
+
+fn theme_snapshot(theme_id: &str, own_themes: &[ApiTheme]) -> Option<serde_json::Value> {
+    BUILT_IN_THEME_SNAPSHOTS
+        .iter()
+        .find(|snapshot| snapshot.id == theme_id)
+        .map(create_profile_theme_snapshot)
+        .or_else(|| {
+            own_themes
+                .iter()
+                .find(|theme| theme.id == theme_id)
+                .map(custom_theme_snapshot)
+        })
+}
+
 fn picker_content(
     state: &Entity<ProfileEditorState>,
     selected_id: Option<String>,
     cx: &App,
 ) -> AnyElement {
-    let search = state.read(cx).theme_search.clone();
-    let query = search.trim().to_lowercase();
-    let matching: Vec<&ThemeSnapshot> = BUILT_IN_THEME_SNAPSHOTS
-        .iter()
-        .filter(|snapshot| query.is_empty() || snapshot.name.to_lowercase().contains(&query))
-        .collect();
-    let dark: Vec<&ThemeSnapshot> = matching
-        .iter()
-        .copied()
-        .filter(|snapshot| snapshot.kind == "dark")
-        .collect();
-    let light: Vec<&ThemeSnapshot> = matching
-        .iter()
-        .copied()
-        .filter(|snapshot| snapshot.kind != "dark")
-        .collect();
-    let section = |label: &str, themes: &[&ThemeSnapshot], cx: &App| -> Option<AnyElement> {
-        if themes.is_empty() {
-            return None;
-        }
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(0.75))
-                .child(
-                    div()
-                        .typography(TypographyLevel::BodyXs)
-                        .opacity(SECTION_LABEL_OPACITY)
-                        .child(label.to_owned()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(theme_spacing(1.0))
-                        .children(themes.iter().map(|snapshot| {
-                            let colors =
-                                serde_json::from_str::<serde_json::Value>(snapshot.colors_json)
-                                    .unwrap_or_default();
-                            let pick_state = state.clone();
-                            let value = create_profile_theme_snapshot(snapshot);
-                            theme_swatch(
-                                Swatch {
-                                    id: SharedString::from(format!("theme-swatch-{}", snapshot.id)),
-                                    label: snapshot.name.into(),
-                                    selected: selected_id.as_deref() == Some(snapshot.id),
-                                    background: color_string(&colors, "background"),
-                                    accent: color_string(&colors, "primary"),
-                                    prohibit: false,
-                                },
-                                move |cx| {
-                                    let value = value.clone();
-                                    pick_state
-                                        .update(cx, |state, cx| state.pick_theme(Some(value), cx));
-                                },
-                                cx,
-                            )
-                        })),
-                )
-                .into_any_element(),
-        )
-    };
-    let search_state = state.clone();
-    let none_state = state.clone();
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(1.5))
-        .child(
-            ControlledInput::new(
-                "theme-picker-search",
-                ControlledInputKind::Single(InputProps {
-                    size: SizeValue::Size(Size::Sm),
-                    ..InputProps::default()
-                }),
-            )
-            .value(search)
-            .placeholder(t("settings:profile.inspector.appearance.searchThemes"))
-            .on_change(move |value, _window, cx| {
-                search_state.update(cx, |state, cx| {
-                    state.theme_search = value.to_string();
-                    cx.notify();
-                });
-            }),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(theme_spacing(1.0))
-                .child(theme_swatch(
-                    Swatch {
-                        id: "theme-swatch-none".into(),
-                        label: t("settings:profile.inspector.appearance.noTheme").into(),
-                        selected: selected_id.is_none(),
-                        background: None,
-                        accent: None,
-                        prohibit: true,
-                    },
-                    move |cx| none_state.update(cx, |state, cx| state.pick_theme(None, cx)),
-                    cx,
-                ))
-                .child(
-                    div()
-                        .typography(TypographyLevel::BodyXs)
-                        .opacity(SECTION_LABEL_OPACITY)
-                        .child(t("settings:profile.inspector.appearance.noTheme")),
-                ),
-        )
-        .children(section(
-            &t("settings:profile.inspector.appearance.darkThemes"),
-            &dark,
-            cx,
-        ))
-        .children(section(
-            &t("settings:profile.inspector.appearance.lightThemes"),
-            &light,
-            cx,
-        ))
-        .when(dark.is_empty() && light.is_empty(), |content| {
-            content.child(
-                div()
-                    .typography(TypographyLevel::BodyXs)
-                    .opacity(SECTION_LABEL_OPACITY)
-                    .child(t("settings:profile.inspector.appearance.noThemesFound")),
-            )
-        })
-        .into_any_element()
+    let pick_state = state.clone();
+    let own_themes = own_themes(state, cx);
+    let custom_themes = own_themes.iter().map(build_custom_theme).collect();
+    ThemeList(ThemeListProps {
+        id: "profile-themes",
+        width: POPOVER_WIDTH - f32::from(theme_spacing(1.5)) * 2.0,
+        max_height: Some(LIST_MAX_HEIGHT),
+        selected_id,
+        none_label: t("settings:profile.inspector.appearance.noTheme"),
+        none_theme: None,
+        custom_themes,
+        custom_label: t("settings:appearance.yourThemes"),
+        custom_empty_label: None,
+        on_select: Rc::new(move |theme_id, _window, cx| {
+            let snapshot = theme_id
+                .as_deref()
+                .and_then(|theme_id| theme_snapshot(theme_id, &own_themes));
+            pick_state.update(cx, |state, cx| state.pick_theme(snapshot, cx));
+        }),
+        on_delete: None,
+    })
+    .into_any_element()
 }
 
 pub fn profile_theme_picker(
@@ -285,26 +219,25 @@ pub fn profile_theme_picker(
             prohibit: true,
         },
     };
-    let popover = open
-        .then(|| {
-            editor_popover(
-                EditorPopover {
-                    id: "theme-picker-popover".into(),
-                    trigger_bounds: trigger_bounds.clone(),
-                    width: POPOVER_WIDTH,
-                    max_height: POPOVER_MAX_HEIGHT,
-                    on_close: Rc::new(move |_window, cx| {
-                        close_state.update(cx, |state, cx| {
-                            state.theme_picker_open = false;
-                            cx.notify();
-                        });
-                    }),
-                },
-                picker_content(state, selected_id.clone(), cx),
-                cx,
-            )
-        })
-        .flatten();
+    let picker = open.then(|| picker_content(state, selected_id.clone(), cx));
+    let popover = picker.and_then(|picker| {
+        editor_popover(
+            EditorPopover {
+                id: "theme-picker-popover".into(),
+                trigger_bounds: trigger_bounds.clone(),
+                width: POPOVER_WIDTH,
+                max_height: POPOVER_MAX_HEIGHT,
+                on_close: Rc::new(move |_window, cx| {
+                    close_state.update(cx, |state, cx| {
+                        state.theme_picker_open = false;
+                        cx.notify();
+                    });
+                }),
+            },
+            picker,
+            cx,
+        )
+    });
     div()
         .flex()
         .flex_row()

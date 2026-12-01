@@ -1,3 +1,4 @@
+pub mod member_drag;
 pub mod member_row;
 pub mod screen_share_picker;
 pub mod video_view;

@@ -39,7 +39,7 @@ impl ChatView {
             return;
         };
         let profile = own_profile(&owner_id, cx);
-        if editor.read(cx).is_dirty(&profile) {
+        if editor.read(cx).is_dirty(&profile, cx) {
             editor.update(cx, |editor, cx| {
                 editor.confirm = Some(EditorConfirm::Leave);
                 cx.notify();
@@ -59,14 +59,19 @@ impl ChatView {
         let Some(account) = self.state.read(cx).current_user.clone() else {
             return;
         };
+        let space_id = editor.read(cx).selected_space_id.clone();
         crate::components::profile::editor::utils::profile_editor::set_preview_draft(
             &account.id,
             draft,
+            space_id.as_deref(),
             cx,
         );
         self.profile_preview_requested = true;
         self.navigate(
-            mutualzz_client::navigation::AppRoute::UserProfile(account.username.to_lowercase()),
+            mutualzz_client::navigation::AppRoute::UserProfile(
+                account.username.to_lowercase(),
+                None,
+            ),
             window,
             cx,
         );
@@ -87,9 +92,15 @@ impl ChatView {
         cx: &App,
     ) -> crate::components::window_title_bar::PageTitleBar {
         let saving = editor.read(cx).saving;
+        let space_title = editor
+            .read(cx)
+            .space_context(cx)
+            .map(|context| context.space_name);
+        let in_space = editor.read(cx).selected_space_id.is_some();
         let preview_chat = chat.clone();
         let back_chat = chat.clone();
         let discard_chat = chat.clone();
+        let reset_chat = chat.clone();
         let save_chat = chat;
         let reset_editor = editor.clone();
         let discard_editor = editor.clone();
@@ -100,7 +111,14 @@ impl ChatView {
             ..ButtonProps::default()
         };
         crate::components::window_title_bar::PageTitleBar {
-            title: t("settings:profile.customizeProfile").into(),
+            title: match space_title {
+                Some(space_name) => format!(
+                    "{} \u{b7} {space_name}",
+                    t("settings:profile.spaceProfile.title")
+                )
+                .into(),
+                None => t("settings:profile.customizeProfile").into(),
+            },
             back_label: t("settings:profile.close").into(),
             back_danger: false,
             on_back: Rc::new(move |window, cx| {
@@ -131,7 +149,21 @@ impl ChatView {
                                     .update(cx, |editor, cx| editor.discard(&profile, cx));
                             }),
                     )
-                    .child(
+                    .child(if in_space {
+                        Button::new(
+                            "profile-editor-reset-to-main",
+                            t("settings:profile.spaceProfile.resetToMain"),
+                            small(Color::Danger),
+                        )
+                        .on_click(move |_event, _window, cx| {
+                            let Some(owner_id) = reset_chat.read(cx).current_user_id(cx) else {
+                                return;
+                            };
+                            let profile = own_profile(&owner_id, cx);
+                            reset_editor
+                                .update(cx, |editor, cx| editor.reset_space_to_main(&profile, cx));
+                        })
+                    } else {
                         Button::new(
                             "profile-editor-reset",
                             t("settings:profile.editor.resetToEmpty"),
@@ -142,8 +174,8 @@ impl ChatView {
                                 editor.confirm = Some(EditorConfirm::Reset);
                                 cx.notify();
                             });
-                        }),
-                    )
+                        })
+                    })
                     .child(
                         Button::new(
                             "profile-editor-save",
@@ -191,18 +223,26 @@ impl ChatView {
         let popout: PopoutBuilder = Rc::new(move |profile, window, cx| {
             let editor = popout_editor.read(cx);
             let opened_at = editor.opened_at;
-            let composer = editor.preview_composer.clone();
             let profile_store = crate::stores::profile_store::read(cx);
             let connections = profile_store.connections(&popout_owner.id);
             let recent = profile_store.recent_activities(&popout_owner.id);
             let summary = crate::components::presence::summarize(None, false, &rest, cx);
+            let draft = editor.draft();
+            let display_name = draft
+                .and_then(crate::components::profile::editor::utils::space_profile_draft::draft_display_name_override)
+                .unwrap_or_else(|| popout_owner.display_name().to_owned());
+            let avatar_hash_override = draft
+                .and_then(|draft| {
+                    crate::components::profile::editor::utils::space_profile_draft::draft_avatar_override(draft)
+                })
+                .flatten();
             let scoped_theme = profile
                 .theme
                 .as_ref()
                 .and_then(crate::contexts::profile_theme::build_profile_theme);
             let props = PopoutProps {
                 user: &popout_owner,
-                display_name: popout_owner.display_name().to_owned(),
+                display_name,
                 profile: PopoutProfile::Loaded(Box::new(profile.clone())),
                 connections,
                 recent,
@@ -211,13 +251,14 @@ impl ChatView {
                 opened_at,
                 summary,
                 is_self: true,
-                deny_messaging: false,
-                composer,
+                composer: None,
                 expanded: false,
                 now_ms: chrono::Utc::now().timestamp_millis(),
                 on_toggle_expanded: Rc::new(|_window, _cx| {}),
-                on_send: Rc::new(|_content, _window, _cx| {}),
                 on_open_profile_page: None,
+                avatar_hash_override,
+                pronouns_override: Some(profile.pronouns.clone().unwrap_or_default()),
+                view_switch: None,
             };
             let rest = rest.clone();
             mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {

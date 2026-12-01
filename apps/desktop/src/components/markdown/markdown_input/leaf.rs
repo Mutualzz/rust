@@ -10,9 +10,9 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::{ThemeKind, hex, theme_spacing};
 
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::paper;
+use crate::fonts::monospace_font;
 
 const INLINE_PAPER_ELEVATION: i8 = 5;
 const CODE_PADDING_X: f32 = 1.25;
@@ -53,7 +53,7 @@ fn inline_paper(padding_x: f32, cx: &App) -> InlineBox {
 }
 
 fn monospace(enabled: bool) -> Option<SharedString> {
-    enabled.then(|| SharedString::new_static(MONOSPACE_FONT))
+    enabled.then(monospace_font)
 }
 
 fn weight(bold: bool) -> Option<FontWeight> {
@@ -73,7 +73,12 @@ fn effect_paint(effect: &str, hovered_since: Option<Instant>, cx: &App) -> Optio
 
 pub fn leaf_style(leaf: &InputLeaf, cx: &App) -> InputTextStyle {
     let secondary = cx.theme().typography.colors.secondary;
-    let text_color = leaf.color.as_deref().map(hex);
+    let muted = cx.theme().typography.colors.muted;
+    let text_color = leaf
+        .color
+        .as_deref()
+        .map(hex)
+        .or_else(|| leaf.small.then_some(muted));
     if leaf.is_marker {
         return InputTextStyle {
             font_weight: Some(FontWeight::NORMAL),

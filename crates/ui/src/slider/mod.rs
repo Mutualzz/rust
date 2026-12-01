@@ -19,6 +19,7 @@ use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, resolve_size,
 };
 
+use crate::focus_target::FocusTarget;
 use crate::use_theme::ActiveTheme;
 
 const DISABLED_OPACITY: f32 = 0.5;
@@ -330,6 +331,23 @@ fn value_at(
     ))
 }
 
+const FOCUS_RING_GAP: f32 = 2.0;
+
+fn keyboard_value(key: &str, value: f32, props: SliderProps) -> Option<f32> {
+    let step = if props.step > 0.0 { props.step } else { 1.0 };
+    let large_step = step.max((props.max - props.min) / 10.0);
+    let requested = match key {
+        "right" | "up" => value + step,
+        "left" | "down" => value - step,
+        "pageup" => value + large_step,
+        "pagedown" => value - large_step,
+        "home" => props.min,
+        "end" => props.max,
+        _ => return None,
+    };
+    Some(requested.clamp(props.min, props.max))
+}
+
 fn with_value(values: &[f32], index: usize, value: f32) -> Vec<f32> {
     let mut next = values.to_vec();
     if let Some(slot) = next.get_mut(index) {
@@ -415,6 +433,18 @@ impl RenderOnce for Slider {
         let is_range = values.len() > 1;
         let vertical = props.orientation == SliderOrientation::Vertical;
         let handlers = self.handlers;
+        let focus_targets: Vec<FocusTarget> = if props.disabled {
+            Vec::new()
+        } else {
+            (0..values.len())
+                .map(|index| {
+                    let id = ElementId::from((self.id.clone(), format!("thumb-{index}")));
+                    FocusTarget::new(&id, window, cx)
+                })
+                .collect()
+        };
+        let focused_thumb = focus_targets.iter().position(FocusTarget::is_focused);
+        let ring_color = cx.theme().typography.colors.primary;
 
         let labels: Vec<AnyElement> = values
             .iter()
@@ -423,7 +453,9 @@ impl RenderOnce for Slider {
                 SliderValueLabelDisplay::Off => false,
                 SliderValueLabelDisplay::On => true,
                 SliderValueLabelDisplay::Auto => {
-                    dragging == Some(*index) || hovered_thumb == Some(*index)
+                    dragging == Some(*index)
+                        || hovered_thumb == Some(*index)
+                        || focused_thumb == Some(*index)
                 }
             })
             .map(|(index, value)| {
@@ -481,6 +513,7 @@ impl RenderOnce for Slider {
         };
 
         let thumb_offset = dimensions.track / 2.0 - dimensions.thumb / 2.0;
+        let mut focus_targets = focus_targets.into_iter();
         let thumbs: Vec<AnyElement> = fractions
             .iter()
             .enumerate()
@@ -493,6 +526,12 @@ impl RenderOnce for Slider {
                 };
                 let thumb_state = state.clone();
                 let hover_state = state.clone();
+                let focus_target = focus_targets.next();
+                let ring = focus_target.as_ref().and_then(|target| {
+                    target.ring_overlay(ring_color, px(dimensions.thumb / 2.0), FOCUS_RING_GAP)
+                });
+                let key_handlers = handlers.clone();
+                let key_values = values.clone();
                 div()
                     .id(("slider-thumb", index))
                     .absolute()
@@ -528,6 +567,22 @@ impl RenderOnce for Slider {
                             cx.notify();
                         });
                     })
+                    .children(ring)
+                    .children(focus_target.map(|target| {
+                        target.key_element(Rc::new(move |event, window, cx| {
+                            let Some(value) = keyboard_value(
+                                event.keystroke.key.as_str(),
+                                key_values[index],
+                                props,
+                            ) else {
+                                return;
+                            };
+                            cx.stop_propagation();
+                            let next = with_value(&key_values, index, value);
+                            key_handlers.change(&next, window, cx);
+                            key_handlers.commit(&next, window, cx);
+                        }))
+                    }))
                     .when(!props.disabled, |thumb| {
                         thumb.on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
                             cx.stop_propagation();

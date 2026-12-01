@@ -207,7 +207,7 @@ pub struct MessagePane {
     rest: RestClient,
     chat_view: WeakEntity<crate::routes::authenticated::ChatView>,
     dm_call_expanded: bool,
-    dm_call_signal: (bool, bool, bool),
+    dm_call_active: bool,
     context_menu: Entity<ContextMenu>,
     messages: ChannelMessages,
     list_state: ListState,
@@ -247,6 +247,9 @@ pub struct MessagePane {
     edit_input: Entity<InputState>,
     composer_mentions: Option<Entity<crate::components::mention_picker::MentionPicker>>,
     edit_mentions: Option<Entity<crate::components::mention_picker::MentionPicker>>,
+    composer_channels: Option<Entity<crate::components::channel_picker::ChannelPicker>>,
+    edit_channels: Option<Entity<crate::components::channel_picker::ChannelPicker>>,
+    timestamp_picker: Entity<crate::components::expression::timestamp_picker::TimestampPicker>,
     composer_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
     edit_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
     send_error: Option<SharedString>,
@@ -412,7 +415,7 @@ impl MessagePane {
             }
         });
 
-        let markdown_elements: Rc<dyn mutualzz_ui::InputAtoms> = {
+        let markdown_elements = |cx: &mut Context<Self>| -> Rc<dyn mutualzz_ui::InputAtoms> {
             let lookup_chat = chat_view.clone();
             let role_chat = chat_view.clone();
             let role_channel_id = channel_id.clone();
@@ -444,7 +447,7 @@ impl MessagePane {
         let default_composer_placeholder: SharedString =
             composer_placeholder(&channel_label).into();
         let composer_input = {
-            let atoms = markdown_elements.clone();
+            let atoms = markdown_elements(cx);
             cx.new(|cx| {
                 InputState::new(cx)
                     .with_placeholder(default_composer_placeholder.clone())
@@ -454,9 +457,10 @@ impl MessagePane {
                     .with_pasted_files()
             })
         };
+        let edit_elements = markdown_elements(cx);
         let edit_input = cx.new(|cx| {
             InputState::new(cx)
-                .with_atoms(markdown_elements.clone())
+                .with_atoms(edit_elements)
                 .with_multiline(1, None)
                 .with_enter_submits(mutualzz_client::markdown::is_line_inside_code_block)
         });
@@ -484,6 +488,26 @@ impl MessagePane {
         };
         let composer_mentions = mention_picker(&composer_input, cx);
         let edit_mentions = mention_picker(&edit_input, cx);
+        let channel_picker = |input: &Entity<InputState>, cx: &mut Context<Self>| {
+            let space_id = mention_space_id.clone()?;
+            let input = input.clone();
+            let state = pane_client_state.clone();
+            Some(cx.new(|cx| {
+                crate::components::channel_picker::ChannelPicker::new(input, state, space_id, cx)
+            }))
+        };
+        let composer_channels = channel_picker(&composer_input, cx);
+        let edit_channels = channel_picker(&edit_input, cx);
+        let timestamp_picker = {
+            let input = composer_input.clone();
+            cx.new(|cx| {
+                crate::components::expression::timestamp_picker::TimestampPicker::new(
+                    "composer-timestamp",
+                    input,
+                    cx,
+                )
+            })
+        };
         let emoji_autocomplete = |input: &Entity<InputState>, cx: &mut Context<Self>| {
             let input = input.clone();
             let state = pane_client_state.clone();
@@ -535,7 +559,7 @@ impl MessagePane {
             rest,
             chat_view,
             dm_call_expanded: true,
-            dm_call_signal: (false, false, false),
+            dm_call_active: false,
             context_menu,
             list_state,
             load_state: LoadState::Loading,
@@ -579,6 +603,9 @@ impl MessagePane {
             edit_input,
             composer_mentions,
             edit_mentions,
+            composer_channels,
+            edit_channels,
+            timestamp_picker,
             composer_emojis,
             edit_emojis,
             send_error: None,
@@ -764,6 +791,24 @@ impl MessagePane {
     ) {
         let mut target = target;
         let is_sent = self.messages.queued_status(&target.id).is_none();
+        let is_ephemeral = self
+            .messages
+            .messages()
+            .iter()
+            .any(|message| message.id == target.id && message.is_ephemeral());
+        target.link = (is_sent && !is_ephemeral).then(|| {
+            let space_id = self
+                .client_state
+                .read(cx)
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.space_id.clone());
+            mutualzz_client::app_url::build_message_url(
+                space_id.as_deref(),
+                &self.channel_id,
+                &target.id,
+            )
+        });
         target.can_delete = target.is_own
             || self
                 .channel_permissions(cx)
@@ -1163,9 +1208,7 @@ impl Render for MessagePane {
             .upgrade()
             .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx));
         let is_dm_view = dm_data.is_some();
-        let mut dm_call = dm_data
-            .as_ref()
-            .map(|data| self.dm_call_parts(data, window, cx));
+        let mut dm_call = dm_data.as_ref().map(|_data| self.dm_call_parts(cx));
         let channel_search = self.channel_search.clone();
         let mut search_panel =
             Some(channel_search.update(cx, |search, cx| search.panel_element(window, cx)));
@@ -1256,6 +1299,7 @@ impl Render for MessagePane {
                     Icon::new(IconName::PushPin).weight(Weight::Fill),
                     icon_button::default_props(cx),
                 )
+                .aria_label(t("chat:header.pins"))
                 .on_click(move |_event, _window, cx| {
                     let channel_id = channel_id.clone();
                     let _ = toggle_chat.update(cx, |chat, cx| chat.toggle_pins(channel_id, cx));
@@ -1321,8 +1365,20 @@ impl Render for MessagePane {
                 let list_ring =
                     self.message_list_focus.is_focused(window) && self.focused_message_id.is_none();
                 let primary = colors.primary;
+                let list_channel_name = self
+                    .client_state
+                    .read(cx)
+                    .channels
+                    .get(&self.channel_id)
+                    .and_then(|channel| channel.name.clone())
+                    .unwrap_or_default();
                 div()
                     .id("message-list")
+                    .role(gpui::accesskit::Role::Region)
+                    .aria_label(t_args(
+                        "chat:messageList.label",
+                        &[("name", &list_channel_name)],
+                    ))
                     .track_focus(&self.message_list_focus)
                     .relative()
                     .flex()
@@ -1615,7 +1671,7 @@ impl Render for MessagePane {
                                                         size: SizeValue::Size(Size::Sm),
                                                         ..icon_button::default_props(cx)
                                                     },
-                                                )
+                                                ).aria_label(t("chat:edit.cancelReplyA11y"))
                                                 .on_click(cx.listener(|pane, _event, _window, cx| {
                                                     pane.replying_to_id = None;
                                                     cx.notify();
@@ -1726,6 +1782,7 @@ impl Render for MessagePane {
             .child(self.context_menu.clone())
             .child(self.hover_toolbar.clone())
             .children(self.composer_mentions.clone())
+            .children(self.composer_channels.clone())
             .child(self.composer_emojis.clone())
             .when(self.editing_message_id.is_some(), |pane| {
                 pane.child(self.edit_emojis.clone())
@@ -1734,6 +1791,12 @@ impl Render for MessagePane {
                 self.editing_message_id
                     .is_some()
                     .then(|| self.edit_mentions.clone())
+                    .flatten(),
+            )
+            .children(
+                self.editing_message_id
+                    .is_some()
+                    .then(|| self.edit_channels.clone())
                     .flatten(),
             )
             .when_some(
@@ -1845,11 +1908,11 @@ mod tests {
             })
         };
         assert_eq!(render(0), None);
-        assert_eq!(render(1).as_deref(), Some("ann is typing..."));
-        assert_eq!(render(2).as_deref(), Some("ann and bo are typing..."));
+        assert_eq!(render(1).as_deref(), Some("ann is typing…"));
+        assert_eq!(render(2).as_deref(), Some("ann and bo are typing…"));
         assert_eq!(
             render(3).as_deref(),
-            Some("ann, bo, and others are typing...")
+            Some("ann, bo, and others are typing…")
         );
     }
 

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Image, ImageFormat, ImageSource, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels, Point, ScrollEvent, SharedString, div, img,
-    prelude::*, px, rgba,
+    MouseDownEvent, MouseMoveEvent, ObjectFit, PinchEvent, Pixels, Point, ScrollEvent,
+    SharedString, div, img, prelude::*, px, rgba,
 };
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::avatar::{
@@ -15,10 +15,12 @@ use mutualzz_client::avatar::{
     cropped_area_pixels, media_size, restrict_position, rotate_image_bytes, rotate_size,
     zoom_at_point,
 };
+use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, Slider, SliderProps};
 use mutualzz_ui_core::{Size, SizeValue};
 
 use crate::components::icon_button;
+use crate::utils::pinch::PinchWheel;
 
 pub const ACCEPTED_EXTENSIONS: [(&str, &str, ImageFormat); 5] = [
     ("png", "image/png", ImageFormat::Png),
@@ -60,6 +62,7 @@ pub struct ImageCropperState {
     pub zoom: f64,
     pub rotation: i32,
     drag: Option<DragStart>,
+    pinch: PinchWheel,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
@@ -79,6 +82,7 @@ impl ImageCropperState {
             zoom: MIN_ZOOM,
             rotation: 0,
             drag: None,
+            pinch: PinchWheel::default(),
             bounds: Rc::new(Cell::new(None)),
         }
     }
@@ -222,10 +226,25 @@ impl ImageCropperState {
     }
 
     fn wheel(&mut self, event: &ScrollEvent, size: f32, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(WHEEL_LINE_HEIGHT));
+        self.zoom_by(f64::from(f32::from(delta.y)), event.position, size, cx);
+    }
+
+    fn pinch(&mut self, event: &PinchEvent, size: f32, cx: &mut Context<Self>) {
+        let wheel_pixels = self.pinch.wheel_pixels(event);
+        self.zoom_by(wheel_pixels, event.position, size, cx);
+    }
+
+    fn zoom_by(
+        &mut self,
+        wheel_pixels: f64,
+        pointer: Point<Pixels>,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(media), Some(bounds)) = (self.media(size), self.bounds.get()) else {
             return;
         };
-        let delta = event.delta.pixel_delta(px(WHEEL_LINE_HEIGHT));
         let rotation = f64::from(self.rotation);
         let container = Self::container(size);
         let crop = crop_size(&media, container, ASPECT, rotation);
@@ -233,10 +252,10 @@ impl ImageCropperState {
             ZoomRequest {
                 crop: self.crop,
                 zoom: self.zoom,
-                new_zoom: self.zoom + f64::from(f32::from(delta.y)) / WHEEL_ZOOM_DIVISOR,
+                new_zoom: self.zoom + wheel_pixels / WHEEL_ZOOM_DIVISOR,
                 point: CropPosition {
-                    x: f64::from(f32::from(event.position.x - bounds.left())),
-                    y: f64::from(f32::from(event.position.y - bounds.top())),
+                    x: f64::from(f32::from(pointer.x - bounds.left())),
+                    y: f64::from(f32::from(pointer.y - bounds.top())),
                 },
                 container,
                 min_zoom: MIN_ZOOM,
@@ -301,6 +320,7 @@ pub fn image_cropper(
     let up_state = state.clone();
     let up_out_state = state.clone();
     let wheel_state = state.clone();
+    let pinch_state = state.clone();
     Some(
         div()
             .on_children_prepainted(move |bounds, _window, _cx| {
@@ -348,6 +368,9 @@ pub fn image_cropper(
                             })
                             .on_scroll(move |event: &ScrollEvent, _window, cx| {
                                 wheel_state.update(cx, |state, cx| state.wheel(event, size, cx));
+                            })
+                            .on_pinch(move |event: &PinchEvent, _window, cx| {
+                                pinch_state.update(cx, |state, cx| state.pinch(event, size, cx));
                             })
                     })
                     .child(
@@ -446,6 +469,7 @@ pub fn rotate_button(
             ..icon_button::default_props(cx)
         },
     )
+    .aria_label(t("settings:profile.avatar.upload.rotate"))
     .on_click(move |_event, _window, cx| {
         rotate_state.update(cx, |state, cx| state.rotate(size, cx));
     })

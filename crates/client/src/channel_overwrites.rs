@@ -156,8 +156,10 @@ pub fn sync_overwrite_drafts(
 ) -> OverwriteDraftMap {
     let mut next = synced.clone();
     for (key, draft) in previous_drafts {
-        let edited = draft_for(previous_bases, key).is_some_and(|base| base != draft);
-        if edited || draft_for(synced, key).is_none() {
+        let base = draft_for(previous_bases, key);
+        let edited = base.is_some_and(|base| base != draft);
+        let added = base.is_none() && draft_for(synced, key).is_none();
+        if edited || added {
             set_draft(&mut next, key, *draft);
         }
     }
@@ -250,6 +252,8 @@ mod tests {
             Some(&OverwriteDraft { allow: 6, deny: 0 })
         );
         assert!(draft_for(&merged, "r:2").is_some());
+        let emptied = sync_overwrite_drafts(&bases, &bases, &Vec::new());
+        assert!(emptied.is_empty());
     }
 
     #[test]

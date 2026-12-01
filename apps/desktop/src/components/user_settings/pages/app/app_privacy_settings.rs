@@ -1,18 +1,16 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, SharedString, Window, div, prelude::*};
-use mutualzz_client::{PRIVACY_OPTIONS, PrivacyPreferences, RestClient};
+use gpui::{AnyElement, App, prelude::*};
+use mutualzz_client::{PRIVACY_OPTIONS, PrivacyPreferences};
 use mutualzz_protocol::{MessagePreferencesPatch, PrivacyPreferencesPatch, User};
-use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
-use crate::components::user::user_avatar::user_avatar;
+use crate::components::user_settings::pages::app::app_appearance_settings::{
+    AppearanceAction, AppearanceHandler, appearance_toggle,
+};
 use crate::components::user_settings::settings_field::{
     settings_section, settings_select_field, settings_toggle_row,
 };
-
-const BLOCKED_AVATAR_SIZE: f32 = 28.0;
 
 pub enum PrivacyAction {
     Patch(PrivacyPreferencesPatch),
@@ -38,24 +36,38 @@ pub struct PrivacyValues {
 
 pub struct PrivacyProps {
     pub values: PrivacyValues,
-    pub rest: RestClient,
+    pub dont_show_link_warning: bool,
     pub on_action: PrivacyHandler,
+    pub on_appearance_action: AppearanceHandler,
 }
 
-fn option_value(value: &str) -> &'static str {
+pub(crate) fn option_value(value: &str) -> &'static str {
     PRIVACY_OPTIONS
         .iter()
-        .find(|(option, _)| *option == value)
-        .map_or(PRIVACY_OPTIONS[0].0, |(option, _)| *option)
+        .find(|(option, _label_key)| *option == value)
+        .map_or(PRIVACY_OPTIONS[0].0, |(option, _label_key)| *option)
 }
 
-pub fn app_privacy_settings(props: PrivacyProps, cx: &mut App) -> impl IntoElement {
+pub(crate) fn option_labels() -> Vec<(&'static str, String)> {
+    PRIVACY_OPTIONS
+        .iter()
+        .map(|(value, label_key)| (*value, t(label_key)))
+        .collect()
+}
+
+pub fn app_privacy_settings(props: PrivacyProps, cx: &App) -> AnyElement {
     let PrivacyProps {
         values,
-        rest,
+        dont_show_link_warning,
         on_action,
+        on_appearance_action,
     } = props;
     let preferences = values.preferences;
+    let labels = option_labels();
+    let options: Vec<(&str, &str)> = labels
+        .iter()
+        .map(|(value, label)| (*value, label.as_str()))
+        .collect();
 
     let who_can_dm_action = on_action.clone();
     let profile_visibility_action = on_action.clone();
@@ -66,7 +78,7 @@ pub fn app_privacy_settings(props: PrivacyProps, cx: &mut App) -> impl IntoEleme
             &t("settings:privacy.whoCanDm"),
             Some(&t("settings:privacy.whoCanDmDescription")),
             option_value(&preferences.who_can_dm),
-            &PRIVACY_OPTIONS,
+            &options,
             move |value, _window, cx| {
                 who_can_dm_action(
                     PrivacyAction::Patch(PrivacyPreferencesPatch {
@@ -84,7 +96,7 @@ pub fn app_privacy_settings(props: PrivacyProps, cx: &mut App) -> impl IntoEleme
             &t("settings:privacy.profileVisibility"),
             Some(&t("settings:privacy.profileVisibilityDescription")),
             option_value(&preferences.profile_visibility),
-            &PRIVACY_OPTIONS,
+            &options,
             move |value, _window, cx| {
                 profile_visibility_action(
                     PrivacyAction::Patch(PrivacyPreferencesPatch {
@@ -114,89 +126,15 @@ pub fn app_privacy_settings(props: PrivacyProps, cx: &mut App) -> impl IntoEleme
             cx,
         )
         .into_any_element(),
+        appearance_toggle(
+            "dont-show-link-warning",
+            "settings:privacy.dontShowLinkWarning",
+            Some("settings:privacy.dontShowLinkWarningDescription"),
+            dont_show_link_warning,
+            AppearanceAction::SetDontShowLinkWarning,
+            &on_appearance_action,
+            cx,
+        ),
     ];
-
-    let blocked_rows: Vec<AnyElement> = if values.blocked.is_empty() {
-        vec![
-            div()
-                .typography(TypographyLevel::BodySm)
-                .text_color(cx.theme().typography.colors.muted)
-                .child(t("settings:privacy.blockedUsersEmpty"))
-                .into_any_element(),
-        ]
-    } else {
-        values
-            .blocked
-            .iter()
-            .map(|blocked| blocked_row(blocked, &rest, on_action.clone(), cx))
-            .collect()
-    };
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(settings_section(
-            &t("settings:privacy.title"),
-            privacy_rows,
-            cx,
-        ))
-        .child(settings_section(
-            &t("settings:privacy.blockedUsers"),
-            blocked_rows,
-            cx,
-        ))
-}
-
-fn blocked_row(
-    blocked: &BlockedUser,
-    rest: &RestClient,
-    on_action: PrivacyHandler,
-    cx: &App,
-) -> AnyElement {
-    let name = blocked
-        .user
-        .as_ref()
-        .map_or(blocked.user_id.clone(), |user| {
-            user.display_name().to_owned()
-        });
-    let user_id = blocked.user_id.clone();
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(theme_spacing(2.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(theme_spacing(1.25))
-                .children(
-                    blocked
-                        .user
-                        .as_ref()
-                        .map(|user| user_avatar(Some(user), rest, BLOCKED_AVATAR_SIZE, false, cx)),
-                )
-                .child(div().typography(TypographyLevel::BodySm).child(name)),
-        )
-        .child(
-            Button::new(
-                SharedString::from(format!("unblock-{}", blocked.relationship_id)),
-                t("chat:contextMenu.unblock"),
-                ButtonProps {
-                    variant: Variant::Outlined,
-                    size: SizeValue::Size(Size::Sm),
-                    color: Color::Neutral.into(),
-                    ..crate::components::button::default_props()
-                },
-            )
-            .on_click(move |_event, _window: &mut Window, cx| {
-                on_action(PrivacyAction::Unblock(user_id.clone()), cx);
-            }),
-        )
-        .into_any_element()
+    settings_section("", privacy_rows, cx).into_any_element()
 }

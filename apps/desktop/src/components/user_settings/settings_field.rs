@@ -1,20 +1,17 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{AnyElement, App, ElementId, FontWeight, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ElementId, FontWeight, Window, div, prelude::*};
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonColor, ButtonProps, DividerColor, DividerProps, PaperProps,
-    PaperVariant, Select, SelectOption, SelectProps, Slider, SliderProps, StyledTypography, Switch,
-    SwitchProps, divider, paper,
+    ActiveTheme, Button, ButtonColor, ButtonProps, DividerColor, DividerProps, Select,
+    SelectOption, SelectProps, Slider, SliderProps, StyledTypography, Switch, SwitchProps, divider,
 };
 use mutualzz_ui_core::{
     Color, Size, SizeValue, TypographyColor, TypographyLevel, Variant, theme_spacing,
 };
 
 use crate::components::button;
-
-const SECTION_TITLE_SIZE: f32 = 20.0;
-const SECTION_RADIUS: f32 = 10.0;
+use crate::components::settings::settings_card::{card_heading, settings_card};
 const DIVIDER_OPACITY: f32 = 0.25;
 
 pub fn settings_section(title: &str, rows: Vec<AnyElement>, cx: &App) -> gpui::Div {
@@ -27,7 +24,6 @@ pub fn settings_section_described(
     rows: Vec<AnyElement>,
     cx: &App,
 ) -> gpui::Div {
-    let muted = cx.theme().typography.colors.muted;
     let title = gpui::SharedString::from(title.to_owned());
     let description =
         description.map(|description| gpui::SharedString::from(description.to_owned()));
@@ -36,41 +32,31 @@ pub fn settings_section_described(
         .flex_col()
         .gap(theme_spacing(2.5))
         .when(!title.is_empty(), |section| {
-            section.child(div().text_size(px(SECTION_TITLE_SIZE)).child(title))
+            section.child(
+                div()
+                    .typography(TypographyLevel::TitleSm)
+                    .font_weight(FontWeight::BOLD)
+                    .child(title),
+            )
         })
         .child(
-            paper(
-                PaperProps {
-                    variant: PaperVariant::Outlined,
-                    ..PaperProps::default()
-                },
-                cx,
-            )
-            .flex_col()
-            .rounded(px(SECTION_RADIUS))
-            .py(theme_spacing(3.0))
-            .px(theme_spacing(4.0))
-            .gap(theme_spacing(3.0))
-            .children(description.map(|description| {
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .text_color(muted)
-                    .child(description)
-            }))
-            .children(rows.into_iter().enumerate().flat_map(|(index, row)| {
-                let separator = (index > 0).then(|| {
-                    divider(
-                        DividerProps {
-                            line_color: DividerColor::Typography(TypographyColor::Muted),
-                            ..DividerProps::default()
-                        },
-                        cx,
-                    )
-                    .opacity(DIVIDER_OPACITY)
-                    .into_any_element()
-                });
-                separator.into_iter().chain(std::iter::once(row))
-            })),
+            settings_card(cx)
+                .gap(theme_spacing(3.0))
+                .children(card_heading(None, description, cx))
+                .children(rows.into_iter().enumerate().flat_map(|(index, row)| {
+                    let separator = (index > 0).then(|| {
+                        divider(
+                            DividerProps {
+                                line_color: DividerColor::Typography(TypographyColor::Muted),
+                                ..DividerProps::default()
+                            },
+                            cx,
+                        )
+                        .opacity(DIVIDER_OPACITY)
+                        .into_any_element()
+                    });
+                    separator.into_iter().chain(std::iter::once(row))
+                })),
         )
 }
 

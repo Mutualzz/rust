@@ -2,7 +2,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ElementId, ImageSource, ObjectFit, RenderImage, Window, div, img, prelude::*,
+    AnyElement, App, ElementId, ImageSource, ObjectFit, Pixels, RenderImage, Window, div, img,
+    prelude::*,
 };
 use image::{Frame, RgbaImage};
 use mutualzz_voice::libwebrtc::video_frame::VideoRotation;
@@ -33,6 +34,7 @@ pub struct VideoViewProps {
     pub mirrored: bool,
     pub tagged_orientation: Option<u16>,
     pub mobile_client: bool,
+    pub radius: Pixels,
 }
 
 pub fn camera_rotation_degrees(
@@ -117,6 +119,7 @@ pub fn video_view(props: VideoViewProps, window: &mut Window, cx: &mut App) -> A
         Some(image) => img(ImageSource::Render(image))
             .size_full()
             .object_fit(props.object_fit)
+            .rounded(props.radius)
             .into_any_element(),
         None => div().size_full().into_any_element(),
     }

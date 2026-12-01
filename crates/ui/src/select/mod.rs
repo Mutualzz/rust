@@ -15,6 +15,7 @@ use gpui::{
 use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant};
 
 use crate::assets::SELECT_DROPDOWN_ICON;
+use crate::focus_target::FocusTarget;
 use crate::use_theme::ActiveTheme;
 
 const SELECT_RADIUS: f32 = 6.0;
@@ -58,6 +59,8 @@ pub struct SelectOption {
     pub variant: Option<Variant>,
     pub content: Option<OptionContent>,
 }
+
+const FOCUS_RING_ALPHA: u8 = 30;
 
 type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 type MultipleChangeHandler = Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App)>;
@@ -106,6 +109,7 @@ pub struct Select {
     selected: Vec<SharedString>,
     multiple: bool,
     placeholder: Option<SharedString>,
+    aria_label: Option<SharedString>,
     on_change: Option<ChangeHandler>,
     on_change_multiple: Option<MultipleChangeHandler>,
 }
@@ -124,6 +128,7 @@ impl Select {
             selected: value.into_iter().collect(),
             multiple: false,
             placeholder: None,
+            aria_label: None,
             on_change: None,
             on_change_multiple: None,
         }
@@ -144,6 +149,11 @@ impl Select {
 
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -349,6 +359,28 @@ impl RenderOnce for Select {
 
         let toggle_state = state.clone();
         let disabled = props.disabled;
+        let on_click: Option<crate::focus_target::ClickHandler> = (!disabled).then(|| {
+            Rc::new(
+                move |_event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                    toggle_state.update(cx, |state, cx| {
+                        if state.open {
+                            state.close_listbox(window, cx);
+                        } else {
+                            state.open_listbox(window, cx);
+                        }
+                    });
+                },
+            ) as crate::focus_target::ClickHandler
+        });
+        let focus_target = on_click
+            .is_some()
+            .then(|| FocusTarget::new(&self.id, window, cx));
+        let focus_ring = focus_target.as_ref().and_then(|target| {
+            target.button_ring(mutualzz_ui_core::with_alpha(
+                styles.text_color,
+                FOCUS_RING_ALPHA,
+            ))
+        });
         let decorator_spacing = size.font_size * DECORATOR_SPACING_EM;
         div()
             .on_children_prepainted(move |children_bounds, _window, _cx| {
@@ -358,6 +390,11 @@ impl RenderOnce for Select {
             .child(
                 div()
                     .id(self.id.clone())
+                    .when_some(self.aria_label.clone(), |select, label| {
+                        select
+                            .role(gpui::accesskit::Role::ComboBox)
+                            .aria_label(label)
+                    })
                     .transition(crate::QUICK_TRANSITION, gpui::css_ease)
                     .group(SharedString::from(format!("{}-group", self.id)))
                     .relative()
@@ -395,17 +432,15 @@ impl RenderOnce for Select {
                             })
                         }
                     })
-                    .when(!disabled, |select| {
-                        select.on_click(move |_event, window, cx| {
-                            toggle_state.update(cx, |state, cx| {
-                                if state.open {
-                                    state.close_listbox(window, cx);
-                                } else {
-                                    state.open_listbox(window, cx);
-                                }
-                            });
-                        })
+                    .when_some(focus_ring, |select, ring| select.shadow(vec![ring]))
+                    .when_some(on_click.clone(), |select, on_click| {
+                        select.on_click(move |event, window, cx| on_click(event, window, cx))
                     })
+                    .children(
+                        focus_target
+                            .zip(on_click)
+                            .map(|(target, on_click)| target.element(on_click)),
+                    )
                     .child(
                         div()
                             .flex_1()

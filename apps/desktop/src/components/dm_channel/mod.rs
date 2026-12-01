@@ -8,6 +8,7 @@ pub mod dm_group_avatar;
 pub mod dm_group_member_list;
 pub mod group_dm_add_recipient;
 pub mod group_dm_edit;
+pub mod recipient_row;
 
 use std::collections::HashMap;
 

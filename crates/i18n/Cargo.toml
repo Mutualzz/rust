@@ -6,3 +6,5 @@ publish.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+icu_list.workspace = true
+icu_locale_core.workspace = true

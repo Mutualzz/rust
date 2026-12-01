@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::camera::CameraCapture;
+use crate::camera::{CALL_RESOLUTION, CameraCapture, CameraResolution};
 use crate::devices::PlatformAudio;
 use crate::loopback::LoopbackAudio;
 use crate::mediasoup::handler::{ConnectTransport, HandlerError};
@@ -23,7 +23,8 @@ use crate::mediasoup::transport::{
     Consumer, Device, ProduceRequest, Producer, Transport, TransportOptions,
 };
 use crate::mediasoup::types::{
-    MediaKind as RtpKind, ProducerCodecOptions, RtpCapabilities, RtpParameters,
+    MediaKind as RtpKind, ProducerCodecOptions, RtpCapabilities, RtpEncodingParameters,
+    RtpParameters,
 };
 use crate::screen::ScreenCapture;
 use crate::signaling::{
@@ -37,6 +38,11 @@ const SCREEN_TRACK_LABEL: &str = "screen";
 const SCREEN_AUDIO_TRACK_LABEL: &str = "screen-audio";
 const CAMERA_START_BITRATE: u32 = 1000;
 const CAMERA_MAX_BITRATE: u32 = 9000;
+const LARGE_CAMERA_LONG_SIDE: u32 = 1280;
+const MEDIUM_CAMERA_LONG_SIDE: u32 = 640;
+const LARGE_CAMERA_LAYERS: &[(f64, u32)] = &[(4.0, 120_000), (2.0, 300_000), (1.0, 1_000_000)];
+const MEDIUM_CAMERA_LAYERS: &[(f64, u32)] = &[(2.0, 250_000), (1.0, 1_000_000)];
+const TOO_MANY_VIDEOS: &str = "TOO_MANY_VIDEOS";
 const TEARDOWN_CLOSE_CODE: u16 = 1000;
 const LEVEL_TICK: Duration = Duration::from_millis(75);
 const LEVEL_SAMPLE_RATE: i32 = 48_000;
@@ -46,6 +52,27 @@ const DEFAULT_USER_VOLUME: u32 = 100;
 const MAX_USER_GAIN: f64 = 2.0;
 const DEFAULT_VOICE_VOLUME: u32 = 100;
 const MAX_VOICE_VOLUME: u32 = 200;
+
+pub fn camera_encodings(resolution: CameraResolution) -> Vec<RtpEncodingParameters> {
+    let long_side = resolution.width.max(resolution.height);
+    let layers = if long_side >= LARGE_CAMERA_LONG_SIDE {
+        LARGE_CAMERA_LAYERS
+    } else if long_side >= MEDIUM_CAMERA_LONG_SIDE {
+        MEDIUM_CAMERA_LAYERS
+    } else {
+        &[]
+    };
+    layers
+        .iter()
+        .map(
+            |&(scale_resolution_down_by, max_bitrate)| RtpEncodingParameters {
+                scale_resolution_down_by: Some(scale_resolution_down_by),
+                max_bitrate: Some(max_bitrate),
+                ..RtpEncodingParameters::default()
+            },
+        )
+        .collect()
+}
 
 pub fn voice_volume_to_gain(volume: u32) -> f64 {
     f64::from(volume.min(MAX_VOICE_VOLUME)) / f64::from(DEFAULT_VOICE_VOLUME)
@@ -85,6 +112,15 @@ pub enum SessionError {
     Camera(String),
     Screen(String),
     Microphone(String),
+}
+
+impl SessionError {
+    pub fn is_video_limit(&self) -> bool {
+        matches!(
+            self,
+            Self::Media(HandlerError::Rejected { code, .. }) if code == TOO_MANY_VIDEOS
+        )
+    }
 }
 
 impl fmt::Display for SessionError {
@@ -274,6 +310,7 @@ struct SessionInner {
     input_device_id: Mutex<Option<String>>,
     closed: AtomicBool,
     produce_lock: Mutex<()>,
+    consume_locks: StdMutex<HashMap<String, Arc<Mutex<()>>>>,
     state: Mutex<SessionState>,
     levels: StdMutex<HashMap<String, UserLevel>>,
     user_audio_mixes: StdMutex<HashMap<String, UserAudioMix>>,
@@ -333,12 +370,18 @@ fn produce_request(socket: VoiceSocket, transport_id: String) -> ProduceRequest 
                     }),
                 )
                 .await
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| match error {
+                    VoiceRpcError::Server {
+                        code: Some(code),
+                        message,
+                    } => HandlerError::Rejected { code, message },
+                    error => HandlerError::Signaling(error.to_string()),
+                })?;
             reply
                 .get("producerId")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-                .ok_or_else(|| "missing producerId".to_owned())
+                .ok_or_else(|| HandlerError::Signaling("missing producerId".to_owned()))
         })
     })
 }
@@ -423,6 +466,7 @@ impl VoiceSession {
                 input_device_id: Mutex::new(options.input_device_id),
                 closed: AtomicBool::new(false),
                 produce_lock: Mutex::new(()),
+                consume_locks: StdMutex::new(HashMap::new()),
                 state: Mutex::new(SessionState {
                     self_mute: options.self_mute,
                     self_deaf: options.self_deaf,
@@ -518,7 +562,38 @@ impl VoiceSession {
         });
     }
 
+    fn consume_lock(&self, producer_id: &str) -> Arc<Mutex<()>> {
+        self.inner
+            .consume_locks
+            .lock()
+            .map(|mut locks| locks.entry(producer_id.to_owned()).or_default().clone())
+            .unwrap_or_default()
+    }
+
     pub async fn consume_producer(
+        &self,
+        producer_id: String,
+        user_id: String,
+        media_kind: MediaKind,
+    ) -> SessionResult<()> {
+        let consume_lock = self.consume_lock(&producer_id);
+        let guard = consume_lock.lock().await;
+        let consumed = self
+            .start_consumer(producer_id.clone(), user_id, media_kind)
+            .await;
+        drop(guard);
+        drop(consume_lock);
+        if let Ok(mut locks) = self.inner.consume_locks.lock()
+            && locks
+                .get(&producer_id)
+                .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(&producer_id);
+        }
+        consumed
+    }
+
+    async fn start_consumer(
         &self,
         producer_id: String,
         user_id: String,
@@ -546,7 +621,8 @@ impl VoiceSession {
         let options: ConsumerOptions =
             serde_json::from_value(reply.get("consumerOptions").cloned().unwrap_or(Value::Null))
                 .map_err(|error| SessionError::InvalidReply(format!("consumerOptions: {error}")))?;
-        let consumer = self
+        let server_consumer_id = options.id.clone();
+        let consumer = match self
             .inner
             .recv_transport
             .consume(
@@ -555,7 +631,14 @@ impl VoiceSession {
                 options.kind,
                 options.rtp_parameters,
             )
-            .await?;
+            .await
+        {
+            Ok(consumer) => consumer,
+            Err(error) => {
+                self.close_server_consumer(server_consumer_id);
+                return Err(error.into());
+            }
+        };
         if self.is_closed() {
             let _ = self.inner.recv_transport.close_consumer(&consumer).await;
             return Ok(());
@@ -633,7 +716,7 @@ impl VoiceSession {
             )
             .await;
         if let Err(error) = resumed {
-            self.cleanup_producer(&producer_id).await;
+            self.release_consumer(&producer_id).await;
             return Err(error.into());
         }
         Ok(())
@@ -739,10 +822,27 @@ impl VoiceSession {
     }
 
     pub async fn release_consumer(&self, producer_id: &str) {
-        self.cleanup_producer(producer_id).await;
+        if let Some(consumer_id) = self.cleanup_producer(producer_id).await {
+            self.close_server_consumer(consumer_id);
+        }
     }
 
-    async fn cleanup_producer(&self, producer_id: &str) {
+    fn close_server_consumer(&self, consumer_id: String) {
+        if self.is_closed() {
+            return;
+        }
+        let socket = self.inner.socket.clone();
+        tokio::spawn(async move {
+            let _ = socket
+                .request(
+                    VoiceOpcode::CloseConsumer,
+                    json!({ "consumerId": consumer_id }),
+                )
+                .await;
+        });
+    }
+
+    async fn cleanup_producer(&self, producer_id: &str) -> Option<String> {
         let consumer = {
             let mut state = self.inner.state.lock().await;
             state.producer_users.remove(producer_id);
@@ -759,9 +859,9 @@ impl VoiceSession {
         if let Ok(mut feeds) = self.inner.video_feeds.lock() {
             feeds.remove(producer_id);
         }
-        if let Some(consumer) = consumer {
-            let _ = self.inner.recv_transport.close_consumer(&consumer).await;
-        }
+        let consumer = consumer?;
+        let _ = self.inner.recv_transport.close_consumer(&consumer).await;
+        Some(consumer.id)
     }
 
     async fn cleanup_producers_for_user(&self, user_id: &str) {
@@ -820,6 +920,7 @@ impl VoiceSession {
                 .send_transport
                 .produce(
                     track,
+                    &[],
                     Some(&ProducerCodecOptions {
                         opus_stereo: Some(false),
                         opus_dtx: Some(!noise_suppression),
@@ -854,10 +955,11 @@ impl VoiceSession {
             return Ok(());
         }
         self.stop_camera().await;
-        let capture = tokio::task::spawn_blocking(move || CameraCapture::start(device_id))
-            .await
-            .map_err(|error| SessionError::Camera(error.to_string()))?
-            .map_err(|error| SessionError::Camera(error.to_string()))?;
+        let capture =
+            tokio::task::spawn_blocking(move || CameraCapture::start(device_id, CALL_RESOLUTION))
+                .await
+                .map_err(|error| SessionError::Camera(error.to_string()))?
+                .map_err(|error| SessionError::Camera(error.to_string()))?;
         let track = MediaStreamTrack::Video(
             self.inner
                 .factory
@@ -869,6 +971,7 @@ impl VoiceSession {
                 .send_transport
                 .produce(
                     track,
+                    &camera_encodings(capture.resolution()),
                     Some(&ProducerCodecOptions {
                         video_google_start_bitrate: Some(CAMERA_START_BITRATE),
                         video_google_max_bitrate: Some(CAMERA_MAX_BITRATE),
@@ -938,6 +1041,7 @@ impl VoiceSession {
                 .send_transport
                 .produce(
                     track,
+                    &[],
                     Some(&ProducerCodecOptions {
                         video_google_start_bitrate: Some(start_bitrate),
                         video_google_max_bitrate: Some(max_bitrate),
@@ -979,6 +1083,7 @@ impl VoiceSession {
                 .send_transport
                 .produce(
                     MediaStreamTrack::Audio(audio_track.clone()),
+                    &[],
                     None,
                     None,
                     json!({ "mediaKind": MediaKind::ScreenAudio.as_wire() }),

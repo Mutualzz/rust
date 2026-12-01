@@ -5,8 +5,11 @@ use regex::Regex;
 
 use super::color::resolve_markdown_text_color;
 use super::composer_atoms::composer_atoms;
+use super::format_patterns::is_word_character;
 use super::highlight::{CodeColor, CodeThemeType, highlight_code};
+use super::input_blocks::input_small_texts;
 use super::input_code_blocks::{InputCodeLineKind, input_code_line_kinds};
+use super::input_spanning_formats::spanning_formats;
 use super::tags::resolve_markdown_text_effect;
 
 static COLOR_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -20,7 +23,7 @@ const EFFECT_CLOSE: &str = "[/effect]";
 const SPOILER_TOKEN: &str = "||";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TokenType {
+pub enum TokenType {
     Bold,
     Italic,
     Underline,
@@ -47,6 +50,7 @@ pub struct InputLeaf {
     pub spoiler: bool,
     pub is_marker: bool,
     pub code_block: bool,
+    pub small: bool,
     pub color: Option<String>,
     pub effect: Option<String>,
     pub effect_range: Option<Range<usize>>,
@@ -75,6 +79,7 @@ enum Mark {
     Spoiler,
     Marker,
     CodeBlock,
+    Small,
     Color(String),
     Effect(String, Range<usize>),
     CodeColor(CodeColor),
@@ -91,6 +96,7 @@ impl Mark {
             Mark::Spoiler => leaf.spoiler = true,
             Mark::Marker => leaf.is_marker = true,
             Mark::CodeBlock => leaf.code_block = true,
+            Mark::Small => leaf.small = true,
             Mark::Color(color) => leaf.color = Some(color.clone()),
             Mark::Effect(effect, range) => {
                 leaf.effect = Some(effect.clone());
@@ -113,13 +119,31 @@ fn token_mark(token: TokenType) -> Mark {
     }
 }
 
+fn can_use_underscore(text: &str, index: usize, is_closing: bool) -> bool {
+    let neighbour = if is_closing {
+        text[index + 1..].chars().next()
+    } else {
+        text[..index].chars().next_back()
+    };
+    !neighbour.is_some_and(is_word_character)
+}
+
 fn markdown_marks(text: &str, offset: usize, marks: &mut Marks) {
-    let mut stacks: Vec<(TokenType, usize)> = Vec::new();
+    let mut stacks: Vec<(TokenType, usize, &str)> = Vec::new();
     let mut index = 0;
     while index < text.len() {
         let Some((symbol, token)) = TOKEN_DEFINITIONS
             .iter()
-            .find(|(symbol, _token)| text[index..].starts_with(symbol))
+            .find(|(symbol, token)| {
+                text[index..].starts_with(symbol)
+                    && (*symbol != "_" || {
+                        let is_closing = stacks
+                            .iter()
+                            .rfind(|(stacked_token, _start, _symbol)| stacked_token == token)
+                            .is_some_and(|(_token, _start, symbol)| *symbol == "_");
+                        can_use_underscore(text, index, is_closing)
+                    })
+            })
             .copied()
         else {
             index += text[index..].chars().next().map_or(1, char::len_utf8);
@@ -127,10 +151,10 @@ fn markdown_marks(text: &str, offset: usize, marks: &mut Marks) {
         };
         match stacks
             .iter()
-            .rposition(|(stacked_token, _start)| *stacked_token == token)
+            .rposition(|(stacked_token, _start, _symbol)| *stacked_token == token)
         {
             Some(position) => {
-                let (_token, start) = stacks.remove(position);
+                let (_token, start, _symbol) = stacks.remove(position);
                 let content_start = start + symbol.len();
                 let content_end = index;
                 if content_end > content_start {
@@ -145,7 +169,7 @@ fn markdown_marks(text: &str, offset: usize, marks: &mut Marks) {
                     ));
                 }
             }
-            None => stacks.push((token, index)),
+            None => stacks.push((token, index, symbol)),
         }
         index += symbol.len();
     }
@@ -321,6 +345,7 @@ pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan>
     let kinds = input_code_line_kinds(text);
     let mut marks: Marks = Vec::new();
     code_block_marks(text, &lines, &line_atoms, theme_type, &mut marks);
+    let mut all_segments = Vec::new();
     for (line_index, line) in lines.iter().enumerate() {
         let segments = line_segments(line.clone(), &atoms);
         if kinds.get(line_index).copied().flatten().is_none() {
@@ -348,6 +373,16 @@ pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan>
             }
         }
         spoiler_marks(&segments, text, &mut marks);
+        all_segments.extend(segments);
+    }
+    for format in spanning_formats(text, &atoms, &all_segments) {
+        marks.push((format.open, Mark::Marker));
+        marks.push((format.content, token_mark(format.token)));
+        marks.push((format.close, Mark::Marker));
+    }
+    for (range, marker) in input_small_texts(text) {
+        marks.push((range, Mark::Small));
+        marks.push((marker, Mark::Marker));
     }
     merge_marks(text.len(), &marks)
 }
@@ -394,6 +429,28 @@ mod tests {
         assert!(!leaf_at(&spans, 5).is_marker);
         assert!(leaf_at(&spans, 8).is_marker);
         assert!(leaf_at(&spans, 0).is_plain());
+    }
+
+    #[test]
+    fn formats_span_lines_and_atoms() {
+        let spans = input_leaves("**a\nb** **<@1> c**", CodeThemeType::Dark);
+        assert!(leaf_at(&spans, 0).is_marker);
+        assert!(leaf_at(&spans, 2).bold && leaf_at(&spans, 4).bold);
+        assert!(leaf_at(&spans, 5).is_marker);
+        assert!(leaf_at(&spans, 8).is_marker);
+        assert!(leaf_at(&spans, 15).bold);
+        assert!(input_leaves("**a\n\nb**", CodeThemeType::Dark).is_empty());
+        assert!(input_leaves("snake_case_name", CodeThemeType::Dark).is_empty());
+    }
+
+    #[test]
+    fn small_text_marks_the_line_and_its_marker() {
+        let spans = input_leaves("-# tiny\n> -# quoted", CodeThemeType::Dark);
+        assert!(leaf_at(&spans, 0).is_marker && leaf_at(&spans, 0).small);
+        assert!(leaf_at(&spans, 4).small && !leaf_at(&spans, 4).is_marker);
+        assert!(leaf_at(&spans, 11).is_marker);
+        assert!(leaf_at(&spans, 14).small);
+        assert!(input_leaves("-#no", CodeThemeType::Dark).is_empty());
     }
 
     #[test]

@@ -56,6 +56,7 @@ enum ToolbarPicker {
 pub struct HoverToolbar {
     input: Entity<InputState>,
     tag_picker: Entity<TagPicker>,
+    min_priority: usize,
     interacting: bool,
     open_picker: Option<ToolbarPicker>,
     custom_color: SharedString,
@@ -74,6 +75,7 @@ impl HoverToolbar {
         Self {
             input,
             tag_picker,
+            min_priority: 0,
             interacting: false,
             open_picker: None,
             custom_color: SharedString::new_static(DEFAULT_CUSTOM_COLOR),
@@ -83,6 +85,14 @@ impl HoverToolbar {
             color_button_bounds: Rc::new(Cell::new(None)),
             effect_button_bounds: Rc::new(Cell::new(None)),
         }
+    }
+
+    pub fn with_min_priority(mut self, priority: usize, cx: &mut Context<Self>) -> Self {
+        self.min_priority = priority;
+        self.tag_picker.update(cx, |picker, _cx| {
+            picker.set_min_priority(priority);
+        });
+        self
     }
 
     fn toggle_picker(&mut self, picker: ToolbarPicker, cx: &mut Context<Self>) {
@@ -191,7 +201,7 @@ impl HoverToolbar {
                     .child(content),
                 ),
         )
-        .with_priority(TOOLBAR_PRIORITY + 1)
+        .with_priority((TOOLBAR_PRIORITY + 1).max(self.min_priority))
         .into_any_element()
     }
 
@@ -569,7 +579,7 @@ impl HoverToolbar {
             div()
                 .child(
                     deferred(anchored().position(point(left, top)).child(placed))
-                        .with_priority(TOOLBAR_PRIORITY),
+                        .with_priority(TOOLBAR_PRIORITY.max(self.min_priority)),
                 )
                 .children(color_anchor.map(|anchor| self.color_popover(anchor, cx)))
                 .children(effect_anchor.map(|anchor| self.effect_popover(anchor, window, cx)))

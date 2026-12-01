@@ -1,38 +1,31 @@
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, Focusable, FontWeight, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    AnyElement, Context, Entity, EventEmitter, Focusable, FontWeight, Subscription, Window, div,
+    prelude::*,
 };
 use gpui_tokio::Tokio;
 use mutualzz_client::auth::{RegisterField, RegisterValues, validate_register};
-use mutualzz_client::rest_error;
+use mutualzz_client::{rest_error, rest_message};
 use mutualzz_i18n::t;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, InputType,
-    PaperProps, Select, SelectOption, SelectProps, StyledTypography, paper,
+    StyledTypography,
 };
 use mutualzz_ui_core::{
-    Color, ColorValue, Responsive, Size, SizeValue, TypographyLevel, Variant, breakpoint_for_width,
-    theme_spacing,
+    Breakpoint, Responsive, Size, SizeValue, TypographyLevel, breakpoint_for_width, theme_spacing,
 };
 
-use crate::components::button;
+use crate::components::dob_input::{DateOfBirthChanged, DateOfBirthSelects};
+use crate::components::onboarding::discord_button::{discord_button, or_divider};
+use crate::components::onboarding::language_select::language_select;
+use crate::components::onboarding::onboarding_frame::{
+    DEFAULT_WIDTH, OnboardingFrameProps, onboarding_frame,
+};
+use crate::components::onboarding::onboarding_heading::onboarding_heading;
+use crate::components::onboarding::onboarding_progress::{
+    ProgressStep, account_steps, onboarding_progress,
+};
 use crate::components::toast::ToastHost;
 use crate::routes::login::open_discord_sign_in;
-
-const MONTHS: [(&str, &str); 12] = [
-    ("01", "auth:dob.months.01"),
-    ("02", "auth:dob.months.02"),
-    ("03", "auth:dob.months.03"),
-    ("04", "auth:dob.months.04"),
-    ("05", "auth:dob.months.05"),
-    ("06", "auth:dob.months.06"),
-    ("07", "auth:dob.months.07"),
-    ("08", "auth:dob.months.08"),
-    ("09", "auth:dob.months.09"),
-    ("10", "auth:dob.months.10"),
-    ("11", "auth:dob.months.11"),
-    ("12", "auth:dob.months.12"),
-];
 
 pub enum RegisterEvent {
     Registered(String),
@@ -46,12 +39,10 @@ pub struct RegisterView {
     global_name: Entity<InputState>,
     password: Entity<InputState>,
     confirm_password: Entity<InputState>,
-    day: Entity<InputState>,
-    year: Entity<InputState>,
-    month: Option<SharedString>,
+    date_of_birth: Entity<DateOfBirthSelects>,
     password_visible: bool,
     submitted_once: bool,
-    api_error: Option<(RegisterField, String)>,
+    api_errors: Vec<(RegisterField, String)>,
     is_pending: bool,
     toast_host: Option<Entity<ToastHost>>,
     _subscriptions: Vec<Subscription>,
@@ -72,16 +63,6 @@ impl RegisterView {
         let global_name = text_input(cx);
         let password = cx.new(|cx| InputState::new(cx).with_type(InputType::Password));
         let confirm_password = cx.new(|cx| InputState::new(cx).with_type(InputType::Password));
-        let day = cx.new(|cx| {
-            InputState::new(cx)
-                .with_type(InputType::Number)
-                .with_placeholder(t("auth:dob.day"))
-        });
-        let year = cx.new(|cx| {
-            InputState::new(cx)
-                .with_type(InputType::Number)
-                .with_placeholder(t("auth:dob.year"))
-        });
         window.focus(&email.focus_handle(cx), cx);
         let mut subscriptions = Vec::new();
         for input in [
@@ -90,8 +71,6 @@ impl RegisterView {
             &global_name,
             &password,
             &confirm_password,
-            &day,
-            &year,
         ] {
             subscriptions.push(
                 cx.subscribe(input, |_view, _input, _event: &InputStateEvent, cx| {
@@ -114,6 +93,11 @@ impl RegisterView {
                 cx.notify();
             }));
         }
+        let date_of_birth = cx.new(|cx| DateOfBirthSelects::new("register-date-of-birth", cx));
+        subscriptions.push(cx.subscribe(
+            &date_of_birth,
+            |_view, _selects, _event: &DateOfBirthChanged, cx| cx.notify(),
+        ));
         Self {
             api_url,
             email,
@@ -121,12 +105,10 @@ impl RegisterView {
             global_name,
             password,
             confirm_password,
-            day,
-            year,
-            month: None,
+            date_of_birth,
             password_visible: false,
             submitted_once: false,
-            api_error: None,
+            api_errors: Vec::new(),
             is_pending: false,
             toast_host,
             _subscriptions: subscriptions,
@@ -142,12 +124,7 @@ impl RegisterView {
             global_name: (!global_name.is_empty()).then_some(global_name),
             password: text(&self.password),
             confirm_password: text(&self.confirm_password),
-            date_of_birth: format!(
-                "{}-{}-{}",
-                text(&self.year),
-                self.month.as_deref().unwrap_or_default(),
-                text(&self.day)
-            ),
+            date_of_birth: self.date_of_birth.read(cx).value(cx),
         }
     }
 
@@ -166,6 +143,7 @@ impl RegisterView {
             mutualzz_client::auth::register(&api_url, &values).await
         });
         self.is_pending = true;
+        self.api_errors.clear();
         cx.notify();
         cx.spawn(async move |view, cx| {
             let result = request.await;
@@ -174,14 +152,19 @@ impl RegisterView {
                 match result {
                     Ok(token) => cx.emit(RegisterEvent::Registered(token)),
                     Err(error) => {
-                        if let Some(last) = rest_error(&error).and_then(|rest_error| {
-                            rest_error.errors.iter().rev().find_map(|field_error| {
+                        let field_errors = rest_error(&error)
+                            .map(|rest_error| rest_error.errors.as_slice())
+                            .unwrap_or_default();
+                        if field_errors.is_empty() {
+                            crate::components::toast::show_error(rest_message(&error), cx);
+                        }
+                        view.api_errors = field_errors
+                            .iter()
+                            .filter_map(|field_error| {
                                 RegisterField::from_path(&field_error.path)
                                     .map(|field| (field, field_error.message.clone()))
                             })
-                        }) {
-                            view.api_error = Some(last);
-                        }
+                            .collect();
                     }
                 }
                 cx.notify();
@@ -210,20 +193,20 @@ impl RegisterView {
             .map(|(_field, text)| message(text.clone()))
             .into_iter()
             .chain(
-                self.api_error
-                    .as_ref()
-                    .filter(|(error_field, _message)| *error_field == field)
+                self.api_errors
+                    .iter()
+                    .find(|(error_field, _message)| *error_field == field)
                     .map(|(_field, text)| message(text.clone())),
             )
             .collect()
     }
 }
 
-fn field_label(label: &str, required: bool, level: TypographyLevel, cx: &gpui::App) -> AnyElement {
+fn field_label(label: &str, required: bool, cx: &gpui::App) -> AnyElement {
     div()
         .flex()
         .flex_row()
-        .typography(level)
+        .typography(TypographyLevel::BodySm)
         .font_weight(FontWeight::MEDIUM)
         .child(format!("{label} "))
         .when(required, |label| {
@@ -237,13 +220,9 @@ impl Render for RegisterView {
         let viewport_width = f32::from(window.viewport_size().width);
         let breakpoint = breakpoint_for_width(viewport_width);
         let info = cx.theme().colors.info;
-        let shadow = cx.theme().shadow(CARD_SHADOW.resolve(breakpoint));
-        let label_level = LABEL_LEVEL.resolve(breakpoint);
         let input_size = INPUT_SIZE.resolve(breakpoint);
-        let small_size = SMALL_FIELD_SIZE.resolve(breakpoint);
         let field_gap = FIELD_GAP.resolve(breakpoint);
-        let card_width = (viewport_width * CARD_WIDTH_FRACTION.resolve(breakpoint))
-            .min(CARD_MAX_WIDTH.resolve(breakpoint));
+        let paired = breakpoint != Breakpoint::Xs;
         let client_errors = if self.submitted_once {
             validate_register(&self.values(cx), chrono::Local::now().date_naive())
         } else {
@@ -261,7 +240,7 @@ impl Render for RegisterView {
                 .flex_col()
                 .w_full()
                 .gap(theme_spacing(field_gap))
-                .child(field_label(label, required, label_level, cx))
+                .child(field_label(label, required, cx))
                 .child(Input::new(
                     id,
                     input,
@@ -319,82 +298,125 @@ impl Render for RegisterView {
             self,
             cx,
         );
-        let month_options: Vec<SelectOption> = MONTHS
-            .iter()
-            .map(|(value, label)| SelectOption {
-                value: (*value).into(),
-                label: t(label).into(),
-                variant: None,
-                content: None,
-            })
-            .collect();
-        let month_view = cx.weak_entity();
         let date_of_birth = div()
             .flex()
             .flex_col()
             .w_full()
             .gap(theme_spacing(field_gap))
-            .child(field_label(
-                &t("auth:register.dateOfBirth"),
-                true,
-                label_level,
-                cx,
-            ))
+            .child(field_label(&t("auth:register.dateOfBirth"), true, cx))
+            .child(self.date_of_birth.clone())
+            .children(self.field_messages(RegisterField::DateOfBirth, &client_errors, cx));
+        let pair = |first: AnyElement, second: AnyElement| {
+            div()
+                .flex()
+                .w_full()
+                .items_start()
+                .gap(theme_spacing(4.0))
+                .map(|row| {
+                    if paired {
+                        row.flex_row()
+                    } else {
+                        row.flex_col()
+                    }
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .when(paired, |field| field.flex_1())
+                        .when(!paired, |field| field.w_full())
+                        .min_w_0()
+                        .child(first),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .when(paired, |field| field.flex_1())
+                        .when(!paired, |field| field.w_full())
+                        .min_w_0()
+                        .child(second),
+                )
+        };
+        let names = pair(username, global_name);
+        let passwords = pair(password, confirm_password);
+        let discord = discord_button(
+            "register-discord",
+            input_size,
+            cx.listener(|view, _event, _window, cx| open_discord_sign_in(view.api_url.clone(), cx)),
+        );
+        let content = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .gap(theme_spacing(6.0))
+            .child(onboarding_heading(t("auth:register.title"), None, cx))
             .child(
                 div()
                     .flex()
-                    .flex_row()
+                    .flex_col()
                     .w_full()
-                    .gap(theme_spacing(3.0))
+                    .gap(theme_spacing(4.0))
+                    .child(email)
+                    .child(names)
+                    .child(passwords)
+                    .child(date_of_birth)
                     .child(
-                        Select::new(
-                            "register-month",
-                            SelectProps {
-                                color: ColorValue::Theme(Color::Neutral),
-                                variant: Variant::Outlined,
-                                size: small_size,
-                                ..SelectProps::default()
+                        Button::new(
+                            "register-submit",
+                            t("auth:actions.createAccount"),
+                            ButtonProps {
+                                size: input_size,
+                                full_width: true,
+                                disabled: self.is_pending,
+                                color: mutualzz_ui_core::Color::Success.into(),
+                                ..ButtonProps::default()
                             },
-                            month_options,
-                            self.month.clone(),
                         )
-                        .placeholder(t("auth:dob.selectMonth"))
-                        .on_change(move |value, _window, cx| {
-                            let _ = month_view.update(cx, |view, cx| {
-                                view.month = Some(value);
-                                cx.notify();
-                            });
-                        }),
+                        .on_click(cx.listener(|view, _event, _window, cx| view.submit(cx))),
                     )
-                    .child(Input::new(
-                        "register-day",
-                        &self.day,
-                        InputProps {
-                            full_width: true,
-                            size: input_size,
-                            ..InputProps::default()
-                        },
-                    ))
-                    .child(Input::new(
-                        "register-year",
-                        &self.year,
-                        InputProps {
-                            full_width: true,
-                            size: small_size,
-                            ..InputProps::default()
-                        },
-                    )),
+                    .child(or_divider(cx))
+                    .child(discord),
             )
-            .children(self.field_messages(RegisterField::DateOfBirth, &client_errors, cx));
-        let page = div()
-            .min_h_full()
-            .w_full()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .px(px(PAGE_PADDING_INLINE.resolve(breakpoint)))
-            .py(px(PAGE_PADDING_BLOCK.resolve(breakpoint)))
+            .child(
+                div()
+                    .id("register-login")
+                    .flex()
+                    .flex_row()
+                    .justify_center()
+                    .gap(theme_spacing(1.0))
+                    .cursor_pointer()
+                    .typography(TypographyLevel::BodySm)
+                    .on_click(
+                        cx.listener(|_view, _event, _window, cx| cx.emit(RegisterEvent::OpenLogin)),
+                    )
+                    .child(t("auth:register.hasAccount"))
+                    .child(
+                        div()
+                            .text_color(info)
+                            .underline()
+                            .child(t("auth:actions.login")),
+                    ),
+            )
+            .into_any_element();
+        let header = onboarding_progress(&account_steps(true), ProgressStep::Account, cx);
+        let footer = language_select(cx);
+        let frame = onboarding_frame(
+            OnboardingFrameProps {
+                header: Some(header),
+                footer: Some(footer),
+                width: DEFAULT_WIDTH,
+                scrollable: true,
+                signed_in: false,
+            },
+            content,
+            window,
+            cx,
+        );
+        div()
+            .id("register-page")
+            .size_full()
             .on_key_down(
                 cx.listener(|view, event: &gpui::KeyDownEvent, _window, cx| {
                     if event.keystroke.key == "enter" {
@@ -403,184 +425,10 @@ impl Render for RegisterView {
                 }),
             )
             .children(self.toast_host.clone())
-            .child(
-                paper(PaperProps::default(), cx)
-                    .id("register-card")
-                    .transition_properties(
-                        &[gpui::TransitionProperty::Background],
-                        mutualzz_ui::QUICK_TRANSITION,
-                        gpui::css_ease,
-                    )
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .w(px(card_width))
-                    .py(px(CARD_PADDING_BLOCK.resolve(breakpoint)))
-                    .px(px(CARD_PADDING_INLINE.resolve(breakpoint)))
-                    .rounded(px(CARD_RADIUS.resolve(breakpoint)))
-                    .gap(px(CARD_GAP.resolve(breakpoint)))
-                    .shadow(shadow)
-                    .child(
-                        div()
-                            .typography(TITLE_LEVEL.resolve(breakpoint))
-                            .text_size(px(TITLE_FONT_SIZE.resolve(breakpoint)))
-                            .text_center()
-                            .child(t("auth:register.title")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w_full()
-                            .gap(theme_spacing(3.0))
-                            .child(email)
-                            .child(username)
-                            .child(global_name)
-                            .child(password)
-                            .child(confirm_password)
-                            .child(date_of_birth)
-                            .child(
-                                Button::new(
-                                    "register-submit",
-                                    t("auth:actions.createAccount"),
-                                    ButtonProps {
-                                        size: input_size,
-                                        disabled: self.is_pending,
-                                        ..button::default_props()
-                                    },
-                                )
-                                .on_click(cx.listener(|view, _event, _window, cx| view.submit(cx))),
-                            )
-                            .child(
-                                Button::new(
-                                    "register-discord",
-                                    t("settings:discord.continueWithDiscord"),
-                                    ButtonProps {
-                                        size: input_size,
-                                        variant: Variant::Soft,
-                                        ..button::default_props()
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |view, _event, _window, cx| {
-                                        open_discord_sign_in(view.api_url.clone(), cx)
-                                    },
-                                )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("register-login")
-                            .flex()
-                            .flex_row()
-                            .justify_center()
-                            .cursor_pointer()
-                            .typography(FOOTER_LEVEL.resolve(breakpoint))
-                            .text_size(px(FOOTER_FONT_SIZE.resolve(breakpoint)))
-                            .on_click(cx.listener(|_view, _event, _window, cx| {
-                                cx.emit(RegisterEvent::OpenLogin)
-                            }))
-                            .child(t("auth:register.hasAccount"))
-                            .child(
-                                div()
-                                    .text_color(info)
-                                    .underline()
-                                    .child(t("auth:actions.login")),
-                            ),
-                    ),
-            );
-        div()
-            .id("register-page")
-            .size_full()
-            .overflow_y_scroll()
-            .child(page)
+            .child(frame)
     }
 }
 
-const PAGE_PADDING_INLINE: Responsive<f32> = Responsive {
-    xs: 8.0,
-    sm: Some(24.0),
-    md: Some(40.0),
-    lg: None,
-    xl: None,
-};
-const PAGE_PADDING_BLOCK: Responsive<f32> = Responsive {
-    xs: 16.0,
-    sm: Some(32.0),
-    md: Some(48.0),
-    lg: None,
-    xl: None,
-};
-const CARD_WIDTH_FRACTION: Responsive<f32> = Responsive {
-    xs: 1.0,
-    sm: Some(0.9),
-    md: Some(0.7),
-    lg: Some(0.5),
-    xl: Some(0.4),
-};
-const CARD_MAX_WIDTH: Responsive<f32> = Responsive {
-    xs: f32::MAX,
-    sm: Some(500.0),
-    md: Some(520.0),
-    lg: Some(600.0),
-    xl: None,
-};
-const CARD_PADDING_BLOCK: Responsive<f32> = Responsive {
-    xs: 24.0,
-    sm: Some(32.0),
-    md: Some(40.0),
-    lg: None,
-    xl: None,
-};
-const CARD_PADDING_INLINE: Responsive<f32> = Responsive {
-    xs: 16.0,
-    sm: Some(32.0),
-    md: Some(40.0),
-    lg: None,
-    xl: None,
-};
-const CARD_RADIUS: Responsive<f32> = Responsive {
-    xs: 12.0,
-    sm: Some(20.0),
-    md: Some(24.0),
-    lg: None,
-    xl: None,
-};
-const CARD_GAP: Responsive<f32> = Responsive {
-    xs: 16.0,
-    sm: Some(24.0),
-    md: Some(32.0),
-    lg: None,
-    xl: None,
-};
-const CARD_SHADOW: Responsive<usize> = Responsive {
-    xs: 2,
-    sm: Some(5),
-    md: Some(8),
-    lg: None,
-    xl: None,
-};
-const TITLE_LEVEL: Responsive<TypographyLevel> = Responsive {
-    xs: TypographyLevel::H5,
-    sm: Some(TypographyLevel::H4),
-    md: None,
-    lg: None,
-    xl: None,
-};
-const TITLE_FONT_SIZE: Responsive<f32> = Responsive {
-    xs: 20.0,
-    sm: Some(24.0),
-    md: Some(32.0),
-    lg: None,
-    xl: None,
-};
-const LABEL_LEVEL: Responsive<TypographyLevel> = Responsive {
-    xs: TypographyLevel::BodySm,
-    sm: Some(TypographyLevel::BodyMd),
-    md: None,
-    lg: None,
-    xl: None,
-};
 const FIELD_GAP: Responsive<f32> = Responsive {
     xs: 0.5,
     sm: Some(0.75),
@@ -591,27 +439,6 @@ const FIELD_GAP: Responsive<f32> = Responsive {
 const INPUT_SIZE: Responsive<SizeValue> = Responsive {
     xs: SizeValue::Size(Size::Md),
     sm: Some(SizeValue::Size(Size::Lg)),
-    md: None,
-    lg: None,
-    xl: None,
-};
-const SMALL_FIELD_SIZE: Responsive<SizeValue> = Responsive {
-    xs: SizeValue::Size(Size::Sm),
-    sm: Some(SizeValue::Size(Size::Md)),
-    md: None,
-    lg: None,
-    xl: None,
-};
-const FOOTER_LEVEL: Responsive<TypographyLevel> = Responsive {
-    xs: TypographyLevel::BodySm,
-    sm: Some(TypographyLevel::BodyMd),
-    md: None,
-    lg: None,
-    xl: None,
-};
-const FOOTER_FONT_SIZE: Responsive<f32> = Responsive {
-    xs: 15.2,
-    sm: Some(17.6),
     md: None,
     lg: None,
     xl: None,

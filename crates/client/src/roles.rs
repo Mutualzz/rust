@@ -373,6 +373,8 @@ mod tests {
             members: None,
             expressions: None,
             flags: None,
+            vanity_code: None,
+            vanity_channel_id: None,
             roles: Some(vec![
                 role("1", 99),
                 role("10", 2),
@@ -398,6 +400,8 @@ mod tests {
             members: None,
             expressions: None,
             flags: None,
+            vanity_code: None,
+            vanity_channel_id: None,
             roles: Some(vec![
                 role("1", 0),
                 role("10", 1),

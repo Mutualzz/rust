@@ -1,28 +1,27 @@
-use gpui::{
-    Context, Entity, EventEmitter, FontWeight, SharedString, Subscription, Window, div, prelude::*,
-    px,
-};
+use std::rc::Rc;
+
+use gpui::{Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, prelude::*, px};
+use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::User;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, Checkbox, CheckboxProps, Input, InputProps, InputState,
-    InputStateEvent, PaperProps, PaperVariant, StyledTypography,
+    ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, PaperProps,
+    StyledTypography,
 };
 use mutualzz_ui_core::{
     Color, OverlaySurfaceRole, Size, SizeValue, SurfaceRole, TypographyLevel, theme_spacing,
 };
 
 use super::GROUP_DM_MAX_RECIPIENTS;
+use super::recipient_row::{
+    DIALOG_HEIGHT_FRACTION, DIALOG_MIN_WIDTH, DIALOG_WIDTH_FRACTION, clear_blank_search,
+    recipient_matches, recipient_row,
+};
 use crate::components::paper::{self, paper};
-use crate::components::user::user_avatar::user_avatar;
 
-const MODAL_WIDTH_FRACTION: f32 = 0.25;
 const MODAL_RADIUS: f32 = 12.0;
-const LIST_MAX_HEIGHT_FRACTION: f32 = 0.4;
-const ROW_RADIUS: f32 = 10.0;
-const AVATAR_SIZE: f32 = 36.0;
 
 pub enum GroupDmAddRecipientEvent {
     Close,
@@ -34,19 +33,11 @@ pub struct GroupDmAddRecipientModal {
     channel_id: String,
     search: Entity<InputState>,
     selected: Option<String>,
-    hovered: Option<String>,
     pending: bool,
     _subscription: Subscription,
 }
 
 impl EventEmitter<GroupDmAddRecipientEvent> for GroupDmAddRecipientModal {}
-
-pub fn recipient_matches(user: &User, search: &str) -> bool {
-    let query = search.to_lowercase();
-    search.trim().is_empty()
-        || user.display_name().to_lowercase().contains(&query)
-        || user.username.to_lowercase().contains(&query)
-}
 
 impl GroupDmAddRecipientModal {
     pub fn new(
@@ -59,6 +50,7 @@ impl GroupDmAddRecipientModal {
             .new(|cx| InputState::new(cx).with_placeholder(t("space:invites.modal.searchFriends")));
         crate::stores::member_search::search_mutual(&client_state, "", cx);
         let subscription = cx.subscribe(&search, |modal, input, _event: &InputStateEvent, cx| {
+            clear_blank_search(&input, cx);
             let query = input.read(cx).text().to_owned();
             crate::stores::member_search::search_mutual(&modal.client_state, &query, cx);
             cx.notify();
@@ -69,7 +61,6 @@ impl GroupDmAddRecipientModal {
             channel_id,
             search,
             selected: None,
-            hovered: None,
             pending: false,
             _subscription: subscription,
         }
@@ -143,78 +134,19 @@ impl Render for GroupDmAddRecipientModal {
         let rows: Vec<gpui::AnyElement> = suggestions
             .iter()
             .map(|user| {
-                let hovered = self.hovered.as_deref() == Some(user.id.as_str());
                 let selected = self.selected.as_deref() == Some(user.id.as_str());
-                let hover_id = user.id.clone();
-                let click_id = user.id.clone();
-                let check_id = user.id.clone();
-                let check_modal = cx.weak_entity();
-                paper(
-                    PaperProps {
-                        variant: PaperVariant::Elevation,
-                        elevation: if hovered { 3 } else { 1 },
-                        ..paper::default_props()
-                    },
+                let modal = cx.weak_entity();
+                let toggled_id = user.id.clone();
+                recipient_row(
+                    "group-dm-add",
+                    user,
+                    selected,
+                    &self.rest,
+                    Rc::new(move |_window, cx| {
+                        let _ = modal.update(cx, |modal, cx| modal.toggle(&toggled_id, cx));
+                    }),
                     cx,
                 )
-                .shadow_none()
-                .id(SharedString::from(format!("group-dm-add-{}", user.id)))
-                .flex_row()
-                .justify_between()
-                .items_center()
-                .p(theme_spacing(2.5))
-                .rounded(px(ROW_RADIUS))
-                .cursor_pointer()
-                .on_hover(cx.listener(move |modal, hovered: &bool, _window, cx| {
-                    if *hovered {
-                        modal.hovered = Some(hover_id.clone());
-                    } else if modal.hovered.as_deref() == Some(hover_id.as_str()) {
-                        modal.hovered = None;
-                    }
-                    cx.notify();
-                }))
-                .on_click(
-                    cx.listener(move |modal, _event, _window, cx| modal.toggle(&click_id, cx)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(theme_spacing(2.5))
-                        .child(user_avatar(Some(user), &self.rest, AVATAR_SIZE, false, cx))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(theme_spacing(0.25))
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(user.display_name().to_owned()),
-                                )
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::BodyXs)
-                                        .text_color(secondary)
-                                        .child(format!("@{}", user.username)),
-                                ),
-                        ),
-                )
-                .child(
-                    Checkbox::new(
-                        SharedString::from(format!("group-dm-add-check-{}", user.id)),
-                        CheckboxProps {
-                            checked: selected,
-                            size: SizeValue::Size(Size::Lg),
-                            ..CheckboxProps::default()
-                        },
-                    )
-                    .on_change(move |_checked, _window, cx| {
-                        let _ = check_modal.update(cx, |modal, cx| modal.toggle(&check_id, cx));
-                    }),
-                )
-                .into_any_element()
             })
             .collect();
         let empty = rows.is_empty();
@@ -230,14 +162,19 @@ impl Render for GroupDmAddRecipientModal {
         )
         .flex_col()
         .justify_between()
-        .gap(theme_spacing(2.5))
         .rounded(px(MODAL_RADIUS))
-        .w(viewport.width * MODAL_WIDTH_FRACTION)
+        .when(!is_full, |dialog| {
+            dialog.h(viewport.height * DIALOG_HEIGHT_FRACTION)
+        })
+        .w(viewport.width * DIALOG_WIDTH_FRACTION)
+        .min_w(px(DIALOG_MIN_WIDTH))
         .overflow_hidden()
         .child(
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
+                .min_h_0()
                 .gap(theme_spacing(2.5))
                 .p(theme_spacing(5.0))
                 .child(
@@ -270,42 +207,42 @@ impl Render for GroupDmAddRecipientModal {
                         }),
                 )
                 .when(!is_full, |column| {
-                    column.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme_spacing(2.5))
-                            .child(Input::new(
+                    column
+                        .child(
+                            Input::new(
                                 "group-dm-add-search",
                                 &self.search,
                                 InputProps {
                                     full_width: true,
                                     ..InputProps::default()
                                 },
-                            ))
-                            .child(
-                                div()
-                                    .id("group-dm-add-list")
-                                    .flex()
-                                    .flex_col()
-                                    .gap(theme_spacing(1.25))
-                                    .max_h(viewport.height * LIST_MAX_HEIGHT_FRACTION)
-                                    .overflow_y_scroll()
-                                    .when(empty, |list| {
-                                        list.child(
-                                            div()
-                                                .typography(TypographyLevel::BodySm)
-                                                .text_color(secondary)
-                                                .child(if search_text.trim().is_empty() {
-                                                    t("chat:groupDm.noFriendsToAdd")
-                                                } else {
-                                                    t("space:invites.modal.noResults")
-                                                }),
-                                        )
-                                    })
-                                    .children(rows),
-                            ),
-                    )
+                            )
+                            .start_decorator(Icon::new(IconName::MagnifyingGlass)),
+                        )
+                        .child(
+                            div()
+                                .id("group-dm-add-list")
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .gap(theme_spacing(0.5))
+                                .min_h_0()
+                                .pr(theme_spacing(1.0))
+                                .overflow_y_scroll()
+                                .when(empty, |list| {
+                                    list.child(
+                                        div()
+                                            .typography(TypographyLevel::BodySm)
+                                            .text_color(secondary)
+                                            .child(if search_text.trim().is_empty() {
+                                                t("chat:groupDm.noFriendsToAdd")
+                                            } else {
+                                                t("space:invites.modal.noResults")
+                                            }),
+                                    )
+                                })
+                                .children(rows),
+                        )
                 }),
         )
         .child(
@@ -320,6 +257,7 @@ impl Render for GroupDmAddRecipientModal {
             .border_l_0()
             .border_r_0()
             .flex_row()
+            .flex_none()
             .gap(theme_spacing(2.5))
             .p(theme_spacing(5.0))
             .child(
@@ -353,24 +291,5 @@ impl Render for GroupDmAddRecipientModal {
                 .on_click(cx.listener(|modal, _event, _window, cx| modal.add_recipient(cx))),
             ),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recipient_search_ignores_case() {
-        let user: User = serde_json::from_value(serde_json::json!({
-            "id": "1",
-            "username": "azrael",
-            "globalName": "Azzy",
-        }))
-        .expect("user");
-        assert!(recipient_matches(&user, "AZZ"));
-        assert!(recipient_matches(&user, "Zra"));
-        assert!(recipient_matches(&user, ""));
-        assert!(!recipient_matches(&user, "bob"));
     }
 }

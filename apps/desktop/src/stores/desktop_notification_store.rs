@@ -3,6 +3,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::stores::app_store::AppStore;
 
+#[cfg(not(any(windows, target_os = "macos")))]
+mod freedesktop;
+
 #[cfg(windows)]
 const APP_USER_MODEL_ID: &str = "com.mutualzz.app";
 
@@ -17,6 +20,7 @@ pub struct DesktopNotification {
 pub struct NotificationClick {
     pub channel_id: Option<String>,
     pub message_id: Option<String>,
+    pub activation_token: Option<String>,
 }
 
 pub struct DesktopNotificationStore {
@@ -80,6 +84,7 @@ fn show_native(
     let click = NotificationClick {
         channel_id: notification.channel_id,
         message_id: notification.message_id,
+        activation_token: None,
     };
     Toast::new(APP_USER_MODEL_ID)
         .title(&notification.title)
@@ -93,7 +98,16 @@ fn show_native(
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
+fn show_native(
+    notification: DesktopNotification,
+    clicks: UnboundedSender<NotificationClick>,
+) -> anyhow::Result<()> {
+    freedesktop::show(notification, clicks);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
 fn show_native(
     notification: DesktopNotification,
     _clicks: UnboundedSender<NotificationClick>,

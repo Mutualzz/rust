@@ -1,148 +1,103 @@
-use gpui::{AnyElement, App, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, Entity, FontWeight, SharedString, Window, div, prelude::*};
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::t;
-use mutualzz_ui::{
-    ActiveTheme, PaperProps, PaperVariant, Select, SelectOption, SelectProps, StyledTypography,
-    paper,
-};
-use mutualzz_ui_core::{TypographyLevel, theme_spacing};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, theme_spacing};
 
-use crate::components::space::space_profile_editor::{
-    SaveSpaceProfile, SpaceProfileEditorProps, space_profile_editor,
-};
-use crate::components::user_settings::ToastHandler;
+use crate::components::settings::settings_card::settings_card;
+use crate::components::space::space_icon::space_icon;
 
-const CARD_RADIUS: f32 = 12.0;
-const DESCRIPTION_OPACITY: f32 = 0.75;
+const SPACE_ICON_SIZE: f32 = 32.0;
+
+pub type OpenSpaceProfile = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct SpaceProfilesData {
     pub state: Entity<ClientState>,
     pub rest: RestClient,
-    pub toast: ToastHandler,
-    pub on_save: SaveSpaceProfile,
+    pub on_open: OpenSpaceProfile,
 }
 
-pub fn space_profiles_settings(
-    data: SpaceProfilesData,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let client = data.state.read(cx);
-    let spaces: Vec<(String, String)> = client
-        .spaces
-        .iter()
-        .map(|space| (space.id.clone(), space.name.clone()))
-        .collect();
-    let first_space = spaces.first().map(|(id, _name)| id.clone());
-    let selected_state =
-        window.use_keyed_state("space-profiles-selected", cx, move |_window, _cx| {
-            first_space
-        });
-    let selected = selected_state.read(cx).clone();
-    let client = data.state.read(cx);
-    let selected_space = selected
-        .as_ref()
-        .filter(|selected| spaces.iter().any(|(id, _name)| id == *selected))
-        .cloned();
-    let editor_input = selected_space.map(|space_id| {
-        let member = client.own_space_member(&space_id).cloned();
-        let permissions = client.own_space_permissions(&space_id);
-        let user = client.current_user.as_ref();
-        (
-            space_id,
-            member,
-            permissions,
-            user.map(|user| user.id.clone()),
-            SharedString::from(
-                user.map(|user| user.display_name().to_owned())
-                    .unwrap_or_default(),
-            ),
-        )
-    });
-    let muted = cx.theme().typography.colors.muted;
-
-    let body: Vec<AnyElement> = if spaces.is_empty() {
-        vec![
-            div()
-                .typography(TypographyLevel::BodySm)
-                .text_color(muted)
-                .child(t("space:spaceProfile.noSpaces"))
-                .into_any_element(),
-        ]
-    } else {
-        let change_state = selected_state.clone();
-        let select = Select::new(
-            "space-profiles-select",
-            SelectProps::default(),
-            spaces
-                .iter()
-                .map(|(id, name)| SelectOption {
-                    value: id.clone().into(),
-                    label: name.clone().into(),
-                    variant: None,
-                    content: None,
-                })
-                .collect(),
-            selected.clone().map(Into::into),
-        )
-        .placeholder(t("space:spaceProfile.pickSpace"))
-        .on_change(move |value, _window, cx| {
-            change_state.update(cx, |selected, cx| {
-                *selected = Some(value.to_string());
-                cx.notify();
-            });
-        })
-        .into_any_element();
-        let editor = editor_input.map(|(space_id, member, permissions, user_id, display_name)| {
-            space_profile_editor(
-                SpaceProfileEditorProps {
-                    space_id,
-                    member,
-                    permissions,
-                    user_id,
-                    display_name,
-                    rest: data.rest.clone(),
-                    toast: data.toast.clone(),
-                    on_save: data.on_save.clone(),
-                    on_saved: None,
-                },
-                window,
-                cx,
-            )
-        });
-        std::iter::once(select).chain(editor).collect()
+pub fn space_profiles_settings(data: SpaceProfilesData, cx: &App) -> AnyElement {
+    let spaces: Vec<(String, String, Option<String>)> = {
+        let client = data.state.read(cx);
+        client
+            .positioned_spaces()
+            .into_iter()
+            .map(|space| {
+                (
+                    space.id.clone(),
+                    space.name.clone(),
+                    data.rest.space_icon_url(space),
+                )
+            })
+            .collect()
     };
-
-    paper(
-        PaperProps {
-            variant: PaperVariant::Soft,
-            ..PaperProps::default()
-        },
-        cx,
-    )
-    .flex_col()
-    .gap(theme_spacing(1.75))
-    .p(theme_spacing(2.0))
-    .rounded(px(CARD_RADIUS))
-    .child(
+    let muted = cx.theme().typography.colors.muted;
+    let body = if spaces.is_empty() {
+        div()
+            .typography(TypographyLevel::BodySm)
+            .text_color(muted)
+            .child(t("space:spaceProfile.noSpaces"))
+            .into_any_element()
+    } else {
         div()
             .flex()
             .flex_col()
-            .gap(theme_spacing(0.5))
-            .child(
+            .gap(theme_spacing(3.0))
+            .children(spaces.into_iter().map(|(space_id, name, icon_url)| {
+                let open = data.on_open.clone();
+                let open_space_id = space_id.clone();
                 div()
-                    .typography(TypographyLevel::TitleSm)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("space:spaceProfile.settingsTitle")),
-            )
-            .child(
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .opacity(DESCRIPTION_OPACITY)
-                    .child(t("space:spaceProfile.description")),
-            ),
-    )
-    .children(body)
-    .into_any_element()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(theme_spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme_spacing(3.0))
+                            .min_w_0()
+                            .child(space_icon(
+                                format!("space-profiles-icon-{space_id}"),
+                                &name,
+                                icon_url,
+                                false,
+                                SPACE_ICON_SIZE,
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .typography(TypographyLevel::BodySm)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(name),
+                            ),
+                    )
+                    .child(
+                        Button::new(
+                            SharedString::from(format!("space-profiles-edit-{space_id}")),
+                            t("space:spaceProfile.openInEditor"),
+                            ButtonProps {
+                                size: SizeValue::Size(Size::Sm),
+                                color: Color::Neutral.into(),
+                                ..ButtonProps::default()
+                            },
+                        )
+                        .on_click(move |_event, window, cx| {
+                            open(open_space_id.clone(), window, cx)
+                        }),
+                    )
+            }))
+            .into_any_element()
+    };
+
+    settings_card(cx).child(body).into_any_element()
 }

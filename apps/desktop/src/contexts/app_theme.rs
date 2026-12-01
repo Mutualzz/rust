@@ -1,9 +1,35 @@
-use gpui::{App, Global, SharedString};
+use gpui::{App, Global, SharedString, Window};
 use mutualzz_client::RestClient;
 use mutualzz_client::fonts::{DEFAULT_FONT_FAMILY, extract_primary_font_family};
 use mutualzz_protocol::ApiTheme;
+use mutualzz_ui::ActiveTheme;
 
-use crate::stores::{font_store, theme_store};
+use crate::stores::{font_store, theme_creator_store, theme_store};
+
+pub fn sync_ui_labels(cx: &mut App) {
+    use mutualzz_i18n::t;
+    let labels = mutualzz_ui::UiLabels {
+        close_modal: t("a11y.closeModal").into(),
+        increment: t("a11y.increment").into(),
+        decrement: t("a11y.decrement").into(),
+        show_password: t("a11y.showPassword").into(),
+        select_placeholder: t("select.placeholder").into(),
+        previous_month: t("datePicker.previousMonth").into(),
+        next_month: t("datePicker.nextMonth").into(),
+        previous_year: t("datePicker.previousYear").into(),
+        next_year: t("datePicker.nextYear").into(),
+        previous_years: t("datePicker.previousYears").into(),
+        next_years: t("datePicker.nextYears").into(),
+        choose_date: t("datePicker.chooseDate").into(),
+        choose_time: t("datePicker.chooseTime").into(),
+        hours: t("datePicker.hours").into(),
+        minutes: t("datePicker.minutes").into(),
+        day_period: t("datePicker.dayPeriod").into(),
+        done: t("datePicker.done").into(),
+    };
+    let locale = SharedString::from(mutualzz_i18n::current_locale());
+    mutualzz_ui::set_ui_labels(labels, Some(locale), cx);
+}
 
 #[derive(Default)]
 struct AppFont {
@@ -67,6 +93,23 @@ fn set_app_font(
         font_store::ensure_font(value.as_deref(), owner_id.as_deref(), rest, cx);
     }
     cx.set_global(AppFont { value, owner_id });
+}
+
+fn sync_system_theme(cx: &mut App) {
+    theme_creator_store::sync_prefers_dark(cx);
+    if cx.theme_type().is_none() {
+        mutualzz_ui::change_theme(None, cx);
+    }
+}
+
+pub fn follow_system_theme(window: &Window, cx: &mut App) {
+    sync_system_theme(cx);
+    window
+        .observe_window_appearance(|window, cx| {
+            sync_system_theme(cx);
+            window.refresh();
+        })
+        .detach();
 }
 
 pub fn apply_user_theme(user_theme_id: Option<&str>, cx: &mut App) {

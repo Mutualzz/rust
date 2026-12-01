@@ -277,6 +277,7 @@ impl MessagePane {
             .items_center()
             .self_center()
             .gap(theme_spacing(0.75))
+            .child(self.timestamp_picker.clone())
             .when(show_sticker_picker, |row| {
                 row.child(button(
                     "composer-sticker-picker",

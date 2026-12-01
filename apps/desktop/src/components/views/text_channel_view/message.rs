@@ -354,14 +354,20 @@ impl MessagePane {
         )
         .and_then(|color| mutualzz_ui_core::parse_color(&color))
         .unwrap_or(text_colors.primary);
-        let author_style = message.author.as_ref().and_then(|author| {
-            self.client_state
-                .read(cx)
-                .users
-                .get(&author.id)
-                .and_then(|user| user.display_name_style.clone())
-                .or_else(|| author.display_name_style.clone())
-        });
+        let author_style = message
+            .member
+            .as_ref()
+            .and_then(|member| member.display_name_style.clone())
+            .or_else(|| {
+                message.author.as_ref().and_then(|author| {
+                    self.client_state
+                        .read(cx)
+                        .users
+                        .get(&author.id)
+                        .and_then(|user| user.display_name_style.clone())
+                        .or_else(|| author.display_name_style.clone())
+                })
+            });
         let author_id = message.author.as_ref().map(|author| author.id.clone());
         let mut author_label = Some(user_display_name(
             UserDisplayNameProps {
@@ -473,7 +479,7 @@ impl MessagePane {
             })
             .collect();
         let message_content = message.content.clone().unwrap_or_default();
-        let replied_author = (message.message_type == MESSAGE_TYPE_REPLY)
+        let replied_source = (message.message_type == MESSAGE_TYPE_REPLY)
             .then(|| {
                 message
                     .replied_to_id
@@ -485,9 +491,12 @@ impl MessagePane {
                             .find(|candidate| &candidate.id == reply_id)
                     })
                     .or(message.replied_to.as_deref())
-                    .and_then(|replied| self.resolve_author(replied, cx))
             })
             .flatten();
+        let replied_member_style = replied_source
+            .and_then(|replied| replied.member.as_ref())
+            .and_then(|member| member.display_name_style.clone());
+        let replied_author = replied_source.and_then(|replied| self.resolve_author(replied, cx));
         let reply_preview = (message.message_type == MESSAGE_TYPE_REPLY).then(|| {
             let replied_message = message
                 .replied_to_id
@@ -578,7 +587,9 @@ impl MessagePane {
                                             )),
                                             text: author.display_name(),
                                             user_id: Some(&author.id),
-                                            style: author.display_name_style.as_ref(),
+                                            style: replied_member_style
+                                                .as_ref()
+                                                .or(author.display_name_style.as_ref()),
                                             fallback_color: None,
                                         },
                                         div,
@@ -737,6 +748,7 @@ impl MessagePane {
                                 can_pin: false,
                                 pinned: message_pinned,
                                 is_pinned_notice,
+                                link: None,
                             },
                             event.position,
                             window,
@@ -745,144 +757,6 @@ impl MessagePane {
                     }
                 }),
             )
-            .when(show_toolbar && row_active, |row| {
-                let toolbar_hover_id = message_id.clone();
-                let react_message_id = message_id.clone();
-                let toolbar_picker_bounds = self.toolbar_picker_bounds.clone();
-                let reply_message_id = message_id.clone();
-                let edit_message_id = message_id.clone();
-                let edit_message_content = message_content.clone();
-                let delete_message_id = message_id.clone();
-                row.child(
-                    div()
-                        .absolute()
-                        .top(px(if visual_header {
-                            HEADER_TOOLBAR_TOP
-                        } else {
-                            COMPACT_TOOLBAR_TOP
-                        }))
-                        .right(px(TOOLBAR_INSET_RIGHT))
-                        .id(SharedString::from(format!("message-toolbar-{message_id}")))
-                        .on_hover(cx.listener(move |pane, hovered: &bool, _window, cx| {
-                            set_hovered(&mut pane.hovered_toolbar_id, &toolbar_hover_id, *hovered);
-                            cx.notify();
-                        }))
-                        .child(
-                            paper(
-                                PaperProps {
-                                    elevation: crate::components::paper::embossed(
-                                        TOOLBAR_ELEVATION_EMBOSSED,
-                                        TOOLBAR_ELEVATION,
-                                    ),
-                                    surface_role: Some(if mutualzz_ui::has_wallpaper() {
-                                        SurfaceRole::Wallpaper(
-                                            mutualzz_ui_core::WallpaperSurfaceRole::Popout,
-                                        )
-                                    } else {
-                                        SurfaceRole::Overlay(OverlaySurfaceRole::Toolbar)
-                                    }),
-                                    ..paper::default_props()
-                                },
-                                cx,
-                            )
-                            .p(theme_spacing(2.0))
-                            .rounded(px(TOOLBAR_RADIUS))
-                            .flex_row()
-                            .items_center()
-                            .gap(theme_spacing(1.25))
-                            .when(can_react, |toolbar| {
-                                toolbar.child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(theme_spacing(0.75))
-                                        .children(quick_buttons)
-                                        .when(has_quick_reactions, |group| {
-                                            group.child(
-                                                div().self_stretch().opacity(QUICK_DIVIDER_OPACITY).child(
-                                                    divider(
-                                                        DividerProps {
-                                                            orientation: DividerOrientation::Vertical,
-                                                            ..DividerProps::default()
-                                                        },
-                                                        cx,
-                                                    ),
-                                                ),
-                                            )
-                                        })
-                                        .child(crate::components::trigger_bounds::track_trigger_bounds(
-                                            &toolbar_picker_bounds,
-                                            toolbar_action(
-                                                format!("react-{message_id}"),
-                                                &t("chat:actions.addReaction"),
-                                                IconName::Smiley,
-                                                None,
-                                                cx.listener(
-                                                    move |pane, _event: &gpui::ClickEvent, window, cx| {
-                                                        let trigger = pane.toolbar_picker_bounds.get();
-                                                        pane.toggle_emoji_picker(
-                                                            react_message_id.clone(),
-                                                            trigger,
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                ),
-                                                cx,
-                                            ),
-                                        )),
-                                )
-                            })
-                            .when(can_reply, |toolbar| {
-                                toolbar.child(toolbar_action(
-                                    format!("reply-{message_id}"),
-                                    &t("chat:actions.reply"),
-                                    IconName::ArrowBendUpLeft,
-                                    None,
-                                    cx.listener(move |pane, _event, _window, cx| {
-                                        pane.begin_reply(reply_message_id.clone(), cx);
-                                    }),
-                                    cx,
-                                ))
-                            })
-                            .when(can_edit, |toolbar| {
-                                toolbar.child(toolbar_action(
-                                    format!("edit-{message_id}"),
-                                    &t("chat:actions.edit"),
-                                    IconName::PencilSimple,
-                                    None,
-                                    cx.listener(move |pane, _event, window, cx| {
-                                        pane.begin_edit(
-                                            edit_message_id.clone(),
-                                            edit_message_content.clone(),
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                                    cx,
-                                ))
-                            })
-                            .when(can_delete, |toolbar| {
-                                toolbar.child(toolbar_action(
-                                    format!("delete-{message_id}"),
-                                    &t("chat:actions.delete"),
-                                    IconName::Trash,
-                                    Some(ButtonColor::from(Color::Danger)),
-                                    cx.listener(move |pane, _event, _window, cx| {
-                                        if is_failed {
-                                            pane.remove_queued(&delete_message_id, cx);
-                                        } else {
-                                            pane.delete_message(delete_message_id.clone(), cx)
-                                                .detach();
-                                        }
-                                    }),
-                                    cx,
-                                ))
-                            }),
-                        ),
-                )
-            })
             .when_some(reply_preview, |row, preview| row.child(preview))
             .child(
                 div()
@@ -1083,15 +957,155 @@ impl MessagePane {
                             })
                             .when(show_reactions, |content| {
                                 content.child(message_reactions(
+                                    &self.channel_id,
                                     &message_id,
                                     &reactions,
                                     on_toggle_reaction,
                                     &self.rest,
+                                    &self.client_state,
                                     cx,
                                 ))
                             }),
                     ),
-            );
+            )
+            .when(show_toolbar && row_active, |row| {
+                let toolbar_hover_id = message_id.clone();
+                let react_message_id = message_id.clone();
+                let toolbar_picker_bounds = self.toolbar_picker_bounds.clone();
+                let reply_message_id = message_id.clone();
+                let edit_message_id = message_id.clone();
+                let edit_message_content = message_content.clone();
+                let delete_message_id = message_id.clone();
+                row.child(
+                    div()
+                        .absolute()
+                        .top(px(if visual_header {
+                            HEADER_TOOLBAR_TOP
+                        } else {
+                            COMPACT_TOOLBAR_TOP
+                        }))
+                        .right(px(TOOLBAR_INSET_RIGHT))
+                        .id(SharedString::from(format!("message-toolbar-{message_id}")))
+                        .on_hover(cx.listener(move |pane, hovered: &bool, _window, cx| {
+                            set_hovered(&mut pane.hovered_toolbar_id, &toolbar_hover_id, *hovered);
+                            cx.notify();
+                        }))
+                        .child(
+                            paper(
+                                PaperProps {
+                                    elevation: crate::components::paper::embossed(
+                                        TOOLBAR_ELEVATION_EMBOSSED,
+                                        TOOLBAR_ELEVATION,
+                                    ),
+                                    surface_role: Some(if mutualzz_ui::has_wallpaper() {
+                                        SurfaceRole::Wallpaper(
+                                            mutualzz_ui_core::WallpaperSurfaceRole::Popout,
+                                        )
+                                    } else {
+                                        SurfaceRole::Overlay(OverlaySurfaceRole::Toolbar)
+                                    }),
+                                    ..paper::default_props()
+                                },
+                                cx,
+                            )
+                            .p(theme_spacing(2.0))
+                            .rounded(px(TOOLBAR_RADIUS))
+                            .flex_row()
+                            .items_center()
+                            .gap(theme_spacing(1.25))
+                            .when(can_react, |toolbar| {
+                                toolbar.child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(theme_spacing(0.75))
+                                        .children(quick_buttons)
+                                        .when(has_quick_reactions, |group| {
+                                            group.child(
+                                                div().self_stretch().opacity(QUICK_DIVIDER_OPACITY).child(
+                                                    divider(
+                                                        DividerProps {
+                                                            orientation: DividerOrientation::Vertical,
+                                                            ..DividerProps::default()
+                                                        },
+                                                        cx,
+                                                    ),
+                                                ),
+                                            )
+                                        })
+                                        .child(crate::components::trigger_bounds::track_trigger_bounds(
+                                            &toolbar_picker_bounds,
+                                            toolbar_action(
+                                                format!("react-{message_id}"),
+                                                &t("chat:actions.addReaction"),
+                                                IconName::Smiley,
+                                                None,
+                                                cx.listener(
+                                                    move |pane, _event: &gpui::ClickEvent, window, cx| {
+                                                        let trigger = pane.toolbar_picker_bounds.get();
+                                                        pane.toggle_emoji_picker(
+                                                            react_message_id.clone(),
+                                                            trigger,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ),
+                                                cx,
+                                            ),
+                                        )),
+                                )
+                            })
+                            .when(can_reply, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("reply-{message_id}"),
+                                    &t("chat:actions.reply"),
+                                    IconName::ArrowBendUpLeft,
+                                    None,
+                                    cx.listener(move |pane, _event, _window, cx| {
+                                        pane.begin_reply(reply_message_id.clone(), cx);
+                                    }),
+                                    cx,
+                                ))
+                            })
+                            .when(can_edit, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("edit-{message_id}"),
+                                    &t("chat:actions.edit"),
+                                    IconName::PencilSimple,
+                                    None,
+                                    cx.listener(move |pane, _event, window, cx| {
+                                        pane.begin_edit(
+                                            edit_message_id.clone(),
+                                            edit_message_content.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                    cx,
+                                ))
+                            })
+                            .when(can_delete, |toolbar| {
+                                toolbar.child(toolbar_action(
+                                    format!("delete-{message_id}"),
+                                    &t("chat:actions.delete"),
+                                    IconName::Trash,
+                                    Some(ButtonColor::from(Color::Danger)),
+                                    cx.listener(move |pane, _event, _window, cx| {
+                                        if is_failed {
+                                            pane.remove_queued(&delete_message_id, cx);
+                                        } else {
+                                            pane.delete_message(delete_message_id.clone(), cx)
+                                                .detach();
+                                        }
+                                    }),
+                                    cx,
+                                ))
+                            }),
+                        ),
+                )
+            });
 
         self.row_frame(index, message_row.into_any_element(), window, cx)
     }
@@ -1519,30 +1533,12 @@ pub(super) fn markdown_blocks_for(
     blocks
 }
 
-pub(super) fn inlines_have_mentions(inlines: &[MarkdownInline], wanted: &MentionKind) -> bool {
-    inlines.iter().any(|inline| match inline {
-        MarkdownInline::Mention { kind, .. } => kind == wanted,
-        MarkdownInline::Link { children, .. }
-        | MarkdownInline::Color { children, .. }
-        | MarkdownInline::Effect { children, .. }
-        | MarkdownInline::Spoiler(children) => inlines_have_mentions(children, wanted),
-        _ => false,
-    })
-}
-
 pub(super) fn markdown_has_mentions(blocks: &[MarkdownBlock], wanted: &MentionKind) -> bool {
-    blocks.iter().any(|block| match block {
-        MarkdownBlock::Paragraph(inlines)
-        | MarkdownBlock::Inline(inlines)
-        | MarkdownBlock::Heading {
-            children: inlines, ..
-        } => inlines_have_mentions(inlines, wanted),
-        MarkdownBlock::Blockquote(blocks) => markdown_has_mentions(blocks, wanted),
-        MarkdownBlock::List { items, .. } => {
-            items.iter().any(|item| markdown_has_mentions(item, wanted))
-        }
-        MarkdownBlock::Code { .. } | MarkdownBlock::BlankLine => false,
-    })
+    let mut found = false;
+    MarkdownBlock::visit_inlines(blocks, &mut |inline| {
+        found |= matches!(inline, MarkdownInline::Mention { kind, .. } if kind == wanted);
+    });
+    found
 }
 
 pub(super) fn space_roles(
@@ -1556,47 +1552,18 @@ pub(super) fn space_roles(
         .unwrap_or_default()
 }
 
-fn collect_mentioned_users(inlines: &[MarkdownInline], ids: &mut Vec<String>) {
-    for inline in inlines {
-        match inline {
-            MarkdownInline::Mention {
-                kind: MentionKind::User,
-                id,
-            } => {
-                if !ids.contains(id) {
-                    ids.push(id.clone());
-                }
-            }
-            MarkdownInline::Link { children, .. }
-            | MarkdownInline::Color { children, .. }
-            | MarkdownInline::Effect { children, .. }
-            | MarkdownInline::Spoiler(children) => collect_mentioned_users(children, ids),
-            _ => {}
-        }
-    }
-}
-
 pub(super) fn mentioned_user_ids(blocks: &[MarkdownBlock]) -> Vec<String> {
-    fn walk(blocks: &[MarkdownBlock], ids: &mut Vec<String>) {
-        for block in blocks {
-            match block {
-                MarkdownBlock::Paragraph(inlines)
-                | MarkdownBlock::Inline(inlines)
-                | MarkdownBlock::Heading {
-                    children: inlines, ..
-                } => collect_mentioned_users(inlines, ids),
-                MarkdownBlock::Blockquote(blocks) => walk(blocks, ids),
-                MarkdownBlock::List { items, .. } => {
-                    for item in items {
-                        walk(item, ids);
-                    }
-                }
-                MarkdownBlock::Code { .. } | MarkdownBlock::BlankLine => {}
-            }
-        }
-    }
     let mut ids = Vec::new();
-    walk(blocks, &mut ids);
+    MarkdownBlock::visit_inlines(blocks, &mut |inline| {
+        if let MarkdownInline::Mention {
+            kind: MentionKind::User,
+            id,
+        } = inline
+            && !ids.contains(id)
+        {
+            ids.push(id.clone());
+        }
+    });
     ids
 }
 
@@ -1682,8 +1649,19 @@ pub(super) fn mention_users(
             if let Some(nickname) = nickname {
                 member_names.insert(id.clone(), nickname);
             }
+            let member_style = space_id
+                .as_deref()
+                .and_then(|space_id| state.known_member_name_style(space_id, id).cloned())
+                .or_else(|| {
+                    author_message
+                        .and_then(|message| message.member.as_ref())
+                        .and_then(|member| member.display_name_style.clone())
+                });
             match user {
-                Some(user) => {
+                Some(mut user) => {
+                    if member_style.is_some() {
+                        user.display_name_style = member_style;
+                    }
                     users.insert(id.clone(), user);
                 }
                 None => missing.push(id.clone()),

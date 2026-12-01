@@ -1,8 +1,10 @@
 mod font_catalog;
+mod prepare;
 
 use anyhow::{Result, bail};
 
 pub use font_catalog::FONT_CATALOG;
+pub use prepare::{FontDescription, prepare_font};
 
 pub const CUSTOM_FONT_PREFIX: &str = "font:";
 pub const DEFAULT_FONT_FAMILY: &str = "Rubik";
@@ -202,12 +204,24 @@ pub fn stylesheet_url(family: &str, weights: &[u16], provider: FontProvider) -> 
     }
 }
 
-pub fn loadable_font_urls(stylesheet: &str) -> Vec<String> {
-    let mut urls = Vec::new();
-    for source in stylesheet.split("url(").skip(1) {
-        let Some((raw, rest)) = source.split_once(')') else {
-            continue;
-        };
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StylesheetFont {
+    pub url: String,
+    pub weight: Option<u16>,
+    pub italic: bool,
+}
+
+fn declared_value<'a>(block: &'a str, property: &str) -> Option<&'a str> {
+    block
+        .split([';', '{', '}'])
+        .filter_map(|declaration| declaration.split_once(':'))
+        .find(|(name, _value)| name.trim().eq_ignore_ascii_case(property))
+        .map(|(_name, value)| value.trim())
+}
+
+fn loadable_url(block: &str) -> Option<String> {
+    block.split("url(").skip(1).find_map(|source| {
+        let (raw, rest) = source.split_once(')')?;
         let url = raw.trim().trim_matches(['"', '\'']).trim();
         let declared = rest
             .split([',', ';'])
@@ -220,16 +234,47 @@ pub fn loadable_font_urls(stylesheet: &str) -> Vec<String> {
             || declared.contains("opentype")
             || path.ends_with(".ttf")
             || path.ends_with(".otf");
-        if is_loadable && !url.is_empty() && !urls.iter().any(|existing| existing == url) {
-            let absolute = if let Some(protocol_relative) = url.strip_prefix("//") {
-                format!("https://{protocol_relative}")
-            } else {
-                url.to_owned()
-            };
-            urls.push(absolute);
+        if !is_loadable || url.is_empty() {
+            return None;
         }
+        Some(if let Some(protocol_relative) = url.strip_prefix("//") {
+            format!("https://{protocol_relative}")
+        } else {
+            url.to_owned()
+        })
+    })
+}
+
+pub fn stylesheet_fonts(stylesheet: &str, family: &str) -> Vec<StylesheetFont> {
+    let mut fonts: Vec<StylesheetFont> = Vec::new();
+    for block in stylesheet.split("@font-face").skip(1) {
+        let is_requested = declared_value(block, "font-family").is_some_and(|declared| {
+            declared
+                .trim_matches(['"', '\''])
+                .eq_ignore_ascii_case(family)
+        });
+        let Some(url) = loadable_url(block).filter(|_url| is_requested) else {
+            continue;
+        };
+        if fonts.iter().any(|font| font.url == url) {
+            continue;
+        }
+        fonts.push(StylesheetFont {
+            url,
+            weight: declared_value(block, "font-weight").and_then(|weight| weight.parse().ok()),
+            italic: declared_value(block, "font-style") == Some("italic"),
+        });
     }
-    urls
+    fonts
+}
+
+pub fn web_font_family(family: &str) -> String {
+    format!("Mutualzz {family}")
+}
+
+pub fn custom_font_family(owner_user_id: &str, hash: &str) -> String {
+    let hash = hash.get(..16).unwrap_or(hash);
+    format!("MutualzzFont-{owner_user_id}-{hash}")
 }
 
 pub fn font_family_name(bytes: &[u8]) -> Option<String> {
@@ -245,7 +290,7 @@ pub fn font_family_name(bytes: &[u8]) -> Option<String> {
 }
 
 pub fn is_loadable_font_extension(extension: &str) -> bool {
-    matches!(extension, "ttf" | "otf")
+    matches!(extension, "ttf" | "otf" | "woff" | "woff2")
 }
 
 pub async fn fetch_public(url: &str) -> Result<Vec<u8>> {
@@ -336,11 +381,22 @@ mod tests {
     }
 
     #[test]
-    fn only_truetype_and_opentype_sources_are_used() {
-        let css = "@font-face { src: url(https://a/x.woff2) format('woff2'), url('//b/y.ttf') format('truetype'); }\n@font-face { src: url(https://c/z.otf); }";
+    fn only_loadable_sources_of_the_requested_family_are_used() {
+        let css = "@font-face { font-family: 'Open Sans'; src: url(https://a/x.woff2) format('woff2'), url('//b/y.ttf') format('truetype'); font-weight: 700; font-style: italic; }\n@font-face { font-family: \"open sans\"; src: url(https://c/z.otf); font-weight: 300 800 }\n@font-face { font-family: 'Other'; src: url(https://d/o.ttf); font-weight: 400; }";
         assert_eq!(
-            loadable_font_urls(css),
-            ["https://b/y.ttf", "https://c/z.otf"]
+            stylesheet_fonts(css, "Open Sans"),
+            [
+                StylesheetFont {
+                    url: "https://b/y.ttf".to_owned(),
+                    weight: Some(700),
+                    italic: true,
+                },
+                StylesheetFont {
+                    url: "https://c/z.otf".to_owned(),
+                    weight: None,
+                    italic: false,
+                },
+            ]
         );
     }
 }

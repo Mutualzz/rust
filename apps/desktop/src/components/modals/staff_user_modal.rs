@@ -62,6 +62,21 @@ pub fn reason_input<Modal: 'static>(
     (input, subscription)
 }
 
+pub fn limited_reason_input<Modal: 'static>(
+    placeholder: impl Into<SharedString>,
+    max_length: usize,
+    cx: &mut Context<Modal>,
+) -> (Entity<InputState>, Subscription) {
+    let input = cx.new(|cx| {
+        InputState::new(cx)
+            .with_multiline(REASON_ROWS, None)
+            .with_max_length(max_length)
+            .with_placeholder(placeholder)
+    });
+    let subscription = notify_on_edit(&input, cx);
+    (input, subscription)
+}
+
 pub fn notify_on_edit<Modal: 'static>(
     input: &Entity<InputState>,
     cx: &mut Context<Modal>,

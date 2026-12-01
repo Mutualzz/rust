@@ -167,13 +167,7 @@ pub fn dm_channel_header(
         .w_full()
         .flex_none()
         .px(theme_spacing(2.5))
-        .when(call_status.is_some(), |header| {
-            header.py(theme_spacing(1.0))
-        })
-        .when(call_status.is_none(), |header| {
-            header.h(px(DM_HEADER_HEIGHT))
-        })
-        .min_h(px(DM_HEADER_HEIGHT))
+        .h(px(DM_HEADER_HEIGHT))
         .child(
             div()
                 .flex()

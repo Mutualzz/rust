@@ -8,6 +8,7 @@ pub mod gallery;
 pub mod header;
 pub mod image;
 pub mod links;
+pub mod media;
 pub mod music;
 pub mod mutual;
 pub mod now_playing;
@@ -86,6 +87,15 @@ pub struct BlockFrame {
     pub text_effect: Option<BlockTextEffect>,
     pub rotation: Option<f32>,
     pub border: Option<(f32, Hsla, bool)>,
+    pub shadow: Option<BlockShadow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlockShadow {
+    pub offset_y: Pixels,
+    pub blur: Pixels,
+    pub spread: Pixels,
+    pub color: Hsla,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,6 +135,9 @@ pub struct BlockContext<'a> {
     pub opened_at: std::time::Instant,
     pub client_state: &'a gpui::Entity<mutualzz_client::ClientState>,
     pub editing: bool,
+    pub display_name_override: Option<&'a str>,
+    pub avatar_hash_override: Option<&'a str>,
+    pub pronouns_override: Option<Option<&'a str>>,
 }
 
 pub struct BackgroundFill {

@@ -60,6 +60,7 @@ pub fn post_comments_panel(
                             ..icon_button::default_props(cx)
                         },
                     )
+                    .aria_label(t("chat:feed.comments.close"))
                     .on_click(move |_event, window, cx| on_close(window, cx)),
                 ),
         )

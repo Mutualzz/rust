@@ -8,6 +8,7 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
+use mutualzz_client::space_flags::active_vanity_code;
 use mutualzz_client::{ClientState, Invite, RestClient};
 use mutualzz_protocol::{ChannelType, User};
 use mutualzz_ui::{
@@ -66,6 +67,7 @@ pub struct SpaceInviteToSpaceModal {
     channel_name: Option<String>,
     invite: Option<Invite>,
     loading: bool,
+    temporary: bool,
     error: Option<String>,
     editing: bool,
     edit_session_id: Option<String>,
@@ -122,7 +124,8 @@ impl SpaceInviteToSpaceModal {
             channel_id: landing,
             channel_name,
             invite: None,
-            loading: true,
+            loading: false,
+            temporary: false,
             error: None,
             editing: false,
             edit_session_id: None,
@@ -136,11 +139,47 @@ impl SpaceInviteToSpaceModal {
             _keepalive: None,
             _subscription: subscription,
         };
-        modal.create_invite(cx);
+        modal.ensure_invite(cx);
         modal
     }
 
+    fn active_vanity_code(&self, cx: &App) -> Option<String> {
+        self.client_state
+            .read(cx)
+            .spaces
+            .iter()
+            .find(|space| space.id == self.space_id)
+            .and_then(active_vanity_code)
+            .map(str::to_owned)
+    }
+
+    fn shown_vanity_code(&self, cx: &App) -> Option<String> {
+        self.active_vanity_code(cx).filter(|_| !self.temporary)
+    }
+
+    fn invite_code(&self, cx: &App) -> Option<String> {
+        self.shown_vanity_code(cx)
+            .or_else(|| self.invite.as_ref().map(|invite| invite.code.clone()))
+    }
+
+    fn ensure_invite(&mut self, cx: &mut Context<Self>) {
+        if self.shown_vanity_code(cx).is_none()
+            && self.invite.is_none()
+            && self.error.is_none()
+            && !self.loading
+        {
+            self.create_invite(cx);
+        }
+    }
+
+    fn toggle_temporary(&mut self, cx: &mut Context<Self>) {
+        self.temporary = !self.temporary;
+        self.ensure_invite(cx);
+        cx.notify();
+    }
+
     fn create_invite(&mut self, cx: &mut Context<Self>) {
+        self.loading = true;
         let rest = self.rest.clone();
         let space_id = self.space_id.clone();
         let channel_id = self.channel_id.clone();
@@ -165,13 +204,10 @@ impl SpaceInviteToSpaceModal {
         .detach();
     }
 
-    fn invite_url(&self) -> String {
+    fn invite_url(&self, cx: &App) -> String {
         format!(
             "{INVITE_URL_PREFIX}/{}",
-            self.invite
-                .as_ref()
-                .map(|invite| invite.code.as_str())
-                .unwrap_or_default()
+            self.invite_code(cx).unwrap_or_default()
         )
     }
 
@@ -243,7 +279,7 @@ impl SpaceInviteToSpaceModal {
     }
 
     fn copy_link(&mut self, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.invite_url()));
+        cx.write_to_clipboard(ClipboardItem::new_string(self.invite_url(cx)));
         self.copied = true;
         cx.notify();
         cx.spawn(async move |modal, cx| {
@@ -257,7 +293,7 @@ impl SpaceInviteToSpaceModal {
     }
 
     fn send(&mut self, key: String, target: SendTarget, cx: &mut Context<Self>) {
-        let Some(code) = self.invite.as_ref().map(|invite| invite.code.clone()) else {
+        let Some(code) = self.invite_code(cx) else {
             return;
         };
         if self.sent_to.contains(&key) || self.sending_to.contains(&key) {
@@ -620,8 +656,22 @@ impl SpaceInviteToSpaceModal {
         let theme = cx.theme().clone();
         let muted = theme.typography.colors.muted;
         let secondary = theme.typography.colors.secondary;
-        let ready = !self.loading && self.error.is_none() && self.invite.is_some();
-        let link_text = self.error.clone().unwrap_or_else(|| self.invite_url());
+        let vanity_code = self.shown_vanity_code(cx);
+        let uses_vanity = vanity_code.is_some();
+        let has_vanity = self.active_vanity_code(cx).is_some();
+        let invite = self.invite.as_ref().filter(|_| !uses_vanity);
+        let loading = self.loading && !uses_vanity;
+        let error = self.error.clone().filter(|_| !uses_vanity);
+        let ready = !loading && error.is_none() && self.invite_code(cx).is_some();
+        let channel_name = if uses_vanity {
+            let state = self.client_state.read(cx);
+            mutualzz_client::navigation::vanity_landing_channel(state, &self.space_id)
+                .and_then(|channel_id| state.channels.get(&channel_id))
+                .and_then(|channel| channel.name.clone())
+        } else {
+            self.channel_name.clone()
+        };
+        let link_text = error.clone().unwrap_or_else(|| self.invite_url(cx));
         if self.link.read(cx).text() != link_text {
             self.link
                 .update(cx, |input, cx| input.set_content(link_text, window, cx));
@@ -682,9 +732,7 @@ impl SpaceInviteToSpaceModal {
                         .children(friend_elements),
                 )
         });
-        let expires_text = self
-            .invite
-            .as_ref()
+        let expires_text = invite
             .and_then(|invite| invite.expires_at.as_deref())
             .and_then(|expires_at| chrono::DateTime::parse_from_rfc3339(expires_at).ok())
             .map(|expires_at| {
@@ -694,14 +742,11 @@ impl SpaceInviteToSpaceModal {
                 )
             })
             .unwrap_or_else(|| t("space:invites.modal.expiresNever"));
-        let uses_text = self
-            .invite
-            .as_ref()
+        let uses_text = invite
             .and_then(|invite| invite.max_uses)
             .filter(|max_uses| *max_uses > 0)
             .map(|max_uses| t_count("space:invites.modal.expiresAfterUses", max_uses as i64, &[]));
-        let copy_disabled =
-            self.loading || self.error.is_some() || self.invite.is_none() || self.copied;
+        let copy_disabled = !ready || self.copied;
         let info = theme.colors.info;
         div()
             .flex()
@@ -725,18 +770,13 @@ impl SpaceInviteToSpaceModal {
                                 &[("spaceName", &self.space_name)],
                             )),
                     )
-                    .child(
-                        div().typography(TypographyLevel::BodySm).child(t_args(
-                            "space:invites.modal.landingChannel",
-                            &[(
-                                "channelName",
-                                &self
-                                    .channel_name
-                                    .clone()
-                                    .unwrap_or_else(|| t("chat:unknown")),
-                            )],
-                        )),
-                    ),
+                    .child(div().typography(TypographyLevel::BodySm).child(t_args(
+                        "space:invites.modal.landingChannel",
+                        &[(
+                            "channelName",
+                            &channel_name.unwrap_or_else(|| t("chat:unknown")),
+                        )],
+                    ))),
             )
             .children(suggestions)
             .child(mutualzz_ui::divider(DividerProps::default(), cx))
@@ -758,7 +798,7 @@ impl SpaceInviteToSpaceModal {
                             InputProps {
                                 full_width: true,
                                 read_only: true,
-                                error: self.error.is_some(),
+                                error: error.is_some(),
                                 ..InputProps::default()
                             },
                         )
@@ -773,7 +813,7 @@ impl SpaceInviteToSpaceModal {
                                 ButtonProps {
                                     size: SizeValue::Size(Size::Sm),
                                     variant: Variant::Soft,
-                                    color: if self.error.is_some() {
+                                    color: if error.is_some() {
                                         Color::Danger.into()
                                     } else {
                                         Color::Neutral.into()
@@ -788,7 +828,7 @@ impl SpaceInviteToSpaceModal {
                             ),
                         ),
                     )
-                    .when(!self.loading && self.error.is_none(), |column| {
+                    .when(!loading && error.is_none(), |column| {
                         column.child(
                             div()
                                 .flex()
@@ -820,19 +860,47 @@ impl SpaceInviteToSpaceModal {
                                 )
                                 .child(
                                     div()
-                                        .id("invite-edit-link")
-                                        .typography(TypographyLevel::BodyXs)
-                                        .text_color(info)
-                                        .underline()
-                                        .when(ready, |link| {
-                                            link.cursor_pointer().on_click(cx.listener(
-                                                |modal, _event, _window, cx| {
-                                                    modal.start_editing(cx)
-                                                },
-                                            ))
+                                        .flex()
+                                        .flex_row()
+                                        .gap(theme_spacing(2.0))
+                                        .when(has_vanity, |links| {
+                                            links.child(
+                                                div()
+                                                    .id("invite-toggle-vanity")
+                                                    .typography(TypographyLevel::BodyXs)
+                                                    .text_color(info)
+                                                    .underline()
+                                                    .cursor_pointer()
+                                                    .on_click(cx.listener(
+                                                        |modal, _event, _window, cx| {
+                                                            modal.toggle_temporary(cx)
+                                                        },
+                                                    ))
+                                                    .child(if uses_vanity {
+                                                        t("space:invites.modal.createTemporary")
+                                                    } else {
+                                                        t("space:invites.modal.useVanity")
+                                                    }),
+                                            )
                                         })
-                                        .when(!ready, |link| link.opacity(0.5))
-                                        .child(t("space:actions.editInviteLink")),
+                                        .when(!uses_vanity, |links| {
+                                            links.child(
+                                                div()
+                                                    .id("invite-edit-link")
+                                                    .typography(TypographyLevel::BodyXs)
+                                                    .text_color(info)
+                                                    .underline()
+                                                    .when(ready, |link| {
+                                                        link.cursor_pointer().on_click(cx.listener(
+                                                            |modal, _event, _window, cx| {
+                                                                modal.start_editing(cx)
+                                                            },
+                                                        ))
+                                                    })
+                                                    .when(!ready, |link| link.opacity(0.5))
+                                                    .child(t("space:actions.editInviteLink")),
+                                            )
+                                        }),
                                 ),
                         )
                     }),

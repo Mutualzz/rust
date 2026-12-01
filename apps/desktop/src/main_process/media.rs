@@ -1,9 +1,19 @@
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+
 use mutualzz_client::presence::MediaSnapshot;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+#[cfg(any(target_os = "macos", test))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod mediaremote;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod mpris;
 
 pub const ARTWORK_SIZE: u32 = 128;
 const ARTWORK_JPEG_QUALITY: u8 = 80;
 const MAX_THUMBNAIL_BYTES: usize = 8 * 1024 * 1024;
+const REPORT_DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub enum MediaUpdate {
     Snapshot(Option<MediaSnapshot>),
@@ -61,15 +71,74 @@ fn watch(updates: UnboundedSender<MediaUpdate>) {
         .ok();
 }
 
-#[cfg(not(windows))]
-fn watch(_updates: UnboundedSender<MediaUpdate>) {
-    let _ = accept_thumbnail;
+#[cfg(not(any(windows, target_os = "macos")))]
+fn watch(updates: UnboundedSender<MediaUpdate>) {
+    std::thread::Builder::new()
+        .name("media-watcher".to_owned())
+        .spawn(move || {
+            if let Err(error) = mpris::run(updates) {
+                eprintln!("[Media] watcher stopped: {error}");
+            }
+        })
+        .ok();
+}
+
+#[cfg(target_os = "macos")]
+const MEDIA_REMOTE_LIBRARY: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/libMediaRemoteAdapter.dylib"));
+
+#[cfg(target_os = "macos")]
+fn media_remote_library() -> anyhow::Result<std::path::PathBuf> {
+    anyhow::ensure!(
+        !MEDIA_REMOTE_LIBRARY.is_empty(),
+        "this build has no MediaRemote adapter"
+    );
+    let directory = dirs::cache_dir()
+        .ok_or_else(|| anyhow::anyhow!("no cache directory"))?
+        .join("Mutualzz");
+    std::fs::create_dir_all(&directory)?;
+    let library = directory.join("libMediaRemoteAdapter.dylib");
+    if std::fs::read(&library).ok().as_deref() != Some(MEDIA_REMOTE_LIBRARY) {
+        let temporary = directory.join(format!(
+            "libMediaRemoteAdapter-{}.dylib",
+            std::process::id()
+        ));
+        std::fs::write(&temporary, MEDIA_REMOTE_LIBRARY)?;
+        std::fs::rename(&temporary, &library)?;
+    }
+    Ok(library)
+}
+
+#[cfg(target_os = "macos")]
+fn watch(updates: UnboundedSender<MediaUpdate>) {
+    std::thread::Builder::new()
+        .name("media-watcher".to_owned())
+        .spawn(move || {
+            let result =
+                media_remote_library().and_then(|library| mediaremote::run(&library, updates));
+            if let Err(error) = result {
+                eprintln!("[Media] watcher stopped: {error}");
+            }
+        })
+        .ok();
+}
+
+fn wait_for_quiet(dirty: &Receiver<()>) -> bool {
+    if dirty.recv().is_err() {
+        return false;
+    }
+    loop {
+        match dirty.recv_timeout(REPORT_DEBOUNCE) {
+            Ok(()) => continue,
+            Err(RecvTimeoutError::Timeout) => return true,
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
 }
 
 #[cfg(windows)]
 mod native {
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-    use std::time::Duration;
+    use std::sync::mpsc::{Sender, channel};
 
     use mutualzz_client::presence::{MediaSnapshot, has_meaningful_change, track_key};
     use tokio::sync::mpsc::UnboundedSender;
@@ -83,9 +152,8 @@ mod native {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::core::Interface;
 
-    use super::{MediaUpdate, accept_thumbnail};
+    use super::{MediaUpdate, accept_thumbnail, wait_for_quiet};
 
-    const REPORT_DEBOUNCE: Duration = Duration::from_millis(250);
     const TICKS_PER_MILLISECOND: i64 = 10_000;
     const UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 
@@ -255,19 +323,6 @@ mod native {
             }
             self.last_sent = snapshot.clone();
             let _ = self.updates.send(MediaUpdate::Snapshot(snapshot));
-        }
-    }
-
-    fn wait_for_quiet(dirty: &Receiver<()>) -> bool {
-        if dirty.recv().is_err() {
-            return false;
-        }
-        loop {
-            match dirty.recv_timeout(REPORT_DEBOUNCE) {
-                Ok(()) => continue,
-                Err(RecvTimeoutError::Timeout) => return true,
-                Err(RecvTimeoutError::Disconnected) => return false,
-            }
         }
     }
 

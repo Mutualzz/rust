@@ -30,6 +30,7 @@ pub enum VoiceOpcode {
     CloseProducer = 7,
     Leave = 8,
     Authenticate = 9,
+    CloseConsumer = 10,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

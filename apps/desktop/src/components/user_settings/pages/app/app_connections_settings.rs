@@ -14,24 +14,18 @@ use mutualzz_client::settings::connections::{
     CONNECTIONS_RETURN_TO, ConnectionProvider, ConnectionsHealth, FALLBACK_CONNECTION_PROVIDERS,
     ProviderConnection, connection_error_message, fallback_connections,
 };
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, DividerProps, PaperProps, PaperVariant, StyledTypography,
-    Surface, divider,
-};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::button;
 use crate::components::modals::disconnect_connection_confirm::{
     DisconnectConnectionConfirmProps, disconnect_connection_confirm,
 };
-use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::settings_card;
 use crate::components::user_settings::settings_field::{ToggleRowProps, settings_toggle_row_with};
 use crate::components::user_settings::{SettingsToast, ToastHandler};
-use crate::stores::query_client;
+use crate::stores::{oauth_verifier_store, query_client};
 
-const TITLE_SIZE: f32 = 20.0;
-const DIVIDER_OPACITY: f32 = 0.5;
-const CARD_RADIUS: f32 = 10.0;
 const PROVIDER_ICON_SIZE: f32 = 28.0;
 const SKELETON_OPACITY: f32 = 0.45;
 const SKELETON_MIN_HEIGHT: f32 = 72.0;
@@ -122,7 +116,7 @@ impl ConnectionsState {
             let _ = state.update(cx, |state, cx| {
                 state.connecting = None;
                 match result {
-                    Ok(url) => cx.open_url(&url),
+                    Ok(start) => oauth_verifier_store::open_sign_in(&start, cx),
                     Err(error) => {
                         let message = error.to_string();
                         let toast = state.toast.clone();
@@ -170,8 +164,8 @@ impl ConnectionsState {
         let rest = self.rest.clone();
         let request = Tokio::spawn_result(cx, async move { rest.discord_link_url().await });
         cx.spawn(async move |_state, cx| {
-            if let Ok(url) = request.await {
-                cx.update(|cx| cx.open_url(&url));
+            if let Ok(start) = request.await {
+                cx.update(|cx| oauth_verifier_store::open_sign_in(&start, cx));
             }
         })
         .detach();
@@ -222,19 +216,6 @@ fn provider_icon(provider: ConnectionProvider) -> Icon {
     })
     .weight(Weight::Fill)
     .size(px(PROVIDER_ICON_SIZE))
-}
-
-fn card(cx: &App) -> Surface {
-    paper(
-        PaperProps {
-            variant: PaperVariant::Outlined,
-            ..paper::default_props()
-        },
-        cx,
-    )
-    .rounded(px(CARD_RADIUS))
-    .py(theme_spacing(2.5))
-    .px(theme_spacing(4.0))
 }
 
 fn identity(icon: Icon, name: SharedString, status: SharedString, cx: &App) -> gpui::Div {
@@ -363,7 +344,7 @@ fn provider_card(
     let expired = connection.connected && connection.expired == Some(true);
     let reconnect_state = state.clone();
     let share_state = state.clone();
-    card(cx)
+    settings_card(cx)
         .flex_col()
         .gap(theme_spacing(2.0))
         .child(
@@ -432,7 +413,7 @@ fn provider_card(
 }
 
 fn skeleton_card(provider: ConnectionProvider, cx: &App) -> AnyElement {
-    card(cx)
+    settings_card(cx)
         .flex_col()
         .gap(theme_spacing(2.0))
         .opacity(SKELETON_OPACITY)
@@ -522,7 +503,7 @@ pub fn app_connections_settings(
             link_state.update(cx, |state, cx| state.link_discord(cx));
         })
     };
-    let discord_card = card(cx)
+    let discord_card = settings_card(cx)
         .flex_row()
         .items_center()
         .justify_between()
@@ -585,23 +566,9 @@ pub fn app_connections_settings(
     div()
         .flex()
         .flex_col()
-        .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.5))
-                .child(
-                    div()
-                        .text_size(px(TITLE_SIZE))
-                        .child(t("settings:connections.title")),
-                )
-                .child(divider(DividerProps::default(), cx).opacity(DIVIDER_OPACITY))
-                .child(discord_card)
-                .children(provider_cards),
-        )
+        .gap(theme_spacing(2.5))
+        .child(discord_card)
+        .children(provider_cards)
         .children(confirm_modal)
         .into_any_element()
 }

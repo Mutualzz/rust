@@ -1,8 +1,22 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Bounds, Global, Pixels, Window};
+use gpui::{App, Bounds, EntityId, Global, Hitbox, HitboxBehavior, Pixels, Window};
+#[cfg(not(any(windows, target_os = "macos")))]
+use gpui::{Corners, px};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+#[cfg(not(any(windows, target_os = "macos")))]
+mod embed_input;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod hidden_window;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod off_screen;
+
+#[cfg(not(any(windows, target_os = "macos")))]
+use off_screen as platform;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub use off_screen::prepare_environment;
 
 const IDLE_RELEASE: Duration = Duration::from_secs(30);
 pub const EMBED_REFERRER: &str = "https://mutualzz.com/";
@@ -11,6 +25,7 @@ const HIDDEN_SCRIPT: &str = "window.__mutualzzHidden && window.__mutualzzHidden(
 pub enum EmbedEvent {
     OpenUrl(String),
     Loaded,
+    Frame(String),
     Message { key: String, body: String },
 }
 
@@ -43,7 +58,7 @@ struct AppliedPlacement {
 
 enum EmbedState {
     Creating,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     Ready(platform::NativeEmbed),
     Failed,
 }
@@ -58,6 +73,7 @@ struct WebEmbedEntry {
     last_frame: u64,
     last_seen: Instant,
     applied: Option<AppliedPlacement>,
+    view: Option<EntityId>,
 }
 
 pub struct WebEmbedStore {
@@ -69,6 +85,8 @@ pub struct WebEmbedStore {
     parent: Option<isize>,
     scale: f32,
     events: UnboundedSender<EmbedEvent>,
+    #[cfg(not(any(windows, target_os = "macos")))]
+    input: embed_input::EmbedInput,
 }
 
 impl Global for WebEmbedStore {}
@@ -84,12 +102,16 @@ pub fn init(cx: &mut App) -> UnboundedReceiver<EmbedEvent> {
         parent: None,
         scale: 1.0,
         events,
+        #[cfg(not(any(windows, target_os = "macos")))]
+        input: embed_input::EmbedInput::default(),
     });
+    #[cfg(not(any(windows, target_os = "macos")))]
+    embed_input::forward_keystrokes(cx);
     receiver
 }
 
 pub const fn is_supported() -> bool {
-    cfg!(windows)
+    cfg!(not(target_os = "macos"))
 }
 
 fn intersect(first: Bounds<Pixels>, second: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
@@ -112,12 +134,87 @@ pub fn begin_frame(window: &mut Window, cx: &mut App) {
     }
 }
 
-pub fn place(key: &str, url: &str, placement: WebEmbedPlacement, cx: &mut App) {
-    register(key, EmbedContent::Url(url.to_owned()), Some(placement), cx);
+pub fn prepaint(bounds: Bounds<Pixels>, window: &mut Window) -> Hitbox {
+    window.insert_hitbox(bounds, HitboxBehavior::Normal)
 }
 
-pub fn place_html(key: &str, html: String, placement: WebEmbedPlacement, cx: &mut App) {
+pub fn place(
+    key: &str,
+    url: &str,
+    placement: WebEmbedPlacement,
+    hitbox: &Hitbox,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    register(key, EmbedContent::Url(url.to_owned()), Some(placement), cx);
+    paint(key, placement, hitbox, window, cx);
+}
+
+pub fn place_html(
+    key: &str,
+    html: String,
+    placement: WebEmbedPlacement,
+    hitbox: &Hitbox,
+    window: &mut Window,
+    cx: &mut App,
+) {
     register(key, EmbedContent::Html(html), Some(placement), cx);
+    paint(key, placement, hitbox, window, cx);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn paint(
+    _key: &str,
+    _placement: WebEmbedPlacement,
+    _hitbox: &Hitbox,
+    _window: &mut Window,
+    _cx: &mut App,
+) {
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn paint(
+    key: &str,
+    placement: WebEmbedPlacement,
+    hitbox: &Hitbox,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = window.current_view();
+    let Some(entry) = cx.global_mut::<WebEmbedStore>().embeds.get_mut(key) else {
+        return;
+    };
+    entry.view = Some(view);
+    let EmbedState::Ready(native) = &entry.state else {
+        return;
+    };
+    if native.has_failed() {
+        entry.state = EmbedState::Failed;
+        return;
+    }
+    if let Some(image) = native.current_image(window) {
+        let _ = window.paint_image(
+            placement.bounds,
+            placement.bounds,
+            Corners::all(px(placement.radius)),
+            image,
+            0,
+            false,
+        );
+    }
+    window.set_cursor_style(native.cursor(), hitbox);
+    embed_input::listen(key, placement.bounds, hitbox, window);
+}
+
+pub fn frame_ready(key: &str, cx: &mut App) {
+    let view = cx
+        .global::<WebEmbedStore>()
+        .embeds
+        .get(key)
+        .and_then(|entry| entry.view);
+    if let Some(view) = view {
+        cx.notify(view);
+    }
 }
 
 pub fn place_hidden(key: &str, url: &str, cx: &mut App) {
@@ -198,6 +295,7 @@ fn register(key: &str, content: EmbedContent, placement: Option<WebEmbedPlacemen
                     last_frame: frame,
                     last_seen: Instant::now(),
                     applied: None,
+                    view: None,
                 },
             );
             true
@@ -241,7 +339,23 @@ fn spawn_create(key: String, content: EmbedContent, cx: &mut App) {
     .detach();
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
+fn spawn_create(key: String, content: EmbedContent, cx: &mut App) {
+    let store = cx.global_mut::<WebEmbedStore>();
+    let created = platform::NativeEmbed::create(&key, &content, store.events.clone());
+    let Some(entry) = store.embeds.get_mut(&key) else {
+        return;
+    };
+    entry.state = match created {
+        Ok(native) => EmbedState::Ready(native),
+        Err(error) => {
+            eprintln!("failed to create web embed {key}: {error:#}");
+            EmbedState::Failed
+        }
+    };
+}
+
+#[cfg(target_os = "macos")]
 fn spawn_create(key: String, _content: EmbedContent, cx: &mut App) {
     if let Some(entry) = cx.global_mut::<WebEmbedStore>().embeds.get_mut(&key) {
         entry.state = EmbedState::Failed;
@@ -293,7 +407,7 @@ pub fn end_frame(cx: &mut App) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn apply_control(entry: &mut WebEmbedEntry) {
     let EmbedState::Ready(native) = &entry.state else {
         return;
@@ -311,10 +425,10 @@ fn apply_control(entry: &mut WebEmbedEntry) {
     entry.control_applied = entry.control.clone();
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn apply_control(_entry: &mut WebEmbedEntry) {}
 
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
     let EmbedState::Ready(native) = &entry.state else {
         return;
@@ -323,6 +437,7 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
         return;
     }
     match &target {
+        #[cfg(windows)]
         Some(placement) => {
             let radius = entry.placement.map_or(0.0, |placement| placement.radius);
             native.show(
@@ -332,6 +447,13 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
                 placement.scale,
                 &placement.cutouts,
             );
+        }
+        #[cfg(not(windows))]
+        Some(placement) => {
+            native.show(platform::PageSize::new(
+                placement.full.size,
+                placement.scale,
+            ));
         }
         None => {
             native.hide();
@@ -345,7 +467,7 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
     entry.applied = target;
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
     entry.applied = target;
 }

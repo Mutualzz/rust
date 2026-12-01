@@ -50,6 +50,8 @@ const STOP_LABEL_PADDING_X: f32 = 8.0;
 const STOP_LABEL_PADDING_Y: f32 = 4.0;
 const STOP_LABEL_RADIUS: f32 = 4.0;
 const DRAG_THRESHOLD: f32 = 3.0;
+const SATURATION_KEY_STEP: f32 = 1.0;
+const HUE_KEY_STEP: f32 = 3.6;
 const ROTATION_MAX: f32 = 360.0;
 const ADD_COLOR_LABEL: &str = "Add Color";
 const HUE_STOPS: [(&str, f32); 7] = [
@@ -159,6 +161,55 @@ struct HsvaControls {
     listeners: AnyElement,
     saturation: AnyElement,
     hue_row: AnyElement,
+}
+
+fn key_interaction(target: DragTarget, hsva: Hsva, key: &str) -> Option<Hsva> {
+    match (target, key) {
+        (DragTarget::Saturation, "left") => Some(Hsva {
+            s: (hsva.s - SATURATION_KEY_STEP).max(0.0),
+            ..hsva
+        }),
+        (DragTarget::Saturation, "right") => Some(Hsva {
+            s: (hsva.s + SATURATION_KEY_STEP).min(100.0),
+            ..hsva
+        }),
+        (DragTarget::Saturation, "up") => Some(Hsva {
+            v: (hsva.v + SATURATION_KEY_STEP).min(100.0),
+            ..hsva
+        }),
+        (DragTarget::Saturation, "down") => Some(Hsva {
+            v: (hsva.v - SATURATION_KEY_STEP).max(0.0),
+            ..hsva
+        }),
+        (DragTarget::Hue, "left") => Some(Hsva {
+            h: (hsva.h - HUE_KEY_STEP).max(0.0),
+            ..hsva
+        }),
+        (DragTarget::Hue, "right") => Some(Hsva {
+            h: (hsva.h + HUE_KEY_STEP).min(360.0),
+            ..hsva
+        }),
+        _ => None,
+    }
+}
+
+fn key_target(
+    id: &'static str,
+    target: DragTarget,
+    hsva: Hsva,
+    on_change: Option<ChangeHandler>,
+) -> crate::KeyTarget {
+    crate::KeyTarget::new(id)
+        .show_ring(false)
+        .on_key(move |event, window, cx| {
+            let Some(next) = key_interaction(target, hsva, event.keystroke.key.as_str()) else {
+                return;
+            };
+            cx.stop_propagation();
+            if let Some(on_change) = &on_change {
+                on_change(next, window, cx);
+            }
+        })
 }
 
 fn hsva_controls(
@@ -295,6 +346,12 @@ fn hsva_controls(
                 .ml(px(-POINTER_OFFSET))
                 .mt(px(-POINTER_OFFSET)),
         )
+        .child(key_target(
+            "saturation-key",
+            DragTarget::Saturation,
+            hsva,
+            on_change.clone(),
+        ))
         .into_any_element();
 
     let hue_record = hue_bounds.clone();
@@ -328,7 +385,13 @@ fn hsva_controls(
             .top_0()
             .ml(px(-POINTER_OFFSET))
             .mt(px(-HUE_POINTER_OFFSET_Y)),
-    );
+    )
+    .child(key_target(
+        "hue-key",
+        DragTarget::Hue,
+        hsva,
+        on_change.clone(),
+    ));
 
     let hue_row = div()
         .relative()
@@ -693,6 +756,11 @@ fn gradient_bar(
                         });
                         press_emitter.stop_changed(index, window, cx);
                     })
+                    .child(
+                        crate::KeyTarget::new("stop-key")
+                            .radius(px(STOP_RADIUS))
+                            .on_key(|_event, _window, _cx| {}),
+                    )
                     .children(label)
                     .into_any_element()
             })
@@ -1044,6 +1112,25 @@ mod tests {
         assert_eq!(state.stops[0].hsva.h, 210.0);
         state.sync(&SharedString::from("#ff0000"), true);
         assert_eq!(state.stops[0].hsva.to_hex(), "#ff0000");
+    }
+
+    #[test]
+    fn arrow_keys_step_like_the_electron_picker() {
+        let hsva = Hsva {
+            h: 2.0,
+            s: 99.5,
+            v: 50.0,
+            alpha: 1.0,
+        };
+        let saturation = |key: &str| {
+            key_interaction(DragTarget::Saturation, hsva, key).map(|next| (next.s, next.v))
+        };
+        assert_eq!(saturation("right"), Some((100.0, 50.0)));
+        assert_eq!(saturation("up"), Some((99.5, 51.0)));
+        assert_eq!(saturation("enter"), None);
+        let hue = |key: &str| key_interaction(DragTarget::Hue, hsva, key).map(|next| next.h);
+        assert_eq!(hue("left"), Some(0.0));
+        assert_eq!(hue("up"), None);
     }
 
     #[test]

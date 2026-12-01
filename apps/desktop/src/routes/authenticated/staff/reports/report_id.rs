@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Context, FontWeight, IntoElement, Render, WeakEntity, Window, div, prelude::*, px,
 };
-use gpui_phosphor::{Icon, IconName};
+use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::staff::{ReportDetail, StaffPage};
@@ -18,11 +18,14 @@ use crate::components::paper;
 use crate::components::skeletons::list_row_skeleton::{
     ListRowSkeletonLeading, ListRowSkeletonProps, list_skeleton,
 };
-use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
+use crate::components::staff::staff_panel_header::{
+    StaffPanelHeaderProps, staff_header_icon, staff_panel_header,
+};
 use crate::components::staff::staff_report_content::staff_report_content;
 use crate::components::staff::staff_report_labels::{
     report_reason_label, report_status_badge, reported_by_line, reviewed_by_line,
 };
+use crate::components::staff::staff_requests::invalidate_queue_counts;
 use crate::components::staff::{shadowless_paper, spawn_staff_request};
 use crate::components::toast;
 use crate::routes::authenticated::ChatView;
@@ -81,6 +84,7 @@ impl StaffReportDetail {
     fn refresh(&self, cx: &mut Context<Self>) {
         query_client::invalidate(&["staff-report", &self.report_id], cx);
         query_client::invalidate(&["staff-reports"], cx);
+        invalidate_queue_counts(cx);
     }
 
     fn run_action(&mut self, action: ReportAction, cx: &mut Context<Self>) {
@@ -152,6 +156,8 @@ impl StaffReportDetail {
             (report.target_type == "message").then_some(report.target_id.as_str());
         let user_chat = self.chat.clone();
         let user_id = report.target_id.clone();
+        let space_chat = self.chat.clone();
+        let space_id = report.target_id.clone();
         let action_page = cx.weak_entity();
         shadowless_paper(
             PaperProps {
@@ -257,6 +263,25 @@ impl StaffReportDetail {
                 ),
             )
         })
+        .when(report.target_type == "space", |card| {
+            card.child(
+                div().flex().child(
+                    Button::new(
+                        "staff-report-open-space",
+                        t("staff:report.openSpacePanel"),
+                        ButtonProps {
+                            size: SizeValue::Size(Size::Sm),
+                            color: Color::Neutral.into(),
+                            variant: Variant::Soft,
+                            ..crate::components::button::default_props()
+                        },
+                    )
+                    .on_click(move |_event, window, cx| {
+                        navigate_staff(&space_chat, StaffPage::Space(space_id.clone()), window, cx);
+                    }),
+                ),
+            )
+        })
         .when(report.is_pending(), |card| {
             card.child(report_actions_row(
                 "staff-report-detail",
@@ -280,16 +305,13 @@ impl Render for StaffReportDetail {
         let detail = query_client::data::<ReportDetail>(&key, cx).cloned();
         let danger = cx.theme().colors.danger;
 
-        let back_chat = self.chat.clone();
         let reports_chat = self.chat.clone();
         let header = staff_panel_header(
             StaffPanelHeaderProps {
                 title: t("staff:pages.reportDetails").into(),
-                icon: IconName::Warning,
-                back_label: t("staff:title").into(),
-                on_back: Rc::new(move |window, cx| {
-                    navigate_staff(&back_chat, StaffPage::Home, window, cx);
-                }),
+                icon: Some(staff_header_icon(IconName::Warning, Weight::Fill, cx)),
+                title_decorator: None,
+                back: None,
                 trailing: None,
             },
             window,

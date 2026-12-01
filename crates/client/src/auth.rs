@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use anyhow::Result;
@@ -262,6 +263,7 @@ struct DiscordCompleteRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     global_name: Option<&'a str>,
     date_of_birth: &'a str,
+    verifier: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -269,9 +271,48 @@ struct TokenResponse {
     token: String,
 }
 
-#[derive(Deserialize)]
-struct UrlResponse {
-    url: String,
+#[derive(Debug, Clone, Deserialize)]
+pub struct OauthStart {
+    pub url: String,
+    pub state: String,
+    pub verifier: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "result", rename_all = "lowercase")]
+pub enum DiscordExchange {
+    Token {
+        token: String,
+    },
+    Pending {
+        #[serde(rename = "pendingId")]
+        pending_id: String,
+    },
+    Linked,
+    Import {
+        #[serde(rename = "guildId")]
+        guild_id: String,
+    },
+    Error {
+        error: String,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ConnectionCallback {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iss: Option<String>,
+    pub openid: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+struct CompleteConnectionRequest<'a> {
+    #[serde(flatten)]
+    callback: &'a ConnectionCallback,
+    verifier: &'a str,
 }
 
 fn unauthenticated_client() -> Result<reqwest::Client> {
@@ -300,6 +341,36 @@ pub async fn forgot_password(base_url: &str, identifier: &str) -> Result<()> {
     crate::rest::ensure_success(response).await
 }
 
+pub fn reset_token(path: &str) -> Option<String> {
+    let (route, query) = path.split_once('?')?;
+    if route.trim_end_matches('/') != "/reset" {
+        return None;
+    }
+    let query = query.split('#').next().unwrap_or_default();
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _value)| name == "token")
+        .map(|(_name, value)| value.into_owned())
+        .filter(|token| !token.is_empty())
+}
+
+pub async fn reset_password(
+    base_url: &str,
+    token: &str,
+    password: &str,
+    confirm_password: &str,
+) -> Result<()> {
+    let response = unauthenticated_client()?
+        .post(format!("{base_url}/auth/reset-password"))
+        .json(&serde_json::json!({
+            "token": token,
+            "password": password,
+            "confirmPassword": confirm_password,
+        }))
+        .send()
+        .await?;
+    crate::rest::ensure_success(response).await
+}
+
 pub async fn register(base_url: &str, values: &RegisterValues) -> Result<String> {
     let response = unauthenticated_client()?
         .post(format!("{base_url}/auth/register"))
@@ -317,13 +388,41 @@ pub async fn register(base_url: &str, values: &RegisterValues) -> Result<String>
     Ok(token.token)
 }
 
-pub async fn discord_auth_url(base_url: &str) -> Result<String> {
+pub async fn discord_auth_url(base_url: &str) -> Result<OauthStart> {
     let response = unauthenticated_client()?
-        .get(format!("{base_url}/auth/discord/url?client=desktop"))
+        .get(format!(
+            "{base_url}/auth/discord/url?client=desktop&verify=1"
+        ))
         .send()
         .await?;
-    let url: UrlResponse = crate::rest::read_json(response).await?;
-    Ok(url.url)
+    crate::rest::read_json(response).await
+}
+
+pub async fn exchange_discord_code(
+    base_url: &str,
+    code: &str,
+    state: &str,
+    verifier: &str,
+) -> Result<DiscordExchange> {
+    let response = unauthenticated_client()?
+        .post(format!("{base_url}/auth/discord/exchange"))
+        .json(&serde_json::json!({ "code": code, "state": state, "verifier": verifier }))
+        .send()
+        .await?;
+    crate::rest::read_json(response).await
+}
+
+pub async fn complete_connection(
+    base_url: &str,
+    callback: &ConnectionCallback,
+    verifier: &str,
+) -> Result<()> {
+    let response = unauthenticated_client()?
+        .post(format!("{base_url}/oauth/connections/complete"))
+        .json(&CompleteConnectionRequest { callback, verifier })
+        .send()
+        .await?;
+    crate::rest::ensure_success(response).await
 }
 
 pub async fn complete_discord_signup(
@@ -332,6 +431,7 @@ pub async fn complete_discord_signup(
     username: &str,
     global_name: Option<&str>,
     date_of_birth: &str,
+    verifier: &str,
 ) -> Result<String> {
     let response = unauthenticated_client()?
         .post(format!("{base_url}/auth/discord/complete"))
@@ -340,6 +440,7 @@ pub async fn complete_discord_signup(
             username,
             global_name,
             date_of_birth,
+            verifier,
         })
         .send()
         .await?;
@@ -350,6 +451,74 @@ pub async fn complete_discord_signup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_links_need_the_reset_path_and_a_token() {
+        assert_eq!(reset_token("/reset?token=abc"), Some("abc".to_owned()));
+        assert_eq!(
+            reset_token("/reset?x=1&token=a%2Bb#top"),
+            Some("a+b".to_owned())
+        );
+        assert_eq!(reset_token("/reset"), None);
+        assert_eq!(reset_token("/reset?token="), None);
+        assert_eq!(reset_token("/feed?token=abc"), None);
+    }
+
+    #[test]
+    fn discord_exchange_results_parse_like_the_server_sends_them() {
+        let parse = |json: &str| serde_json::from_str::<DiscordExchange>(json).unwrap();
+        assert_eq!(
+            parse(r#"{"result":"token","token":"abc","client":"desktop"}"#),
+            DiscordExchange::Token {
+                token: "abc".to_owned()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"result":"pending","pendingId":"p1","client":"desktop"}"#),
+            DiscordExchange::Pending {
+                pending_id: "p1".to_owned()
+            }
+        );
+        assert_eq!(
+            parse(r#"{"result":"linked","client":"desktop"}"#),
+            DiscordExchange::Linked
+        );
+        assert_eq!(
+            parse(r#"{"result":"import","guildId":"42","client":"desktop"}"#),
+            DiscordExchange::Import {
+                guild_id: "42".to_owned()
+            }
+        );
+        assert_eq!(
+            parse(
+                r#"{"result":"error","error":"email_exists","email":"a@b.c","client":"desktop"}"#
+            ),
+            DiscordExchange::Error {
+                error: "email_exists".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn connection_requests_put_the_verifier_next_to_the_callback() {
+        let callback = ConnectionCallback {
+            state: "app-1".to_owned(),
+            openid: BTreeMap::from([("openid.sig".to_owned(), "a+b=".to_owned())]),
+            ..ConnectionCallback::default()
+        };
+        let request = CompleteConnectionRequest {
+            callback: &callback,
+            verifier: "secret",
+        };
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            serde_json::json!({
+                "state": "app-1",
+                "openid": { "openid.sig": "a+b=" },
+                "verifier": "secret",
+            })
+        );
+    }
 
     fn valid_values() -> RegisterValues {
         RegisterValues {

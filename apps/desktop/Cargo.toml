@@ -47,8 +47,28 @@ tauri-winrt-notification.workspace = true
 windows-sys.workspace = true
 windows.workspace = true
 
-[target.'cfg(not(windows))'.dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 notify-rust.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-av-foundation.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-media.workspace = true
+objc2-core-video.workspace = true
+objc2-foundation.workspace = true
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-video.workspace = true
+gtk.workspace = true
+spellbook.workspace = true
+unicode-segmentation.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+webkit2gtk.workspace = true
+zbus.workspace = true
 
 [build-dependencies]
 embed-resource.workspace = true

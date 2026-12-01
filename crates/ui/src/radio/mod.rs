@@ -2,6 +2,7 @@ use gpui::{AnyElement, App, Div, ElementId, SharedString, Window, div, prelude::
 use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant, resolve_size};
 
 use crate::checkbox::resolve_checkbox_styles;
+use crate::focus_target::FocusTarget;
 use crate::use_theme::ActiveTheme;
 
 const SMALL_SIZE: f32 = 12.0;
@@ -65,11 +66,32 @@ impl Radio {
     }
 }
 
+const FOCUS_RING_WIDTH: f32 = 3.0;
+
 impl RenderOnce for Radio {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let props = self.props;
         let size = resolve_size(props.size, SMALL_SIZE, MEDIUM_SIZE, LARGE_SIZE);
         let styles = resolve_checkbox_styles(cx.theme(), props.color, props.variant, false);
+        let on_click: Option<crate::focus_target::ClickHandler> = self
+            .on_select
+            .filter(|_on_select| !props.disabled)
+            .map(|on_select| {
+                std::rc::Rc::new(
+                    move |_event: &gpui::ClickEvent, window: &mut Window, cx: &mut App| {
+                        on_select(window, cx)
+                    },
+                ) as crate::focus_target::ClickHandler
+            });
+        let focus_target = on_click
+            .is_some()
+            .then(|| FocusTarget::new(&self.id, window, cx));
+        let ring_color = resolve_checkbox_styles(cx.theme(), props.color, props.variant, true)
+            .background
+            .unwrap_or(styles.foreground);
+        let focus_ring = focus_target
+            .as_ref()
+            .and_then(|target| target.ring(ring_color, FOCUS_RING_WIDTH));
         let control_group = SharedString::from(format!("radio-{:?}", self.id));
         let hover_background = styles.hover_background;
         let active_background = styles.active_background;
@@ -88,6 +110,7 @@ impl RenderOnce for Radio {
             .when_some(styles.background, |control, background| {
                 control.bg(background)
             })
+            .when_some(focus_ring, |control, ring| control.shadow(vec![ring]))
             .group_hover(control_group.clone(), move |style| {
                 style.bg(hover_background)
             })
@@ -102,7 +125,6 @@ impl RenderOnce for Radio {
                         .bg(styles.foreground),
                 )
             });
-        let on_select = self.on_select;
         div()
             .id(self.id)
             .user_select_none()
@@ -120,9 +142,14 @@ impl RenderOnce for Radio {
                 self.label
                     .map(|label| div().ml(px(size * LABEL_GAP_RATIO)).child(label)),
             )
-            .when_some(on_select.filter(|_| !props.disabled), |root, on_select| {
-                root.on_click(move |_event, window, cx| on_select(window, cx))
+            .when_some(on_click.clone(), |root, on_click| {
+                root.on_click(move |event, window, cx| on_click(event, window, cx))
             })
+            .children(
+                focus_target
+                    .zip(on_click)
+                    .map(|(target, on_click)| target.element(on_click)),
+            )
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::profile::popout_composer::{PopoutComposer, PopoutMessageSubmitted};
 use mutualzz_i18n::{t, t_args};
 
 impl ChatView {
@@ -26,13 +27,6 @@ impl ChatView {
             return;
         }
         let display_name = display_name.unwrap_or_else(|| user.display_name().to_owned());
-        let (i_blocked, _they_blocked) = self.state.read(cx).block_direction(&user.id);
-        let placeholder = if i_blocked {
-            t("chat:composer.placeholder.blocked").to_owned()
-        } else {
-            t_args("chat:composer.placeholder.dm", &[("name", &display_name)])
-        };
-        let composer = cx.new(|cx| mutualzz_ui::InputState::new(cx).with_placeholder(placeholder));
         let is_self = self
             .state
             .read(cx)
@@ -44,6 +38,34 @@ impl ChatView {
                 user_id: user.id.clone(),
             });
         }
+        let space_id = match &self.selected_section {
+            Section::Space(space_id) => Some(space_id.clone()),
+            Section::DirectMessages => None,
+        };
+        if let Some(space_id) = space_id.as_deref() {
+            crate::stores::profile_store::resolve_space_view(
+                space_id,
+                &user.id,
+                &self.state,
+                &self.rest,
+                cx,
+            );
+        }
+        let composer = (!is_self).then(|| {
+            let rest = self.rest.clone();
+            let state = self.state.clone();
+            let space_id = space_id.clone();
+            cx.new(|cx| PopoutComposer::new(space_id, POPOUT_PRIORITY, rest, state, window, cx))
+        });
+        let composer_subscription = composer.as_ref().map(|composer| {
+            cx.subscribe_in(
+                composer,
+                window,
+                |chat, _composer, event: &PopoutMessageSubmitted, window, cx| {
+                    chat.send_popout_message(event.0.clone(), window, cx);
+                },
+            )
+        });
         crate::stores::profile_store::resolve(&user.id, &self.rest, cx);
         crate::stores::profile_store::resolve_connections(&user.id, &self.rest, cx);
         crate::stores::profile_store::resolve_recent_activities(&user.id, &self.rest, cx);
@@ -55,7 +77,7 @@ impl ChatView {
                 }
             }
         });
-        if !is_self {
+        if let Some(composer) = &composer {
             window.focus(&composer.focus_handle(cx), cx);
         }
         self.profile_popout = Some(ProfilePopoutState {
@@ -64,10 +86,14 @@ impl ChatView {
             anchor,
             placement,
             composer,
+            _composer_subscription: composer_subscription,
             opened_at: std::time::Instant::now(),
             expanded: false,
             recent_expanded: false,
             sending: false,
+            space_id,
+            show_main: false,
+            view_switch_focus: cx.focus_handle().tab_stop(true),
             _tick: tick,
         });
         cx.notify();
@@ -151,6 +177,15 @@ impl ChatView {
     ) -> Option<AnyElement> {
         let popout = self.profile_popout.as_ref()?;
         let user = popout.user.clone();
+        if let Some(space_id) = popout.space_id.as_deref() {
+            crate::stores::profile_store::resolve_space_view(
+                space_id,
+                &user.id,
+                &self.state,
+                &self.rest,
+                cx,
+            );
+        }
         let state = self.state.read(cx);
         let is_self = state
             .current_user
@@ -166,16 +201,46 @@ impl ChatView {
             );
         let connections = profile_store.connections(&user.id);
         let recent = profile_store.recent_activities(&user.id);
-        let scoped_theme = match &profile_view {
-            crate::stores::profile_store::ProfileView::Loaded(profile) if !restricted => profile
-                .theme
-                .as_ref()
-                .and_then(crate::contexts::profile_theme::build_profile_theme),
+        let main_profile = match &profile_view {
+            crate::stores::profile_store::ProfileView::Loaded(profile) => Some(*profile),
             _ => None,
         };
+        let space_view = crate::components::profile::shared::space_profile_view::space_profile_view(
+            &user.id,
+            popout.space_id.as_deref(),
+            popout.show_main,
+            main_profile,
+            state,
+            cx,
+        );
+        let shown_profile = space_view.merged_profile.as_ref().or(main_profile);
+        let scoped_theme = shown_profile
+            .filter(|_| !restricted)
+            .and_then(|profile| profile.theme.as_ref())
+            .and_then(crate::contexts::profile_theme::build_profile_theme);
+        let display_name = match space_view.nickname() {
+            Some(nickname) => nickname.to_owned(),
+            None if space_view.member.is_some() => user.display_name().to_owned(),
+            None => popout.display_name.clone(),
+        };
+        let avatar_hash_override = space_view.avatar_hash().map(str::to_owned);
+        let pronouns_override = space_view
+            .view_member()
+            .and_then(|member| member.pronouns.clone())
+            .filter(|pronouns| !pronouns.is_empty());
+        let open_page_space_id = popout
+            .space_id
+            .clone()
+            .filter(|_| space_view.member.is_some());
+        let view_switch_focus = popout.view_switch_focus.clone();
         let profile = match profile_view {
             crate::stores::profile_store::ProfileView::Loaded(profile) => {
-                PopoutProfile::Loaded(Box::new(profile.clone()))
+                PopoutProfile::Loaded(Box::new(
+                    space_view
+                        .merged_profile
+                        .clone()
+                        .unwrap_or_else(|| profile.clone()),
+                ))
             }
             crate::stores::profile_store::ProfileView::Restricted if !is_self => {
                 PopoutProfile::Restricted
@@ -188,22 +253,54 @@ impl ChatView {
         } else {
             summarize(state.presences.get(&user.id), false, &self.rest, cx)
         };
+        let switch_weak = cx.weak_entity();
+        let view_switch = space_view.space.as_ref().map(|space| {
+            crate::components::profile::shared::profile_view_switch_line::profile_view_switch_line(
+                crate::components::profile::shared::profile_view_switch_line::ProfileViewSwitchProps {
+                    id: SharedString::from(format!("popout-view-switch-{}", user.id)),
+                    space,
+                    showing_space: space_view.showing_space,
+                    focus_handle: &view_switch_focus,
+                    on_toggle: Rc::new(move |_window, cx| {
+                        let _ = switch_weak.update(cx, |chat, cx| {
+                            if let Some(popout) = chat.profile_popout.as_mut() {
+                                popout.show_main = !popout.show_main;
+                            }
+                            cx.notify();
+                        });
+                    }),
+                },
+                &self.rest,
+                cx,
+            )
+        });
         let anchor = popout.anchor;
+        let popout_composer = popout.composer.clone();
         let placement = popout.placement;
         let weak = cx.weak_entity();
         let toggle_weak = weak.clone();
         let recent_weak = weak.clone();
-        let send_weak = weak.clone();
         let open_page_weak = weak.clone();
         let open_page_user_id = user.id.clone();
         let open_page_username = user.username.clone();
+        let denied = i_blocked || user.has_flag(mutualzz_protocol::USER_FLAG_SYSTEM);
+        if let Some(composer) = &popout.composer {
+            let placeholder = if denied {
+                t("chat:composer.placeholder.blocked").to_owned()
+            } else {
+                t_args("chat:composer.placeholder.dm", &[("name", &display_name)])
+            };
+            let sending = popout.sending;
+            composer.update(cx, |composer, cx| {
+                composer.update_state(placeholder, denied, sending, cx);
+            });
+        }
         let props = PopoutProps {
             user: &user,
-            display_name: popout.display_name.clone(),
+            display_name,
             profile,
             summary,
             is_self,
-            deny_messaging: i_blocked || popout.sending,
             composer: popout.composer.clone(),
             connections,
             recent,
@@ -227,22 +324,22 @@ impl ChatView {
                     cx.notify();
                 });
             }),
-            on_send: Rc::new(move |content, window, cx| {
-                let _ =
-                    send_weak.update(cx, |chat, cx| chat.send_popout_message(content, window, cx));
-            }),
             on_open_profile_page: Some(Rc::new(move |window, cx| {
                 crate::stores::query_client::invalidate(&["profile", &open_page_user_id], cx);
                 let username = open_page_username.clone();
+                let space_id = open_page_space_id.clone();
                 let _ = open_page_weak.update(cx, |chat, cx| {
                     chat.close_profile_popout(cx);
                     chat.navigate(
-                        mutualzz_client::navigation::AppRoute::UserProfile(username),
+                        mutualzz_client::navigation::AppRoute::UserProfile(username, space_id),
                         window,
                         cx,
                     );
                 });
             })),
+            avatar_hash_override,
+            pronouns_override,
+            view_switch,
         };
         let rest = self.rest.clone();
         let card = mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {
@@ -263,6 +360,7 @@ impl ChatView {
             ),
         };
         let close_weak = weak;
+        let close_composer = popout_composer;
         Some(
             gpui::deferred(
                 gpui::anchored()
@@ -271,7 +369,16 @@ impl ChatView {
                     .snap_to_window()
                     .child(
                         div()
-                            .on_mouse_down_out(move |_event, _window, cx| {
+                            .on_mouse_down_out(move |event, _window, cx| {
+                                let is_over_overlay = close_composer
+                                    .as_ref()
+                                    .is_some_and(|composer| composer.read(cx).may_have_overlay(cx))
+                                    && mutualzz_ui::occluder_bounds(cx)
+                                        .iter()
+                                        .any(|bounds| bounds.contains(&event.position));
+                                if is_over_overlay {
+                                    return;
+                                }
                                 let _ =
                                     close_weak.update(cx, |chat, cx| chat.close_profile_popout(cx));
                             })

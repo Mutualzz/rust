@@ -6,9 +6,8 @@ use mutualzz_protocol::SpaceBan;
 
 use super::*;
 use crate::components::modals::space_action_confirm::SpaceConfirmAction;
-use crate::components::space_settings::{
-    SpaceSettingsEvent, SpaceSettingsModal, SpaceSettingsPage,
-};
+use crate::components::settings::state::guarded;
+use crate::components::space_settings::{SpaceSettingsEvent, SpaceSettingsModal};
 
 #[derive(Clone)]
 pub(super) struct RoleDeleteState {
@@ -26,7 +25,7 @@ pub(super) struct SpaceUnbanState {
 
 pub fn open_space_settings(
     space_id: String,
-    redirect_to: Option<SpaceSettingsPage>,
+    redirect_to: Option<String>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -42,7 +41,7 @@ impl ChatView {
     pub(super) fn show_space_settings(
         &mut self,
         space_id: String,
-        redirect_to: Option<SpaceSettingsPage>,
+        redirect_to: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -123,7 +122,7 @@ impl ChatView {
         if role_id == space_id {
             return;
         }
-        let Some(role_name) = self
+        let role = self
             .state
             .read(cx)
             .spaces
@@ -131,8 +130,12 @@ impl ChatView {
             .find(|space| space.id == space_id)
             .and_then(|space| space.roles.as_ref())
             .and_then(|roles| roles.iter().find(|role| role.id == role_id))
-            .map(|role| role.name.clone())
-        else {
+            .cloned();
+        let can_edit =
+            self.space_settings.as_ref().zip(role.as_ref()).is_some_and(
+                |((modal, _subscription), role)| modal.read(cx).can_edit_role(role, cx),
+            );
+        let Some(role_name) = role.map(|role| role.name).filter(|_name| can_edit) else {
             return;
         };
         let chat = cx.weak_entity();
@@ -325,12 +328,15 @@ impl ChatView {
             elements.push(
                 mutualzz_ui::Modal::new(
                     SharedString::from("space-settings-modal"),
-                    Rc::new(move |_window, cx| {
-                        let _ = close.update(cx, |chat, cx| {
-                            chat.close_space_settings();
-                            cx.notify();
-                        });
-                    }),
+                    guarded(
+                        modal.read(cx).settings(),
+                        Rc::new(move |_window, cx| {
+                            let _ = close.update(cx, |chat, cx| {
+                                chat.close_space_settings();
+                                cx.notify();
+                            });
+                        }),
+                    ),
                     modal.clone(),
                 )
                 .show_close_button(false)
@@ -342,12 +348,15 @@ impl ChatView {
             elements.push(
                 mutualzz_ui::Modal::new(
                     SharedString::from("channel-settings-modal"),
-                    Rc::new(move |_window, cx| {
-                        let _ = close.update(cx, |chat, cx| {
-                            chat.channel_settings = None;
-                            cx.notify();
-                        });
-                    }),
+                    guarded(
+                        modal.read(cx).settings(),
+                        Rc::new(move |_window, cx| {
+                            let _ = close.update(cx, |chat, cx| {
+                                chat.channel_settings = None;
+                                cx.notify();
+                            });
+                        }),
+                    ),
                     modal.clone(),
                 )
                 .show_close_button(false)

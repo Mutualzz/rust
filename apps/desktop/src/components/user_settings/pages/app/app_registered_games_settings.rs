@@ -27,6 +27,9 @@ use crate::components::button;
 use crate::components::icon_button;
 use crate::components::paper::{self, paper};
 use crate::components::presence::activity_icon::igdb_icon_url;
+use crate::components::user_settings::settings_field::{
+    settings_section, settings_section_described,
+};
 use crate::main_process::process_cache::{scan_named_processes, scan_windowed_processes};
 use crate::stores::game_icon_store;
 use crate::stores::game_store::{GameStore, PlayedUpdate};
@@ -37,8 +40,7 @@ const THUMB_RADIUS: f32 = 8.0;
 const THUMB_TINT_ALPHA: u8 = 51;
 const THUMB_ICON_SIZE: f32 = 18.0;
 const PLAYING_TINT_ALPHA: u8 = 34;
-const SECTION_TITLE_SIZE: f32 = 20.0;
-const SECTION_RADIUS: f32 = 10.0;
+
 const ROW_RADIUS: f32 = 8.0;
 const OFFICIAL_ICON_SIZE: f32 = 16.0;
 const POPOVER_MIN_WIDTH: f32 = 300.0;
@@ -383,6 +385,7 @@ fn share_button(game_id: &str, share: bool, cx: &App) -> AnyElement {
                 ..icon_button::default_props(cx)
             },
         )
+        .aria_label(t("settings:registeredGames.toggleShare"))
         .on_click(move |_event, window, cx| {
             cx.update_global::<GameStore, _>(|store, _cx| store.set_share(&toggle_id, !share));
             crate::stores::presence_refresh::request(cx);
@@ -409,6 +412,7 @@ fn remove_button(game_id: &str, cx: &App) -> AnyElement {
                 ..icon_button::default_props(cx)
             },
         )
+        .aria_label(t("settings:registeredGames.remove"))
         .on_click(move |_event, window, cx| {
             cx.update_global::<GameStore, _>(|store, _cx| store.remove_custom_game(&remove_id));
             crate::stores::presence_refresh::request(cx);
@@ -416,21 +420,6 @@ fn remove_button(game_id: &str, cx: &App) -> AnyElement {
         }),
     )
     .into_any_element()
-}
-
-fn section_paper(gap: f32, cx: &App) -> mutualzz_ui::Surface {
-    paper(
-        PaperProps {
-            variant: PaperVariant::Outlined,
-            ..PaperProps::default()
-        },
-        cx,
-    )
-    .flex_col()
-    .rounded(px(SECTION_RADIUS))
-    .py(theme_spacing(2.5))
-    .px(theme_spacing(4.0))
-    .gap(theme_spacing(gap))
 }
 
 fn add_popover(state: &Entity<RegisteredGamesState>, cx: &App) -> Option<AnyElement> {
@@ -751,75 +740,66 @@ pub fn app_registered_games_settings(
             }),
         );
 
-    let current_section = section_paper(2.0, cx)
-        .when(current_rows.is_empty(), |section| {
-            section.child(
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .text_color(muted)
-                    .child(t("settings:registeredGames.noCurrentGame")),
-            )
-        })
-        .children(current_rows)
-        .child(
+    let mut current_children: Vec<AnyElement> = if current_rows.is_empty() {
+        vec![
             div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(theme_spacing(0.5))
                 .typography(TypographyLevel::BodySm)
                 .text_color(muted)
-                .child(t("settings:registeredGames.notSeeing"))
-                .child(add_link),
-        );
-
-    let added_section = section_paper(1.5, cx)
-        .when(added_rows.is_empty(), |section| {
-            section.child(
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .text_color(muted)
-                    .child(t("settings:registeredGames.empty")),
-            )
-        })
-        .children(added_rows);
+                .child(t("settings:registeredGames.noCurrentGame"))
+                .into_any_element(),
+        ]
+    } else {
+        vec![
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme_spacing(1.0))
+                .children(current_rows)
+                .into_any_element(),
+        ]
+    };
+    current_children.push(
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(theme_spacing(0.5))
+            .typography(TypographyLevel::BodySm)
+            .text_color(muted)
+            .child(t("settings:registeredGames.notSeeing"))
+            .child(add_link)
+            .into_any_element(),
+    );
+    let added_children: Vec<AnyElement> = if added_rows.is_empty() {
+        vec![
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(muted)
+                .child(t("settings:registeredGames.empty"))
+                .into_any_element(),
+        ]
+    } else {
+        added_rows
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .collect()
+    };
 
     div()
         .flex()
         .flex_col()
         .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.5))
-                .child(
-                    div()
-                        .text_size(px(SECTION_TITLE_SIZE))
-                        .child(t("settings:registeredGames.currentGame")),
-                )
-                .child(current_section),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.5))
-                .child(
-                    div()
-                        .text_size(px(SECTION_TITLE_SIZE))
-                        .child(t("settings:registeredGames.addedGames")),
-                )
-                .child(
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .text_color(muted)
-                        .child(t("settings:registeredGames.addedGamesDescription")),
-                )
-                .child(added_section),
-        )
+        .child(settings_section(
+            &t("settings:registeredGames.currentGame"),
+            current_children,
+            cx,
+        ))
+        .child(settings_section_described(
+            &t("settings:registeredGames.addedGames"),
+            Some(&t("settings:registeredGames.addedGamesDescription")),
+            added_children,
+            cx,
+        ))
         .children(add_popover(&state, cx))
 }

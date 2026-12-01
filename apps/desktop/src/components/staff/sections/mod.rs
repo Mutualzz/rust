@@ -3,7 +3,11 @@ pub mod audit;
 pub mod flags;
 pub mod info;
 pub mod notes;
+pub mod reports;
 pub mod sessions;
+pub mod space_actions;
+pub mod space_flags;
+pub mod space_info;
 
 use std::rc::Rc;
 

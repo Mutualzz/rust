@@ -1,4 +1,4 @@
-use gpui::{App, ObjectFit, SharedString, div, img, prelude::*, px};
+use gpui::{AnyElement, App, ObjectFit, SharedString, div, img, prelude::*, px, relative};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::TypographyLevel;
 
@@ -61,6 +61,42 @@ pub fn space_icon(
                     .text_color(text_primary)
                     .child(as_acronym(name)),
             ),
+    }
+}
+
+pub fn small_space_icon(
+    name: &str,
+    icon_url: Option<String>,
+    size: f32,
+    radius: f32,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let icon = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .size(px(size))
+        .rounded(px(radius));
+    match icon_url {
+        Some(icon_url) => icon
+            .child(
+                img(icon_url)
+                    .rounded(px(radius))
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+            .into_any_element(),
+        None => icon
+            .border_1()
+            .border_color(theme.colors.primary)
+            .text_size(px(size / 2.0))
+            .line_height(relative(1.0))
+            .text_color(theme.typography.colors.primary)
+            .child(as_acronym(name))
+            .into_any_element(),
     }
 }
 

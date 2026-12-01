@@ -1,10 +1,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AnyView, AnyWindowHandle, Context, Entity, FontWeight, IntoElement, Render,
-    WeakEntity, Window, div, prelude::*,
+    AnyElement, AnyView, AnyWindowHandle, Context, Entity, IntoElement, Render, WeakEntity, Window,
+    div, img, prelude::*, px,
 };
-use gpui_phosphor::IconName;
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::staff::{
     StaffPage, StaffSection, StaffUser, has_user_flag, user_display_name,
@@ -15,7 +14,7 @@ use mutualzz_protocol::User;
 use mutualzz_ui::{ActiveTheme, ModalCloseHandler, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, breakpoint_for_width, theme_spacing};
 
-use super::{navigate_staff, staff_scroll_paper};
+use super::{navigate_staff, staff_detail_paper};
 use crate::components::modals::staff_user_delete_confirm::{
     StaffUserDeleteConfirm, StaffUserDeleteConfirmProps,
 };
@@ -24,19 +23,25 @@ use crate::components::modals::staff_user_force_logout_confirm::StaffUserForceLo
 use crate::components::modals::staff_user_restrict_confirm::StaffUserRestrictConfirm;
 use crate::components::modals::staff_user_set_password_confirm::StaffUserSetPasswordConfirm;
 use crate::components::modals::staff_user_warn_confirm::StaffUserWarnConfirm;
-use crate::components::skeletons::page_skeletons::staff_user_skeleton;
+use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
 use crate::components::staff::sections::actions::StaffUserActionsSection;
-use crate::components::staff::sections::audit::StaffUserAuditSection;
+use crate::components::staff::sections::audit::StaffAuditSection;
 use crate::components::staff::sections::flags::StaffUserFlagsSection;
 use crate::components::staff::sections::info::StaffUserInfoSection;
-use crate::components::staff::sections::notes::StaffUserNotesSection;
+use crate::components::staff::sections::notes::StaffNotes;
+use crate::components::staff::sections::reports::{StaffReportTarget, StaffReportsSection};
 use crate::components::staff::sections::sessions::StaffUserSessionsSection;
 use crate::components::staff::sections::{StaffModalOpener, StaffUserModalRequest};
-use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
-use crate::components::staff::staff_user_sidebar::{StaffUserSidebarProps, staff_user_sidebar};
-use crate::components::staff::{StaffDone, StaffUserUpdated};
+use crate::components::staff::staff_panel_header::{
+    StaffBack, StaffPanelHeaderProps, staff_panel_header,
+};
+use crate::components::staff::staff_section_tabs::staff_section_tabs;
+use crate::components::staff::{StaffDone, StaffUserUpdated, muted_text};
 use crate::routes::authenticated::ChatView;
 use crate::stores::query_client;
+
+const HEADER_AVATAR_SIZE: f32 = 32.0;
+const SKELETON_COUNT: usize = 4;
 
 fn user_key(user_id: &str) -> QueryKey {
     QueryKey::new(["staff-user".to_owned(), user_id.to_owned()])
@@ -47,8 +52,9 @@ enum SectionView {
     Flags(Entity<StaffUserFlagsSection>),
     Actions(Entity<StaffUserActionsSection>),
     Sessions(Entity<StaffUserSessionsSection>),
-    Notes(Entity<StaffUserNotesSection>),
-    Audit(Entity<StaffUserAuditSection>),
+    Notes(Entity<StaffNotes>),
+    Reports(Entity<StaffReportsSection>),
+    Audit(Entity<StaffAuditSection>),
 }
 
 impl SectionView {
@@ -59,6 +65,7 @@ impl SectionView {
             SectionView::Actions(_) => StaffSection::Actions,
             SectionView::Sessions(_) => StaffSection::Sessions,
             SectionView::Notes(_) => StaffSection::Notes,
+            SectionView::Reports(_) => StaffSection::Reports,
             SectionView::Audit(_) => StaffSection::Audit,
         }
     }
@@ -70,6 +77,7 @@ impl SectionView {
             SectionView::Actions(view) => view.clone().into_any_element(),
             SectionView::Sessions(view) => view.clone().into_any_element(),
             SectionView::Notes(view) => view.clone().into_any_element(),
+            SectionView::Reports(view) => view.clone().into_any_element(),
             SectionView::Audit(view) => view.clone().into_any_element(),
         }
     }
@@ -141,6 +149,7 @@ impl StaffUserPage {
     }
 
     fn handle_hard_deleted(&mut self, cx: &mut Context<Self>) {
+        query_client::remove(&["staff-user", &self.user_id], cx);
         query_client::invalidate(&["staff-all-actions"], cx);
         let chat = self.chat.clone();
         let _ = self.window_handle.update(cx, |_root, window, cx| {
@@ -334,11 +343,23 @@ impl StaffUserPage {
                     StaffSection::Sessions => SectionView::Sessions(cx.new(|cx| {
                         StaffUserSessionsSection::new(rest, user_id, protected_target, cx)
                     })),
-                    StaffSection::Notes => SectionView::Notes(
-                        cx.new(|cx| StaffUserNotesSection::new(rest, user_id, cx)),
-                    ),
+                    StaffSection::Notes => {
+                        SectionView::Notes(cx.new(|cx| StaffNotes::for_user(rest, user_id, cx)))
+                    }
+                    StaffSection::Reports => {
+                        let chat = self.chat.clone();
+                        SectionView::Reports(cx.new(|cx| {
+                            StaffReportsSection::new(
+                                StaffReportTarget::User(user_id),
+                                Rc::new(move |report_id, window, cx| {
+                                    navigate_staff(&chat, StaffPage::Report(report_id), window, cx);
+                                }),
+                                cx,
+                            )
+                        }))
+                    }
                     StaffSection::Audit => SectionView::Audit(
-                        cx.new(|cx| StaffUserAuditSection::new(rest, user_id, cx)),
+                        cx.new(|cx| StaffAuditSection::for_user(rest, user_id, cx)),
                     ),
                 });
             return;
@@ -356,103 +377,103 @@ impl StaffUserPage {
             Some(SectionView::Sessions(view)) => {
                 view.update(cx, |section, _cx| section.sync(protected_target))
             }
-            Some(SectionView::Notes(_)) | Some(SectionView::Audit(_)) | None => {}
+            Some(SectionView::Notes(_))
+            | Some(SectionView::Reports(_))
+            | Some(SectionView::Audit(_))
+            | None => {}
         }
     }
 }
 
 impl Render for StaffUserPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let breakpoint = breakpoint_for_width(f32::from(window.viewport_size().width));
         let key = user_key(&self.user_id);
         let state = query_client::state(&key, cx);
-        let Some(user) = query_client::data::<StaffUser>(&key, cx).cloned() else {
-            if state.error.is_some() && !state.is_fetching {
-                return div()
-                    .flex()
-                    .flex_1()
-                    .size_full()
-                    .justify_center()
-                    .items_center()
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodyMd)
-                            .text_color(cx.theme().typography.colors.secondary)
-                            .child(t("settings:profile.viewer.userNotFound")),
-                    )
-                    .into_any_element();
-            }
-            return staff_user_skeleton();
-        };
-
-        let viewer = self
-            .chat
-            .upgrade()
-            .and_then(|chat| chat.read(cx).current_user(cx));
-        self.sync_section(&user, viewer.as_ref(), window, cx);
-
-        let breakpoint = breakpoint_for_width(f32::from(window.viewport_size().width));
+        let user = query_client::data::<StaffUser>(&key, cx).cloned();
         let muted = cx.theme().typography.colors.muted;
-        let section_page = cx.weak_entity();
         let back_chat = self.chat.clone();
-        let header_chat = self.chat.clone();
-        let avatar_url =
-            self.rest
-                .user_avatar_url(&user.user, DefaultAvatarVersion::Light, 256, true);
-
-        div()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .size_full()
-            .overflow_hidden()
-            .child(staff_user_sidebar(
-                StaffUserSidebarProps {
-                    user: user.clone(),
-                    avatar_url,
-                    section: self.section,
-                    on_section_change: Rc::new(move |section, _window, cx| {
-                        let _ = section_page.update(cx, |page, cx| page.set_section(section, cx));
-                    }),
+        let header = staff_panel_header(
+            StaffPanelHeaderProps {
+                title: user
+                    .as_ref()
+                    .map_or_else(
+                        || t("staff:nav.users"),
+                        |user| user_display_name(&user.user).to_owned(),
+                    )
+                    .into(),
+                icon: user.as_ref().map(|user| {
+                    img(self.rest.user_avatar_url(
+                        &user.user,
+                        DefaultAvatarVersion::Light,
+                        256,
+                        true,
+                    ))
+                    .size(px(HEADER_AVATAR_SIZE))
+                    .rounded_full()
+                    .into_any_element()
+                }),
+                title_decorator: user.as_ref().map(|user| {
+                    div()
+                        .typography(TypographyLevel::BodySm)
+                        .text_color(muted)
+                        .whitespace_nowrap()
+                        .child(format!("@{}", user.user.username))
+                        .into_any_element()
+                }),
+                back: Some(StaffBack {
+                    label: t("staff:nav.lookup").into(),
                     on_back: Rc::new(move |window, cx| {
                         navigate_staff(&back_chat, StaffPage::Home, window, cx);
                     }),
-                },
-                cx,
-            ))
-            .child(
+                }),
+                trailing: None,
+            },
+            window,
+            cx,
+        );
+
+        let body = match user.filter(|_| !state.is_error()) {
+            Some(user) => {
+                let viewer = self
+                    .chat
+                    .upgrade()
+                    .and_then(|chat| chat.read(cx).current_user(cx));
+                self.sync_section(&user, viewer.as_ref(), window, cx);
+                let section_page = cx.weak_entity();
+                let tabs = staff_section_tabs(
+                    &StaffSection::USER,
+                    self.section,
+                    Rc::new(move |section, _window, cx| {
+                        let _ = section_page.update(cx, |page, cx| page.set_section(section, cx));
+                    }),
+                );
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
-                    .h_full()
-                    .min_w_0()
-                    .child(staff_panel_header(
-                        StaffPanelHeaderProps {
-                            title: user_display_name(&user.user).to_owned().into(),
-                            icon: IconName::User,
-                            back_label: t("staff:title").into(),
-                            on_back: Rc::new(move |window, cx| {
-                                navigate_staff(&header_chat, StaffPage::Home, window, cx);
-                            }),
-                            trailing: None,
-                        },
-                        window,
-                        cx,
-                    ))
-                    .child(
-                        staff_scroll_paper("staff-user-scroll", breakpoint, false, cx)
-                            .gap(theme_spacing(1.5))
-                            .child(
-                                div()
-                                    .typography(TypographyLevel::BodySm)
-                                    .text_color(muted)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t(self.section.title_key())),
-                            )
-                            .children(self.section_view.as_ref().map(SectionView::element)),
-                    ),
+                    .gap(theme_spacing(3.0))
+                    .child(tabs)
+                    .children(self.section_view.as_ref().map(SectionView::element))
+                    .into_any_element()
+            }
+            None if state.is_loading() => list_skeleton(
+                "staff-user-skeleton",
+                SKELETON_COUNT,
+                ListRowSkeletonProps::default(),
+                cx,
             )
+            .into_any_element(),
+            None => muted_text(t("settings:profile.viewer.userNotFound"), cx).into_any_element(),
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .size_full()
+            .min_w_0()
+            .child(header)
+            .child(staff_detail_paper("staff-user-scroll", breakpoint, cx).child(body))
             .children(self.modal.clone())
-            .into_any_element()
     }
 }

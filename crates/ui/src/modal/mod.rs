@@ -111,6 +111,7 @@ impl RenderOnce for Modal {
         if !focus.read(cx).focused_once {
             window.focus(&focus_handle, cx);
             focus.update(cx, |focus, _cx| focus.focused_once = true);
+            crate::focus_target::register_trap(&focus_handle, cx);
         }
 
         let close_styles = resolve_button_container_styles(
@@ -129,6 +130,7 @@ impl RenderOnce for Modal {
         let disable_escape_key_down = self.disable_escape_key_down;
         let escape_close = self.on_close.clone();
         let backdrop_close = self.on_close.clone();
+        let key_close = self.on_close.clone();
         let button_close = self.on_close;
 
         deferred(
@@ -138,6 +140,7 @@ impl RenderOnce for Modal {
                     .track_focus(&focus_handle)
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
                         if event.keystroke.key == "escape" && !disable_escape_key_down {
+                            cx.stop_propagation();
                             escape_close(window, cx);
                         }
                     })
@@ -219,6 +222,13 @@ impl RenderOnce for Modal {
                                             None => style,
                                         })
                                         .child("✕")
+                                        .child(
+                                            crate::KeyTarget::new("modal-close-key")
+                                                .radius(px(CLOSE_BUTTON_RADIUS))
+                                                .on_click(move |_event, window, cx| {
+                                                    key_close(window, cx)
+                                                }),
+                                        )
                                         .on_click(move |_event, window, cx| {
                                             button_close(window, cx)
                                         }),

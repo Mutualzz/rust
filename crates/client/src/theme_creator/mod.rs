@@ -99,45 +99,6 @@ impl ThemeCreatorLoadedType {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThemeCreatorFilter {
-    Light,
-    Dark,
-    Adaptive,
-    Normal,
-    Gradient,
-}
-
-impl ThemeCreatorFilter {
-    pub const ALL: [Self; 5] = [
-        Self::Light,
-        Self::Dark,
-        Self::Adaptive,
-        Self::Normal,
-        Self::Gradient,
-    ];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Light => "settings:themeCreator.filters.light",
-            Self::Dark => "settings:themeCreator.filters.dark",
-            Self::Adaptive => "settings:themeCreator.filters.adaptive",
-            Self::Normal => "settings:themeCreator.filters.normal",
-            Self::Gradient => "settings:themeCreator.filters.gradient",
-        }
-    }
-
-    fn matches(self, theme: &ApiTheme) -> bool {
-        match self {
-            Self::Light => theme.kind == "light",
-            Self::Dark => theme.kind == "dark",
-            Self::Normal => theme.style == "normal",
-            Self::Gradient => theme.style == "gradient",
-            Self::Adaptive => theme.adaptive,
-        }
-    }
-}
-
 pub fn base_theme(prefers_dark: bool) -> ApiTheme {
     let json = if prefers_dark {
         base_themes::BASE_DARK_THEME_JSON
@@ -192,16 +153,6 @@ fn typography_payload(theme: &ApiTheme) -> serde_json::Value {
         typography["levels"] = serde_json::json!(levels);
     }
     typography
-}
-
-pub fn filter_themes<'themes>(
-    themes: impl IntoIterator<Item = &'themes ApiTheme>,
-    filters: &[ThemeCreatorFilter],
-) -> Vec<&'themes ApiTheme> {
-    themes
-        .into_iter()
-        .filter(|theme| filters.is_empty() || filters.iter().any(|filter| filter.matches(theme)))
-        .collect()
 }
 
 pub fn sort_themes(mut themes: Vec<&ApiTheme>) -> Vec<&ApiTheme> {
@@ -274,7 +225,6 @@ pub fn background_file(path: &std::path::Path) -> anyhow::Result<crate::AvatarFi
 pub struct ThemeCreatorState {
     pub current_page: ThemeCreatorPage,
     pub values: ApiTheme,
-    pub filters: Vec<ThemeCreatorFilter>,
     pub loaded_type: ThemeCreatorLoadedType,
     pub errors: HashMap<String, String>,
     pub user_interacted: bool,
@@ -296,7 +246,6 @@ impl ThemeCreatorState {
             current_page: ThemeCreatorPage::Details,
             baseline: values.clone(),
             values,
-            filters: Vec::new(),
             loaded_type: ThemeCreatorLoadedType::Default,
             errors: HashMap::new(),
             user_interacted: false,
@@ -308,6 +257,19 @@ impl ThemeCreatorState {
             future: Vec::new(),
             last_change_at: None,
             prefers_dark,
+        }
+    }
+
+    pub fn set_prefers_dark(&mut self, prefers_dark: bool) {
+        if self.prefers_dark == prefers_dark {
+            return;
+        }
+        let is_untouched = self.values == blank_theme(self.prefers_dark) && !self.is_dirty();
+        self.prefers_dark = prefers_dark;
+        if is_untouched {
+            self.clear_history();
+            self.values = blank_theme(prefers_dark);
+            self.mark_saved();
         }
     }
 
@@ -482,15 +444,6 @@ impl ThemeCreatorState {
         self.mark_saved();
     }
 
-    pub fn toggle_filter(&mut self, filter: ThemeCreatorFilter) {
-        match self.filters.iter().position(|existing| *existing == filter) {
-            Some(index) => {
-                self.filters.remove(index);
-            }
-            None => self.filters.push(filter),
-        }
-    }
-
     pub fn set_pending_background(&mut self, path: Option<PathBuf>) {
         self.pending_background = path.map(|path| PendingBackground { path });
         self.clear_background_image = false;
@@ -655,26 +608,18 @@ mod tests {
     }
 
     #[test]
-    fn filters_match_any_and_sort_puts_base_themes_first() {
-        let themes = vec![
+    fn sort_puts_base_themes_first() {
+        let themes = [
             named("Zeta", "3", "dark", "gradient", false),
             named("Light", "baseLight", "light", "normal", false),
             named("alpha", "4", "light", "normal", true),
             named("Dark", "baseDark", "dark", "normal", false),
         ];
-        let sorted: Vec<&str> = sort_themes(filter_themes(&themes, &[]))
+        let sorted: Vec<&str> = sort_themes(themes.iter().collect())
             .into_iter()
             .map(|theme| theme.id.as_str())
             .collect();
         assert_eq!(sorted, ["baseDark", "baseLight", "4", "3"]);
-        let filtered: Vec<&str> = filter_themes(
-            &themes,
-            &[ThemeCreatorFilter::Gradient, ThemeCreatorFilter::Adaptive],
-        )
-        .into_iter()
-        .map(|theme| theme.id.as_str())
-        .collect();
-        assert_eq!(filtered, ["3", "4"]);
     }
 
     #[test]
@@ -779,6 +724,20 @@ mod tests {
         state.reset_to_base_theme();
         assert!(!state.is_dirty());
         assert_eq!(state.values.id, "");
+    }
+
+    #[test]
+    fn an_untouched_draft_follows_the_system_theme() {
+        let mut state = ThemeCreatorState::new(false);
+        state.set_prefers_dark(true);
+        assert_eq!(state.values, blank_theme(true));
+        assert!(!state.is_dirty());
+        state.update_values(|values| values.name = "Edited".to_owned());
+        state.set_prefers_dark(false);
+        assert_eq!(state.values.name, "Edited");
+        assert!(state.is_dirty());
+        state.reset_to_base_theme();
+        assert_eq!(state.values, blank_theme(false));
     }
 
     #[test]

@@ -1,24 +1,16 @@
-use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*};
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
 use mutualzz_i18n::t;
-use mutualzz_ui::{
-    ActiveTheme, IconButton, IconButtonProps, StyledTypography, Tooltip, TooltipProps,
-};
-use mutualzz_ui_core::{
-    Size, SizeValue, Theme, ThemeStyle, TypographyLevel, Variant, theme_spacing,
-};
+use mutualzz_ui::{IconButton, IconButtonProps, StyledTypography, Tooltip, TooltipProps};
+use mutualzz_ui_core::{Size, SizeValue, Theme, TypographyLevel, Variant, theme_spacing};
 
-use super::{SIDEBAR_WIDTH, SpaceSettingsModal};
+use super::SpaceSettingsModal;
 use crate::components::icon_button;
-use crate::components::user_settings::pages::app::app_appearance_settings::{
-    BASE_DARK_ID, BASE_LIGHT_ID, blob_grid, color_circle, grid_layout, section_divider, theme_blob,
-    theme_tooltip,
-};
-use crate::stores::theme_store::{build_custom_theme, built_in_themes};
-
-const PAGE_MAX_WIDTH: f32 = 720.0;
-const MODAL_WIDTH_FRACTION: f32 = 0.6;
+use crate::components::settings::settings_card::settings_card;
+use crate::components::settings::settings_modal_frame::settings_page_width;
+use crate::components::theme_list::{ThemeList, ThemeListProps};
+use crate::stores::theme_store::build_custom_theme;
 
 impl SpaceSettingsModal {
     pub(super) fn ensure_space_themes(&mut self, cx: &mut Context<Self>) {
@@ -74,34 +66,7 @@ impl SpaceSettingsModal {
         .detach();
     }
 
-    fn space_theme_blob(
-        &self,
-        theme: &Theme,
-        active_id: Option<&str>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let selected = active_id == Some(theme.id.as_ref());
-        let theme_id = theme.id.to_string();
-        let modal = cx.weak_entity();
-        let pending = self.setting_space_theme;
-        theme_blob(
-            SharedString::from(format!("space-theme-{}", theme.id)),
-            color_circle(theme.colors.background),
-            theme_tooltip(theme),
-            selected.then_some(IconName::Check),
-            move |_window, cx| {
-                if selected || pending {
-                    return;
-                }
-                let theme_id = theme_id.clone();
-                let _ = modal.update(cx, |modal, cx| modal.set_space_theme(Some(theme_id), cx));
-            },
-            cx,
-        )
-    }
-
     pub(super) fn theme_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().typography.colors.muted;
         let (active_id, custom_themes) = {
             let state = self.client_state.read(cx);
             (
@@ -114,50 +79,29 @@ impl SpaceSettingsModal {
                     .collect::<Vec<Theme>>(),
             )
         };
-        let available = (f32::from(window.viewport_size().width) * MODAL_WIDTH_FRACTION
-            - SIDEBAR_WIDTH
-            - f32::from(theme_spacing(3.0)) * 2.0)
-            .min(PAGE_MAX_WIDTH);
-        let layout = grid_layout(available);
-        let themes = built_in_themes();
-        let default_blobs: Vec<AnyElement> = [BASE_DARK_ID, BASE_LIGHT_ID]
-            .iter()
-            .filter_map(|id| themes.iter().find(|theme| theme.id.as_ref() == *id))
-            .map(|theme| self.space_theme_blob(theme, active_id.as_deref(), cx))
-            .collect();
-        let color_themes: Vec<&Theme> = themes
-            .iter()
-            .filter(|theme| theme.id.as_ref() != BASE_DARK_ID && theme.id.as_ref() != BASE_LIGHT_ID)
-            .collect();
-        let normal_blobs: Vec<AnyElement> = color_themes
-            .iter()
-            .filter(|theme| theme.style == ThemeStyle::Normal)
-            .map(|theme| self.space_theme_blob(theme, active_id.as_deref(), cx))
-            .collect();
-        let gradient_blobs: Vec<AnyElement> = color_themes
-            .iter()
-            .filter(|theme| theme.style == ThemeStyle::Gradient)
-            .map(|theme| self.space_theme_blob(theme, active_id.as_deref(), cx))
-            .collect();
-        let custom_blobs: Vec<AnyElement> = custom_themes
-            .iter()
-            .map(|theme| self.space_theme_blob(theme, active_id.as_deref(), cx))
-            .collect();
-        let section =
-            |label: &str, id: &'static str, blobs: Vec<AnyElement>, cx: &mut Context<Self>| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(section_divider(label, cx))
-                    .child(blob_grid(id, blobs, &layout, false))
-            };
-        let clear_disabled = self.setting_space_theme || active_id.is_none();
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme_spacing(3.0))
-            .w_full()
-            .max_w(px(PAGE_MAX_WIDTH))
+        let available = settings_page_width(window) - f32::from(theme_spacing(4.0)) * 2.0;
+        let select_modal = cx.weak_entity();
+        let selected_id = active_id.clone();
+        let themes = ThemeList(ThemeListProps {
+            id: "space-themes",
+            width: available,
+            max_height: None,
+            selected_id: active_id,
+            none_label: t("space:theme.clear"),
+            none_theme: None,
+            custom_themes,
+            custom_label: t("space:theme.spaceThemes"),
+            custom_empty_label: Some(t("space:theme.noCustomThemes")),
+            on_select: std::rc::Rc::new(move |theme_id, _window, cx| {
+                if theme_id == selected_id {
+                    return;
+                }
+                let _ = select_modal.update(cx, |modal, cx| modal.set_space_theme(theme_id, cx));
+            }),
+            on_delete: None,
+        });
+        settings_card(cx)
+            .gap(theme_spacing(2.5))
             .child(
                 div()
                     .flex()
@@ -166,8 +110,9 @@ impl SpaceSettingsModal {
                     .items_center()
                     .child(
                         div()
-                            .typography(TypographyLevel::BodySm)
-                            .child(t("space:theme.description")),
+                            .typography(TypographyLevel::BodyLg)
+                            .font_weight(FontWeight::BOLD)
+                            .child(t("settings:appearance.themes")),
                     )
                     .child(
                         div()
@@ -175,32 +120,6 @@ impl SpaceSettingsModal {
                             .flex_row()
                             .items_center()
                             .gap(theme_spacing(2.5))
-                            .child(
-                                Tooltip::new(
-                                    "space-theme-clear-tooltip",
-                                    TooltipProps {
-                                        placement: mutualzz_ui::TooltipPlacement::Top,
-                                        ..crate::components::tooltip::props(t("space:theme.clear"))
-                                    },
-                                )
-                                .child(
-                                    IconButton::new(
-                                        "space-theme-clear",
-                                        Icon::new(IconName::ArrowClockwise).weight(Weight::Fill),
-                                        IconButtonProps {
-                                            size: SizeValue::Size(Size::Sm),
-                                            variant: Variant::Soft,
-                                            disabled: clear_disabled,
-                                            ..icon_button::default_props(cx)
-                                        },
-                                    )
-                                    .on_click(cx.listener(
-                                        |modal, _event, _window, cx| {
-                                            modal.set_space_theme(None, cx)
-                                        },
-                                    )),
-                                ),
-                            )
                             .child(
                                 Tooltip::new(
                                     "space-theme-create-tooltip",
@@ -230,52 +149,7 @@ impl SpaceSettingsModal {
                             ),
                     ),
             )
-            .child(section(
-                &t("settings:appearance.defaultThemes"),
-                "space-default-themes",
-                default_blobs,
-                cx,
-            ))
-            .when(!normal_blobs.is_empty(), |column| {
-                column.child(section(
-                    &t("settings:appearance.normal"),
-                    "space-normal-themes",
-                    normal_blobs,
-                    cx,
-                ))
-            })
-            .when(!gradient_blobs.is_empty(), |column| {
-                column.child(section(
-                    &t("settings:appearance.gradient"),
-                    "space-gradient-themes",
-                    gradient_blobs,
-                    cx,
-                ))
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(section_divider(&t("space:theme.spaceThemes"), cx))
-                    .when(custom_blobs.is_empty(), |column| {
-                        column.child(
-                            div()
-                                .typography(TypographyLevel::BodySm)
-                                .text_color(muted)
-                                .px(theme_spacing(3.0))
-                                .py(theme_spacing(2.0))
-                                .child(t("space:theme.noCustomThemes")),
-                        )
-                    })
-                    .when(!custom_blobs.is_empty(), |column| {
-                        column.child(blob_grid(
-                            "space-custom-themes",
-                            custom_blobs,
-                            &layout,
-                            false,
-                        ))
-                    }),
-            )
+            .child(themes)
             .into_any_element()
     }
 }

@@ -1,9 +1,19 @@
+#[cfg(not(any(windows, target_os = "macos")))]
+mod bdict;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod hunspell;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod languages;
+
+#[cfg(any(windows, target_os = "macos", test))]
 use std::ops::Range;
 
 use gpui::App;
 
+#[cfg(windows)]
 const FALLBACK_LANGUAGE: &str = "en-US";
 
+#[cfg(any(windows, target_os = "macos", test))]
 pub fn utf16_range_to_bytes(text: &str, start: usize, length: usize) -> Option<Range<usize>> {
     let end = start + length;
     let mut utf16_offset = 0;
@@ -150,27 +160,48 @@ mod native {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 mod native {
     use std::ops::Range;
 
-    pub fn check(_text: &str) -> Vec<Range<usize>> {
-        Vec::new()
-    }
+    use super::utf16_range_to_bytes;
+    use crate::main_process::macos;
 
-    pub fn suggest(_word: &str) -> Vec<String> {
-        Vec::new()
-    }
+    pub use macos::{learn_word as add_to_dictionary, suggest};
 
-    pub fn add_to_dictionary(_word: &str) {}
+    pub fn check(text: &str) -> Vec<Range<usize>> {
+        macos::misspelled_utf16_ranges(text)
+            .into_iter()
+            .filter_map(|range| utf16_range_to_bytes(text, range.start, range.len()))
+            .collect()
+    }
 }
+
+#[cfg(not(any(windows, target_os = "macos")))]
+use hunspell as native;
 
 pub use native::{add_to_dictionary, suggest};
 
 pub fn init(enabled: bool, cx: &mut App) {
+    refresh_when_ready(cx);
     mutualzz_ui::set_spellcheck_provider(cx, native::check);
     mutualzz_ui::set_spellcheck_enabled(cx, enabled);
 }
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn refresh_when_ready(cx: &mut App) {
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    hunspell::notify_when_ready(sender);
+    cx.spawn(async move |cx| {
+        while receiver.recv().await.is_some() {
+            cx.update(mutualzz_ui::invalidate_spellcheck);
+        }
+    })
+    .detach();
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn refresh_when_ready(_cx: &mut App) {}
 
 #[cfg(test)]
 mod tests {

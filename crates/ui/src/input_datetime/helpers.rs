@@ -1,390 +1,225 @@
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
+use chrono::{NaiveDate, NaiveDateTime};
+
+use crate::calendar::{
+    CalendarLocale, DateTimeType, HourCycle, PatternPart, display_pattern, format_pattern,
+    parse_date_time_value,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DateTimeSegment {
+enum DisplayField {
+    Year,
     Month,
     Day,
-    Year,
     Hour,
     Minute,
-    Meridiem,
 }
 
-pub const SEGMENTS: [DateTimeSegment; 6] = [
-    DateTimeSegment::Month,
-    DateTimeSegment::Day,
-    DateTimeSegment::Year,
-    DateTimeSegment::Hour,
-    DateTimeSegment::Minute,
-    DateTimeSegment::Meridiem,
-];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Meridiem {
-    Am,
-    Pm,
-}
-
-impl Meridiem {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Am => "AM",
-            Self::Pm => "PM",
-        }
-    }
-}
-
-struct NumericRange {
-    minimum: u32,
-    maximum: u32,
-    digits: usize,
-}
-
-fn numeric_range(segment: DateTimeSegment) -> Option<NumericRange> {
-    let (minimum, maximum, digits) = match segment {
-        DateTimeSegment::Month => (1, 12, 2),
-        DateTimeSegment::Day => (1, 31, 2),
-        DateTimeSegment::Year => (1, 9999, 4),
-        DateTimeSegment::Hour => (1, 12, 2),
-        DateTimeSegment::Minute => (0, 59, 2),
-        DateTimeSegment::Meridiem => return None,
-    };
-    Some(NumericRange {
-        minimum,
-        maximum,
-        digits,
-    })
-}
-
-pub const TIME_SEGMENTS: [DateTimeSegment; 3] = [
-    DateTimeSegment::Hour,
-    DateTimeSegment::Minute,
-    DateTimeSegment::Meridiem,
-];
-
-pub const DATE_SEGMENTS: [DateTimeSegment; 3] = [
-    DateTimeSegment::Month,
-    DateTimeSegment::Day,
-    DateTimeSegment::Year,
-];
-
-pub fn neighbour_segment_in(
-    segments: &[DateTimeSegment],
-    segment: DateTimeSegment,
-    forward: bool,
-) -> Option<DateTimeSegment> {
-    let index = segments
+fn field_order(pattern: &[PatternPart]) -> Vec<DisplayField> {
+    pattern
         .iter()
-        .position(|candidate| *candidate == segment)
-        .unwrap_or(0);
-    if forward {
-        segments.get(index + 1).copied()
-    } else {
-        index
-            .checked_sub(1)
-            .and_then(|previous| segments.get(previous).copied())
-    }
-}
-
-pub fn separator_after(segment: DateTimeSegment) -> &'static str {
-    match segment {
-        DateTimeSegment::Month | DateTimeSegment::Day => "/",
-        DateTimeSegment::Year => ", ",
-        DateTimeSegment::Hour => ":",
-        DateTimeSegment::Minute => " ",
-        DateTimeSegment::Meridiem => "",
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct DateTimeFields {
-    pub month: Option<u32>,
-    pub day: Option<u32>,
-    pub year: Option<u32>,
-    pub hour: Option<u32>,
-    pub minute: Option<u32>,
-    pub meridiem: Option<Meridiem>,
-}
-
-impl DateTimeFields {
-    pub fn from_value(value: NaiveDateTime) -> Self {
-        let mut fields = Self::default();
-        fields.set_date(value.date());
-        fields.set_time(value.time());
-        fields
-    }
-
-    pub fn set_date(&mut self, date: NaiveDate) {
-        self.month = Some(date.month());
-        self.day = Some(date.day());
-        self.year = u32::try_from(date.year()).ok();
-    }
-
-    pub fn set_time(&mut self, time: NaiveTime) {
-        let (is_pm, hour) = time.hour12();
-        self.hour = Some(hour);
-        self.minute = Some(time.minute());
-        self.meridiem = Some(if is_pm { Meridiem::Pm } else { Meridiem::Am });
-    }
-
-    pub fn date(&self) -> Option<NaiveDate> {
-        NaiveDate::from_ymd_opt(i32::try_from(self.year?).ok()?, self.month?, self.day?)
-    }
-
-    pub fn hour24(&self) -> Option<u32> {
-        let offset = match self.meridiem? {
-            Meridiem::Am => 0,
-            Meridiem::Pm => 12,
-        };
-        Some(self.hour? % 12 + offset)
-    }
-
-    pub fn time(&self) -> Option<NaiveTime> {
-        NaiveTime::from_hms_opt(self.hour24()?, self.minute?, 0)
-    }
-
-    pub fn value(&self) -> Option<NaiveDateTime> {
-        Some(self.date()?.and_time(self.time()?))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-
-    fn numeric(&self, segment: DateTimeSegment) -> Option<u32> {
-        match segment {
-            DateTimeSegment::Month => self.month,
-            DateTimeSegment::Day => self.day,
-            DateTimeSegment::Year => self.year,
-            DateTimeSegment::Hour => self.hour,
-            DateTimeSegment::Minute => self.minute,
-            DateTimeSegment::Meridiem => None,
-        }
-    }
-
-    fn set_numeric(&mut self, segment: DateTimeSegment, value: Option<u32>) {
-        match segment {
-            DateTimeSegment::Month => self.month = value,
-            DateTimeSegment::Day => self.day = value,
-            DateTimeSegment::Year => self.year = value,
-            DateTimeSegment::Hour => self.hour = value,
-            DateTimeSegment::Minute => self.minute = value,
-            DateTimeSegment::Meridiem => {}
-        }
-    }
-
-    pub fn segment_text(&self, segment: DateTimeSegment, typed: Option<&str>) -> String {
-        if let Some(typed) = typed.filter(|typed| !typed.is_empty()) {
-            let width = numeric_range(segment).map_or(0, |range| range.digits);
-            return format!("{typed:0>width$}");
-        }
-        match segment {
-            DateTimeSegment::Meridiem => self
-                .meridiem
-                .map_or_else(|| "--".to_owned(), |meridiem| meridiem.label().to_owned()),
-            DateTimeSegment::Year => self
-                .year
-                .map_or_else(|| "yyyy".to_owned(), |year| format!("{year:04}")),
-            _ => match self.numeric(segment) {
-                Some(value) => format!("{value:02}"),
-                None => match segment {
-                    DateTimeSegment::Month => "mm".to_owned(),
-                    DateTimeSegment::Day => "dd".to_owned(),
-                    _ => "--".to_owned(),
-                },
-            },
-        }
-    }
-
-    pub fn is_segment_filled(&self, segment: DateTimeSegment) -> bool {
-        match segment {
-            DateTimeSegment::Meridiem => self.meridiem.is_some(),
-            _ => self.numeric(segment).is_some(),
-        }
-    }
-
-    pub fn clear_segment(&mut self, segment: DateTimeSegment) {
-        match segment {
-            DateTimeSegment::Meridiem => self.meridiem = None,
-            _ => self.set_numeric(segment, None),
-        }
-    }
-
-    pub fn step(&mut self, segment: DateTimeSegment, up: bool, now: NaiveDateTime) {
-        let Some(range) = numeric_range(segment) else {
-            self.meridiem = Some(match (self.meridiem, up) {
-                (Some(Meridiem::Am), _) => Meridiem::Pm,
-                (Some(Meridiem::Pm), _) => Meridiem::Am,
-                (None, true) => Meridiem::Am,
-                (None, false) => Meridiem::Pm,
-            });
-            return;
-        };
-        let next = match self.numeric(segment) {
-            None if segment == DateTimeSegment::Year => u32::try_from(now.year()).unwrap_or(1),
-            None if up => range.minimum,
-            None => range.maximum,
-            Some(current) if up && current >= range.maximum => range.minimum,
-            Some(current) if up => current + 1,
-            Some(current) if current <= range.minimum => range.maximum,
-            Some(current) => current - 1,
-        };
-        self.set_numeric(segment, Some(next));
-    }
-
-    pub fn type_digit(&mut self, segment: DateTimeSegment, digit: u32, typed: &mut String) -> bool {
-        let Some(range) = numeric_range(segment) else {
-            return false;
-        };
-        typed.push(char::from_digit(digit, 10).unwrap_or('0'));
-        if typed.len() > range.digits {
-            typed.clear();
-            typed.push(char::from_digit(digit, 10).unwrap_or('0'));
-        }
-        let mut value: u32 = typed.parse().unwrap_or(0);
-        if value > range.maximum {
-            typed.clear();
-            typed.push(char::from_digit(digit, 10).unwrap_or('0'));
-            value = digit;
-        }
-        self.set_numeric(segment, (value >= range.minimum).then_some(value));
-        let advance = typed.len() >= range.digits || value * 10 > range.maximum;
-        if advance {
-            typed.clear();
-        }
-        advance
-    }
-
-    pub fn type_meridiem(&mut self, character: char) -> bool {
-        let meridiem = match character.to_ascii_lowercase() {
-            'a' => Meridiem::Am,
-            'p' => Meridiem::Pm,
-            _ => return false,
-        };
-        self.meridiem = Some(meridiem);
-        true
-    }
-}
-
-pub fn first_of_month(date: NaiveDate) -> NaiveDate {
-    date.with_day(1).unwrap_or(date)
-}
-
-pub fn add_months(month: NaiveDate, delta: i32) -> NaiveDate {
-    let total = month.year() * 12 + month.month0() as i32 + delta;
-    NaiveDate::from_ymd_opt(total.div_euclid(12), total.rem_euclid(12) as u32 + 1, 1)
-        .unwrap_or(month)
-}
-
-pub fn calendar_days(month: NaiveDate) -> Vec<NaiveDate> {
-    let first = first_of_month(month);
-    let leading = first.weekday().num_days_from_sunday() as i64;
-    let start = first - chrono::Duration::days(leading);
-    (0..42)
-        .map(|offset| start + chrono::Duration::days(offset))
+        .filter_map(|part| match part {
+            PatternPart::Year => Some(DisplayField::Year),
+            PatternPart::Month | PatternPart::MonthTwoDigit => Some(DisplayField::Month),
+            PatternPart::Day | PatternPart::DayTwoDigit => Some(DisplayField::Day),
+            PatternPart::Hour => Some(DisplayField::Hour),
+            PatternPart::Minute => Some(DisplayField::Minute),
+            _ => None,
+        })
         .collect()
+}
+
+fn pm_label(pattern: &[PatternPart], locale: &CalendarLocale) -> &'static str {
+    pattern
+        .iter()
+        .find_map(|part| match part {
+            PatternPart::DayPeriod(labels) => Some(labels[1]),
+            _ => None,
+        })
+        .unwrap_or(locale.day_periods[1])
+}
+
+fn digit_runs(text: &str) -> Vec<&str> {
+    text.split(|character: char| !character.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .collect()
+}
+
+pub fn format_display_value(
+    value: Option<NaiveDateTime>,
+    locale: &CalendarLocale,
+    date_type: DateTimeType,
+    hour_cycle: HourCycle,
+) -> String {
+    value
+        .map(|value| {
+            format_pattern(
+                display_pattern(locale, date_type, hour_cycle),
+                value,
+                locale,
+                false,
+            )
+        })
+        .unwrap_or_default()
+}
+
+pub fn parse_display_value(
+    text: &str,
+    locale: &CalendarLocale,
+    date_type: DateTimeType,
+    hour_cycle: HourCycle,
+    reference: NaiveDate,
+) -> Option<NaiveDateTime> {
+    let pattern = display_pattern(locale, date_type, hour_cycle);
+    let order = field_order(pattern);
+    let numbers = digit_runs(text);
+    if numbers.len() != order.len() {
+        return None;
+    }
+
+    let field = |wanted: DisplayField| {
+        order
+            .iter()
+            .position(|field| *field == wanted)
+            .map(|index| numbers[index])
+    };
+
+    if date_type != DateTimeType::Time && field(DisplayField::Year)?.len() != 4 {
+        return None;
+    }
+
+    let mut hours: u32 = field(DisplayField::Hour)
+        .map(|hours| hours.parse().ok())
+        .unwrap_or(Some(0))?;
+    if hour_cycle == HourCycle::H12 && hours <= 12 {
+        let pm = pm_label(pattern, locale).to_lowercase();
+        let is_pm = !pm.is_empty() && text.to_lowercase().contains(&pm);
+        hours = hours % 12 + if is_pm { 12 } else { 0 };
+    }
+
+    let pad = |value: Option<&str>| format!("{:0>2}", value.unwrap_or_default());
+    let date_part = format!(
+        "{}-{}-{}",
+        field(DisplayField::Year).unwrap_or_default(),
+        pad(field(DisplayField::Month)),
+        pad(field(DisplayField::Day))
+    );
+    let time_part = format!("{:02}:{}", hours, pad(field(DisplayField::Minute)));
+    let value = match date_type {
+        DateTimeType::Date => date_part,
+        DateTimeType::Time => time_part,
+        DateTimeType::DateTimeLocal => format!("{date_part}T{time_part}"),
+    };
+    parse_date_time_value(&value, date_type, reference)
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
+
     use super::*;
+    use crate::calendar::{calendar_locale, format_date_time_value, locale_hour_cycle};
 
-    fn now() -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(2026, 11, 19)
-            .unwrap()
-            .and_hms_opt(22, 30, 0)
-            .unwrap()
+    fn parse(text: &str, date_type: DateTimeType, tag: &str) -> String {
+        let locale = calendar_locale(Some(tag));
+        let reference = NaiveDate::from_ymd_opt(2026, 11, 27).expect("valid date");
+        format_date_time_value(
+            parse_display_value(
+                text,
+                locale,
+                date_type,
+                locale_hour_cycle(locale),
+                reference,
+            ),
+            date_type,
+        )
     }
 
     #[test]
-    fn date_only_navigation_stops_at_the_year() {
-        assert_eq!(
-            neighbour_segment_in(&DATE_SEGMENTS, DateTimeSegment::Day, true),
-            Some(DateTimeSegment::Year)
-        );
-        assert_eq!(
-            neighbour_segment_in(&DATE_SEGMENTS, DateTimeSegment::Year, true),
-            None
-        );
-        assert_eq!(
-            neighbour_segment_in(&SEGMENTS, DateTimeSegment::Year, true),
-            Some(DateTimeSegment::Hour)
-        );
-        assert_eq!(
-            neighbour_segment_in(&DATE_SEGMENTS, DateTimeSegment::Month, false),
-            None
-        );
-    }
-
-    #[test]
-    fn typing_advances_like_chromium() {
-        let mut fields = DateTimeFields::default();
-        let mut typed = String::new();
-        assert!(!fields.type_digit(DateTimeSegment::Month, 1, &mut typed));
-        assert!(fields.type_digit(DateTimeSegment::Month, 1, &mut typed));
-        assert_eq!(fields.month, Some(11));
-        assert!(fields.type_digit(DateTimeSegment::Day, 4, &mut typed));
-        assert_eq!(fields.day, Some(4));
-        for digit in [2, 0, 2] {
-            assert!(!fields.type_digit(DateTimeSegment::Year, digit, &mut typed));
+    fn reads_typed_text_in_the_locale_order() {
+        let cases = [
+            ("3/15/2026", DateTimeType::Date, "en", "2026-03-15"),
+            ("03-15-2026", DateTimeType::Date, "en", "2026-03-15"),
+            ("15.3.2026", DateTimeType::Date, "de", "2026-03-15"),
+            ("2026/3/15", DateTimeType::Date, "ja", "2026-03-15"),
+            (
+                "12/25/2026 3:30 pm",
+                DateTimeType::DateTimeLocal,
+                "en",
+                "2026-12-25T15:30",
+            ),
+            (
+                "12/25/2026 15:30",
+                DateTimeType::DateTimeLocal,
+                "en",
+                "2026-12-25T15:30",
+            ),
+            (
+                "12/25/2026 12:00 am",
+                DateTimeType::DateTimeLocal,
+                "en",
+                "2026-12-25T00:00",
+            ),
+            (
+                "12/25/2026 12:00 pm",
+                DateTimeType::DateTimeLocal,
+                "en",
+                "2026-12-25T12:00",
+            ),
+            (
+                "25.12.2026 15:30",
+                DateTimeType::DateTimeLocal,
+                "de",
+                "2026-12-25T15:30",
+            ),
+            (
+                "2026. 12. 25. PM 3:30",
+                DateTimeType::DateTimeLocal,
+                "ko",
+                "2026-12-25T15:30",
+            ),
+            ("9:05 pm", DateTimeType::Time, "en", "21:05"),
+            ("21:05", DateTimeType::Time, "de", "21:05"),
+        ];
+        for (text, date_type, tag, expected) in cases {
+            assert_eq!(parse(text, date_type, tag), expected, "{text} ({tag})");
         }
-        assert!(fields.type_digit(DateTimeSegment::Year, 6, &mut typed));
-        assert!(fields.type_digit(DateTimeSegment::Hour, 9, &mut typed));
-        assert!(!fields.type_digit(DateTimeSegment::Minute, 3, &mut typed));
-        assert!(fields.type_digit(DateTimeSegment::Minute, 0, &mut typed));
-        assert!(fields.type_meridiem('p'));
-        assert_eq!(
-            fields.value(),
-            NaiveDate::from_ymd_opt(2026, 11, 4)
-                .unwrap()
-                .and_hms_opt(21, 30, 0)
-        );
     }
 
     #[test]
-    fn stepping_wraps_and_starts_from_the_ends() {
-        let mut fields = DateTimeFields::default();
-        fields.step(DateTimeSegment::Month, true, now());
-        assert_eq!(fields.month, Some(1));
-        fields.step(DateTimeSegment::Month, false, now());
-        assert_eq!(fields.month, Some(12));
-        fields.step(DateTimeSegment::Month, true, now());
-        assert_eq!(fields.month, Some(1));
-        fields.step(DateTimeSegment::Year, false, now());
-        assert_eq!(fields.year, Some(2026));
-        fields.step(DateTimeSegment::Minute, false, now());
-        assert_eq!(fields.minute, Some(59));
-        fields.step(DateTimeSegment::Meridiem, true, now());
-        assert_eq!(fields.meridiem, Some(Meridiem::Am));
+    fn rejects_incomplete_or_impossible_text() {
+        let cases = [
+            ("2/31/2026", DateTimeType::Date),
+            ("3/15/26", DateTimeType::Date),
+            ("3/15", DateTimeType::Date),
+            ("hello", DateTimeType::Date),
+            ("12/25/2026", DateTimeType::DateTimeLocal),
+        ];
+        for (text, date_type) in cases {
+            assert_eq!(parse(text, date_type, "en"), "", "{text}");
+        }
     }
 
     #[test]
-    fn values_round_trip_and_invalid_dates_are_empty() {
-        let fields = DateTimeFields::from_value(now());
-        assert_eq!(fields.hour, Some(10));
-        assert_eq!(fields.meridiem, Some(Meridiem::Pm));
-        assert_eq!(fields.value(), Some(now()));
-        let mut invalid = fields;
-        invalid.month = Some(2);
-        invalid.day = Some(31);
-        assert_eq!(invalid.value(), None);
-        assert_eq!(
-            DateTimeFields::default().segment_text(DateTimeSegment::Year, None),
-            "yyyy"
-        );
-        assert_eq!(fields.segment_text(DateTimeSegment::Month, Some("1")), "01");
-    }
-
-    #[test]
-    fn calendar_starts_on_sunday() {
-        let days = calendar_days(NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
-        assert_eq!(days.len(), 42);
-        assert_eq!(days[0], NaiveDate::from_ymd_opt(2026, 11, 1).unwrap());
-        let march = calendar_days(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap());
-        assert_eq!(march[0], NaiveDate::from_ymd_opt(2026, 11, 29).unwrap());
-        assert_eq!(
-            add_months(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(), -1),
-            NaiveDate::from_ymd_opt(2025, 12, 1).unwrap()
-        );
+    fn round_trips_its_own_display_text() {
+        let value = NaiveDate::from_ymd_opt(2026, 11, 27)
+            .and_then(|date| date.and_hms_opt(15, 30, 0))
+            .expect("valid date");
+        for tag in ["en", "de", "ja", "ko", "ar", "zh-CN", "pt-BR", "ru"] {
+            let locale = calendar_locale(Some(tag));
+            let cycle = locale_hour_cycle(locale);
+            let text =
+                format_display_value(Some(value), locale, DateTimeType::DateTimeLocal, cycle);
+            assert_eq!(
+                parse_display_value(
+                    &text,
+                    locale,
+                    DateTimeType::DateTimeLocal,
+                    cycle,
+                    value.date()
+                ),
+                Some(value),
+                "{tag}: {text}"
+            );
+        }
     }
 }

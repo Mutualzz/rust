@@ -104,7 +104,7 @@ impl ChatView {
         announcer_store::announce(t(key), cx);
     }
 
-    fn toggle_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.quick_switcher.take().is_some() {
             cx.notify();
             return;
@@ -113,19 +113,66 @@ impl ChatView {
             return;
         }
         let client_state = self.state.clone();
-        let switcher = cx.new(|cx| QuickSwitcher::new(client_state, cx));
+        let rest = self.rest.clone();
+        let active_channel_id = self.selected_channel_id.clone();
+        let active_space_id = match &self.selected_section {
+            Section::Space(space_id) => Some(space_id.clone()),
+            Section::DirectMessages => None,
+        };
+        let switcher = cx.new(|cx| {
+            QuickSwitcher::new(client_state, rest, active_channel_id, active_space_id, cx)
+        });
         let subscription = cx.subscribe_in(
             &switcher,
             window,
             |chat, _switcher, event: &QuickSwitcherEvent, window, cx| {
-                let QuickSwitcherEvent::Choose(channel_id) = event;
                 chat.quick_switcher = None;
-                chat.open_channel_by_id(channel_id, window, cx);
+                match event {
+                    QuickSwitcherEvent::OpenChannel(channel_id) => {
+                        chat.open_channel_by_id(channel_id, window, cx);
+                    }
+                    QuickSwitcherEvent::OpenDirectMessage(user_id) => {
+                        chat.open_quick_switcher_dm(user_id.clone(), window, cx);
+                    }
+                }
                 cx.notify();
             },
         );
         self.quick_switcher = Some((switcher, subscription));
         cx.notify();
+    }
+
+    fn open_quick_switcher_dm(
+        &mut self,
+        user_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rest = self.rest.clone();
+        let request =
+            Tokio::spawn_result(cx, async move { rest.open_direct_message(&user_id).await });
+        cx.spawn_in(window, async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update_in(cx, |chat, window, cx| match result {
+                Ok(channel) => {
+                    let channel_id = channel.id.clone();
+                    chat.state
+                        .update(cx, |state, _cx| state.add_channel(channel));
+                    chat.open_channel_by_id(&channel_id, window, cx);
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    let message = if message.is_empty() {
+                        t("chat:dm.createFailed")
+                    } else {
+                        message
+                    };
+                    chat.toast_host
+                        .update(cx, |host, cx| host.show_error(message, cx));
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn shortcut_modals_element(

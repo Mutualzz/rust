@@ -23,11 +23,20 @@ pub enum AppRoute {
     DirectMessagesHome,
     Friends,
     DirectMessage(String),
+    DirectMessageJump {
+        channel_id: String,
+        message_id: String,
+    },
     SpacesList,
     SpaceHome(String),
     SpaceChannel {
         space_id: String,
         channel_id: String,
+    },
+    SpaceChannelJump {
+        space_id: String,
+        channel_id: String,
+        message_id: String,
     },
     SpaceBridge {
         space_id: String,
@@ -35,15 +44,14 @@ pub enum AppRoute {
     },
     MeBridges(Option<String>),
     Avatar(AvatarEditorMethod),
-    UserProfile(String),
-    ProfileEditor,
+    UserProfile(String, Option<String>),
+    ProfileEditor(Option<String>),
     ThemeCreator,
     Onboarding,
     Staff(crate::staff::StaffPage),
     Support,
-    SupportTickets {
-        new: bool,
-    },
+    SupportTickets,
+    SupportNewTicket,
     SupportTicket(String),
 }
 
@@ -73,12 +81,21 @@ impl AppRoute {
             Self::DirectMessagesHome => "/@me".to_owned(),
             Self::Friends => "/@me/friends".to_owned(),
             Self::DirectMessage(channel_id) => format!("/@me/{channel_id}"),
+            Self::DirectMessageJump {
+                channel_id,
+                message_id,
+            } => format!("/@me/{channel_id}/{message_id}"),
             Self::SpacesList => "/spaces".to_owned(),
             Self::SpaceHome(space_id) => format!("/spaces/{space_id}"),
             Self::SpaceChannel {
                 space_id,
                 channel_id,
             } => format!("/spaces/{space_id}/{channel_id}"),
+            Self::SpaceChannelJump {
+                space_id,
+                channel_id,
+                message_id,
+            } => format!("/spaces/{space_id}/{channel_id}/{message_id}"),
             Self::SpaceBridge {
                 space_id,
                 bridge_id,
@@ -86,14 +103,18 @@ impl AppRoute {
             Self::MeBridges(None) => "/@me/bridges".to_owned(),
             Self::MeBridges(Some(bridge_id)) => format!("/@me/bridges/{bridge_id}"),
             Self::Avatar(method) => format!("/avatar?method={}", method.as_query()),
-            Self::UserProfile(username) => format!("/users/{}", username.to_lowercase()),
-            Self::ProfileEditor => "/profile".to_owned(),
+            Self::UserProfile(username, None) => format!("/users/{}", username.to_lowercase()),
+            Self::UserProfile(username, Some(space_id)) => {
+                format!("/users/{}?spaceId={space_id}", username.to_lowercase())
+            }
+            Self::ProfileEditor(None) => "/profile".to_owned(),
+            Self::ProfileEditor(Some(space_id)) => format!("/profile?spaceId={space_id}"),
             Self::ThemeCreator => "/theme-creator".to_owned(),
             Self::Onboarding => "/onboarding".to_owned(),
             Self::Staff(page) => page.to_path(),
             Self::Support => "/support".to_owned(),
-            Self::SupportTickets { new: true } => "/support/tickets?new=true".to_owned(),
-            Self::SupportTickets { new: false } => "/support/tickets".to_owned(),
+            Self::SupportTickets => "/support/tickets".to_owned(),
+            Self::SupportNewTicket => "/support/tickets/new".to_owned(),
             Self::SupportTicket(ticket_id) => format!("/support/tickets/{ticket_id}"),
         }
     }
@@ -115,6 +136,10 @@ impl AppRoute {
             ["@me", "bridges"] => Some(Self::MeBridges(None)),
             ["@me", "bridges", bridge_id] => Some(Self::MeBridges(Some((*bridge_id).to_owned()))),
             ["@me", channel_id] => Some(Self::DirectMessage((*channel_id).to_owned())),
+            ["@me", channel_id, message_id] => Some(Self::DirectMessageJump {
+                channel_id: (*channel_id).to_owned(),
+                message_id: (*message_id).to_owned(),
+            }),
             ["spaces"] => Some(Self::SpacesList),
             ["spaces", space_id] => Some(Self::SpaceHome((*space_id).to_owned())),
             ["spaces", space_id, "bridges", bridge_id] => Some(Self::SpaceBridge {
@@ -125,22 +150,45 @@ impl AppRoute {
                 space_id: (*space_id).to_owned(),
                 channel_id: (*channel_id).to_owned(),
             }),
+            ["spaces", space_id, channel_id, message_id] => Some(Self::SpaceChannelJump {
+                space_id: (*space_id).to_owned(),
+                channel_id: (*channel_id).to_owned(),
+                message_id: (*message_id).to_owned(),
+            }),
             ["avatar"] => Some(Self::Avatar(AvatarEditorMethod::from_query(query_value(
                 pathname, "method",
             )))),
-            ["users", username] => Some(Self::UserProfile(username.to_lowercase())),
-            ["profile"] => Some(Self::ProfileEditor),
+            ["users", username] => Some(Self::UserProfile(
+                crate::app_url::decode_username(username)
+                    .unwrap_or_else(|| (*username).to_owned())
+                    .to_lowercase(),
+                space_id_query(pathname),
+            )),
+            ["profile"] => Some(Self::ProfileEditor(space_id_query(pathname))),
             ["theme-creator"] => Some(Self::ThemeCreator),
             ["onboarding"] => Some(Self::Onboarding),
-            ["staff", rest @ ..] => crate::staff::StaffPage::parse(rest).map(Self::Staff),
+            ["staff", rest @ ..] => {
+                crate::staff::StaffPage::parse(rest, query_value(pathname, "type")).map(Self::Staff)
+            }
             ["support"] => Some(Self::Support),
-            ["support", "tickets"] => Some(Self::SupportTickets {
-                new: query_value(pathname, "new") == Some("true"),
-            }),
+            ["support", "tickets"] => Some(Self::SupportTickets),
+            ["support", "tickets", "new"] => Some(Self::SupportNewTicket),
             ["support", "tickets", ticket_id] => Some(Self::SupportTicket((*ticket_id).to_owned())),
             _ => None,
         }
     }
+}
+
+const MAX_SNOWFLAKE_DIGITS: usize = 20;
+
+fn space_id_query(pathname: &str) -> Option<String> {
+    query_value(pathname, "spaceId")
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= MAX_SNOWFLAKE_DIGITS
+                && value.chars().all(|character| character.is_ascii_digit())
+        })
+        .map(str::to_owned)
 }
 
 fn query_value<'path>(pathname: &'path str, key: &str) -> Option<&'path str> {
@@ -183,6 +231,16 @@ pub struct RouteMemory<'memory> {
 
 fn is_navigable(channel_type: ChannelType) -> bool {
     channel_type != ChannelType::Category
+}
+
+pub fn vanity_landing_channel(state: &ClientState, space_id: &str) -> Option<String> {
+    state
+        .spaces
+        .iter()
+        .find(|space| space.id == space_id)
+        .and_then(|space| space.vanity_channel_id.clone())
+        .filter(|channel_id| state.channels.contains_key(channel_id))
+        .or_else(|| first_navigable_channel(state, space_id))
 }
 
 pub fn first_navigable_channel(state: &ClientState, space_id: &str) -> Option<String> {
@@ -401,6 +459,10 @@ impl NavigationHistory {
         }
     }
 
+    pub fn replace_next_record(&mut self) {
+        self.suppress_record = true;
+    }
+
     pub fn back(&mut self) -> Option<String> {
         let previous = self.previous_index(self.index)?;
         self.index = previous as i64;
@@ -424,14 +486,32 @@ mod tests {
     fn user_profile_routes_are_lowercased() {
         assert_eq!(
             AppRoute::parse("/users/SomeOne"),
-            Some(AppRoute::UserProfile("someone".to_owned()))
+            Some(AppRoute::UserProfile("someone".to_owned(), None))
         );
         assert_eq!(
-            AppRoute::UserProfile("SomeOne".to_owned()).to_path(),
+            AppRoute::UserProfile("SomeOne".to_owned(), None).to_path(),
             "/users/someone"
         );
-        assert_eq!(AppRoute::parse("/profile"), Some(AppRoute::ProfileEditor));
-        assert_eq!(AppRoute::ProfileEditor.to_path(), "/profile");
+        assert_eq!(
+            AppRoute::parse("/profile"),
+            Some(AppRoute::ProfileEditor(None))
+        );
+        assert_eq!(AppRoute::ProfileEditor(None).to_path(), "/profile");
+    }
+
+    #[test]
+    fn profile_routes_keep_a_numeric_space_id() {
+        assert_eq!(
+            AppRoute::parse("/profile?spaceId=123"),
+            Some(AppRoute::ProfileEditor(Some("123".to_owned())))
+        );
+        assert_eq!(
+            AppRoute::parse("/profile?spaceId=abc"),
+            Some(AppRoute::ProfileEditor(None))
+        );
+        let route = AppRoute::UserProfile("me".to_owned(), Some("42".to_owned()));
+        assert_eq!(route.to_path(), "/users/me?spaceId=42");
+        assert_eq!(AppRoute::parse(&route.to_path()), Some(route));
         assert_eq!(
             AppRoute::parse("/theme-creator"),
             Some(AppRoute::ThemeCreator)
@@ -458,19 +538,30 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_record_takes_the_current_entry() {
+        let mut history = NavigationHistory::default();
+        history.record("/support", 1);
+        history.record("/support/tickets", 2);
+        history.replace_next_record();
+        history.record("/support/tickets/7", 3);
+        assert_eq!(history.entries.len(), 2);
+        assert_eq!(history.back().as_deref(), Some("/support"));
+    }
+
+    #[test]
     fn support_routes_round_trip() {
         let routes = [
             AppRoute::Support,
-            AppRoute::SupportTickets { new: false },
-            AppRoute::SupportTickets { new: true },
+            AppRoute::SupportTickets,
+            AppRoute::SupportNewTicket,
             AppRoute::SupportTicket("123".to_owned()),
         ];
         for route in routes {
             assert_eq!(AppRoute::parse(&route.to_path()), Some(route));
         }
         assert_eq!(
-            AppRoute::parse("/support/tickets?new=false"),
-            Some(AppRoute::SupportTickets { new: false })
+            AppRoute::parse("/support/tickets?new=true"),
+            Some(AppRoute::SupportTickets)
         );
         assert!(!is_resume_route_path("/support/tickets"));
     }

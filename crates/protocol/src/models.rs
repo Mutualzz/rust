@@ -343,6 +343,8 @@ pub struct UserSettings {
     pub prefer_embossed: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_present")]
     pub current_icon: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub onboarding_step: Option<Option<String>>,
     #[serde(default)]
     pub reduced_motion: Option<bool>,
     #[serde(default)]
@@ -622,6 +624,70 @@ pub struct UserProfile {
     pub updated_at: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceMemberProfile {
+    #[serde(default)]
+    pub space_id: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub background_color: Option<String>,
+    #[serde(default)]
+    pub background_image: Option<String>,
+    #[serde(default)]
+    pub background_image_fit: Option<String>,
+    #[serde(default)]
+    pub page_font_family: Option<String>,
+    #[serde(default)]
+    pub theme: Option<serde_json::Value>,
+    #[serde(default)]
+    pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub badge_settings: Option<BadgeSettings>,
+    #[serde(default)]
+    pub profile_music: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "lenient_optional_profile_blocks")]
+    pub blocks: Option<Vec<crate::ProfileBlock>>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceMemberProfileSnapshot {
+    #[serde(flatten)]
+    pub profile: SpaceMemberProfile,
+    #[serde(default)]
+    pub nickname: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub pronouns: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceMemberProfileSaveResult {
+    pub profile: SpaceMemberProfile,
+    #[serde(default)]
+    pub member: Option<SpaceMember>,
+}
+
+fn lenient_optional_profile_blocks<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<crate::ProfileBlock>>, D::Error> {
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value
+        .filter(|value| !value.is_null())
+        .as_ref()
+        .map(crate::parse_profile_blocks))
+}
+
 fn lenient_profile_blocks<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<crate::ProfileBlock>, D::Error> {
@@ -670,9 +736,25 @@ pub struct Space {
     pub expressions: Option<Vec<Expression>>,
     #[serde(default)]
     pub flags: Option<BitfieldValue>,
+    #[serde(default)]
+    pub vanity_code: Option<String>,
+    #[serde(default)]
+    pub vanity_channel_id: Option<String>,
 }
 
+impl Space {
+    pub fn flag_bits(&self) -> u64 {
+        self.flags.as_ref().map_or(0, BitfieldValue::bits)
+    }
+}
+
+pub const SPACE_FLAG_VERIFIED: u64 = 1;
+pub const SPACE_FLAG_OFFICIAL: u64 = 1 << 1;
+pub const SPACE_FLAG_ARCHIVED: u64 = 1 << 2;
+pub const SPACE_FLAG_LOCKED: u64 = 1 << 3;
+pub const SPACE_FLAG_NSFW: u64 = 1 << 4;
 pub const SPACE_FLAG_LOCKDOWN: u64 = 1 << 5;
+pub const SPACE_FLAG_PARTNERED: u64 = 1 << 6;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -712,7 +794,7 @@ impl Space {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceMember {
     #[serde(default)]
@@ -728,6 +810,8 @@ pub struct SpaceMember {
     pub bio: Option<String>,
     #[serde(default)]
     pub pronouns: Option<String>,
+    #[serde(default)]
+    pub display_name_style: Option<DisplayNameStyle>,
     #[serde(default)]
     pub roles: Option<Vec<MemberRole>>,
 }
@@ -885,6 +969,8 @@ pub struct InviteSpace {
     pub icon: Option<String>,
     #[serde(default)]
     pub members: Option<Vec<InviteSpaceMember>>,
+    #[serde(default)]
+    pub flags: Option<BitfieldValue>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -965,6 +1051,8 @@ pub struct Role {
 #[serde(rename_all = "camelCase")]
 pub struct MessageMember {
     pub nickname: Option<String>,
+    #[serde(default)]
+    pub display_name_style: Option<DisplayNameStyle>,
     #[serde(default)]
     pub roles: Option<Vec<MemberRole>>,
 }

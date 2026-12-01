@@ -167,6 +167,7 @@ pub fn sidebar_rail_icon_item(item: RailIconItem, cx: &App) -> AnyElement {
         .typography
         .colors
         .primary;
+    let aria_label = SharedString::from(label.to_string());
     sidebar_rail_tooltip(id.clone(), label)
         .child(
             sidebar_rail_slot(group)
@@ -199,6 +200,7 @@ pub fn sidebar_rail_icon_item(item: RailIconItem, cx: &App) -> AnyElement {
                             ..crate::components::icon_button::default_props(cx)
                         },
                     )
+                    .aria_label(aria_label)
                     .on_click(move |_event, window, cx| on_click(window, cx)),
                 ),
         )

@@ -22,6 +22,7 @@ type Writer = SplitSink<Socket, Message>;
 const CLOSE_INVALID_SESSION: u16 = 4001;
 const CLOSE_AUTHENTICATION_FAILED: u16 = 4004;
 const CLOSE_FORCE_LOGOUT: u16 = 4010;
+const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,13 +254,29 @@ pub async fn run_gateway(
         }
 
         failed_attempts = failed_attempts.saturating_add(1);
-        sleep(backoff_delay(failed_attempts)).await;
+        sleep(with_jitter(
+            backoff_delay(failed_attempts),
+            random_fraction(),
+        ))
+        .await;
     }
 }
 
 fn backoff_delay(failed_attempts: u32) -> Duration {
-    let seconds = 1u64 << failed_attempts.min(5).saturating_sub(1);
-    Duration::from_secs(seconds).min(MAX_BACKOFF)
+    let doublings = failed_attempts.saturating_sub(1).min(8);
+    (RECONNECT_DELAY * (1 << doublings)).min(MAX_BACKOFF)
+}
+
+fn random_fraction() -> f64 {
+    use std::hash::{BuildHasher, Hasher};
+    let random = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    random as f64 / u64::MAX as f64
+}
+
+fn with_jitter(delay: Duration, fraction: f64) -> Duration {
+    delay.mul_f64(0.5 + fraction)
 }
 
 async fn run_connection(
@@ -600,7 +617,21 @@ mod tests {
         let delays: Vec<u64> = (1..=8)
             .map(|attempt| backoff_delay(attempt).as_secs())
             .collect();
-        assert_eq!(delays, [1, 2, 4, 8, 16, 16, 16, 16]);
+        assert_eq!(delays, [5, 10, 20, 30, 30, 30, 30, 30]);
+    }
+
+    #[test]
+    fn jitter_spreads_the_delay_from_half_to_one_and_a_half() {
+        let delay = Duration::from_secs(10);
+        assert_eq!(with_jitter(delay, 0.0), Duration::from_secs(5));
+        assert_eq!(with_jitter(delay, 1.0), Duration::from_secs(15));
+        let fractions: Vec<f64> = (0..50).map(|_attempt| random_fraction()).collect();
+        assert!(
+            fractions
+                .iter()
+                .all(|fraction| (0.0..=1.0).contains(fraction))
+        );
+        assert!(fractions.iter().any(|fraction| *fraction != fractions[0]));
     }
 
     #[test]

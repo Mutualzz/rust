@@ -26,7 +26,13 @@ use crate::components::button;
 use crate::components::paper::{self, paper};
 use crate::components::profile::blocks::{BlockContext, BlockScale};
 use crate::components::profile::editor::utils::profile_editor::{
-    ProfileDraft, apply_preview_draft, clear_preview_draft, preview_draft,
+    ProfileDraft, apply_preview_draft, clear_preview_draft, preview_draft, preview_space_id,
+};
+use crate::components::profile::editor::utils::space_profile_draft::{
+    draft_avatar_override, draft_display_name_override,
+};
+use crate::components::profile::shared::space_profile_view::{
+    SpaceProfileView, space_profile_view,
 };
 use crate::components::profile::viewer::profile_block_renderer::profile_block_renderer;
 use crate::components::profile::viewer::profile_viewer_state::{ProfileViewerState, ViewerUser};
@@ -84,10 +90,83 @@ pub fn viewer_preview(
     if store.own_profile_loading() || !store.own_profile().is_some_and(Option::is_some) {
         return ViewerPreview::Off;
     }
-    match preview_draft(&user.id, cx) {
+    let space_id = preview_space_id(&user.id, cx);
+    match preview_draft(&user.id, space_id.as_deref(), cx) {
         Some(draft) => ViewerPreview::Active(Box::new(draft)),
         None => ViewerPreview::Expired,
     }
+}
+
+fn viewer_main_profile(
+    viewer: &ProfileViewerState,
+    client_state: &ClientState,
+    cx: &App,
+) -> Option<UserProfile> {
+    let ViewerUser::Found(user) = &viewer.user else {
+        return None;
+    };
+    let store = crate::stores::profile_store::read(cx);
+    if viewer_is_self(viewer, client_state) {
+        return store.own_profile().cloned().flatten();
+    }
+    match store.view(&user.id) {
+        ProfileView::Loaded(profile) => Some(profile.clone()),
+        ProfileView::Loading | ProfileView::Restricted => None,
+    }
+}
+
+pub fn viewer_space_view(
+    viewer: &ProfileViewerState,
+    client_state: &ClientState,
+    previewing: bool,
+    cx: &App,
+) -> Option<SpaceProfileView> {
+    if previewing {
+        return None;
+    }
+    let ViewerUser::Found(user) = &viewer.user else {
+        return None;
+    };
+    let main_profile = viewer_main_profile(viewer, client_state, cx);
+    Some(space_profile_view(
+        &user.id,
+        viewer.space_id.as_deref(),
+        viewer.show_main,
+        main_profile.as_ref(),
+        client_state,
+        cx,
+    ))
+}
+
+pub fn viewer_switch_line(
+    viewer: &Entity<ProfileViewerState>,
+    client_state: &ClientState,
+    previewing: bool,
+    rest: &RestClient,
+    cx: &App,
+) -> Option<AnyElement> {
+    let viewer_state = viewer.read(cx);
+    let space_view = viewer_space_view(viewer_state, client_state, previewing, cx)?;
+    let space = space_view.space.as_ref()?;
+    let toggle_viewer = viewer.clone();
+    Some(
+        crate::components::profile::shared::profile_view_switch_line::profile_view_switch_line(
+            crate::components::profile::shared::profile_view_switch_line::ProfileViewSwitchProps {
+                id: "profile-viewer-view-switch".into(),
+                space,
+                showing_space: space_view.showing_space,
+                focus_handle: &viewer_state.view_switch_focus,
+                on_toggle: Rc::new(move |_window, cx| {
+                    toggle_viewer.update(cx, |viewer, cx| {
+                        viewer.show_main = !viewer.show_main;
+                        cx.notify();
+                    });
+                }),
+            },
+            rest,
+            cx,
+        ),
+    )
 }
 
 pub enum ViewerProfile {
@@ -131,6 +210,7 @@ fn resolve_profile(
     viewer: &ProfileViewerState,
     client_state: &ClientState,
     draft: Option<&ProfileDraft>,
+    merged: Option<&UserProfile>,
     cx: &App,
 ) -> ViewerProfile {
     let user = match &viewer.user {
@@ -155,9 +235,10 @@ fn resolve_profile(
             ProfileView::Loading => return ViewerProfile::Loading,
         }
     };
-    let profile = profile.map(|profile| match draft {
-        Some(draft) => apply_preview_draft(&profile, draft),
-        None => profile,
+    let profile = profile.map(|profile| match (draft, merged) {
+        (Some(draft), _) => apply_preview_draft(&profile, draft),
+        (None, Some(merged)) => merged.clone(),
+        (None, None) => profile,
     });
     match profile {
         None if is_self => ViewerProfile::Empty { is_self: true },
@@ -357,6 +438,9 @@ pub struct CanvasInput<'a> {
     pub owner: &'a mutualzz_protocol::User,
     pub status: &'a str,
     pub rest: &'a RestClient,
+    pub display_name_override: Option<&'a str>,
+    pub avatar_hash_override: Option<&'a str>,
+    pub pronouns_override: Option<Option<&'a str>>,
 }
 
 struct BackgroundLayerInput {
@@ -463,6 +547,9 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
         owner,
         status,
         rest,
+        display_name_override,
+        avatar_hash_override,
+        pronouns_override,
     } = input;
     let user_id = owner.id.as_str();
     let block_rect = |block: &&mutualzz_protocol::ProfileBlock| BlockRect {
@@ -517,7 +604,7 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
         let background_image = profile
             .background_image
             .as_deref()
-            .map(|hash| rest.profile_background_url(user_id, hash));
+            .map(|hash| rest.profile_background_url(user_id, hash, !mutualzz_ui::reduced_motion()));
         let image_layer = profile_background_image_layer(profile.background_image_fit.as_deref());
         let content = mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {
             let fallback = if has_scoped_theme {
@@ -562,6 +649,9 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
                             opened_at,
                             client_state,
                             editing,
+                            display_name_override,
+                            avatar_hash_override,
+                            pronouns_override,
                         },
                         block_editing,
                         window,
@@ -723,7 +813,42 @@ pub fn profile_viewer_page(
         ViewerPreview::Active(draft) => Some(draft.as_ref()),
         ViewerPreview::Off | ViewerPreview::Expired => None,
     };
-    let resolved = resolve_profile(viewer.read(cx), client_state.read(cx), draft, cx);
+    if let ViewerUser::Found(user) = &viewer.read(cx).user
+        && let Some(space_id) = viewer.read(cx).space_id.clone()
+        && draft.is_none()
+    {
+        let user_id = user.id.clone();
+        crate::stores::profile_store::resolve_space_view(
+            &space_id,
+            &user_id,
+            &client_state,
+            &rest,
+            cx,
+        );
+    }
+    let space_view = viewer_space_view(viewer.read(cx), client_state.read(cx), draft.is_some(), cx);
+    let merged = space_view
+        .as_ref()
+        .and_then(|space_view| space_view.merged_profile.as_ref());
+    let resolved = resolve_profile(viewer.read(cx), client_state.read(cx), draft, merged, cx);
+    let display_name_override = match (draft, merged) {
+        (Some(draft), _) => draft_display_name_override(draft),
+        (None, Some(_)) => space_view
+            .as_ref()
+            .and_then(SpaceProfileView::nickname)
+            .map(str::to_owned),
+        (None, None) => None,
+    };
+    let avatar_hash_override = match (draft, &viewer.read(cx).user) {
+        (Some(draft), ViewerUser::Found(_)) => draft_avatar_override(draft).flatten(),
+        (Some(_), _) => None,
+        (None, _) => space_view
+            .as_ref()
+            .filter(|space_view| space_view.merged_profile.is_some())
+            .and_then(SpaceProfileView::avatar_hash)
+            .map(str::to_owned),
+    };
+    let pronouns_override = merged.map(|merged| merged.pronouns.clone());
     let body = match resolved {
         _ if matches!(preview_state, ViewerPreview::Expired) => preview_expired(on_back_to_editor),
         ViewerProfile::Loading => page_skeleton(cx),
@@ -822,6 +947,9 @@ pub fn profile_viewer_page(
                     owner: &user,
                     status: &status,
                     rest: &rest,
+                    display_name_override: display_name_override.as_deref(),
+                    avatar_hash_override: avatar_hash_override.as_deref(),
+                    pronouns_override: pronouns_override.as_ref().map(Option::as_deref),
                 },
                 window,
                 cx,

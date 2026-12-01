@@ -1,5 +1,6 @@
 use gpui::{AnyElement, App, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName};
+use mutualzz_i18n::t;
 use mutualzz_ui::{IconButton, IconButtonProps, PaperProps, StyledTypography};
 use mutualzz_ui_core::{PaperVariant, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
@@ -56,6 +57,7 @@ pub(super) fn theme_creator_side_panel(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(t("common:close"))
                 .on_click(|_event, _window, cx| {
                     theme_creator_store::update(cx, |state| state.close_panel());
                 }),

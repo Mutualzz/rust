@@ -13,7 +13,7 @@ impl ChatView {
                 let chat = cx.weak_entity();
                 let rest = self.rest.clone();
                 let page = page.clone();
-                self.staff_panel = Some(cx.new(|_cx| StaffPanel::new(page, chat, rest)));
+                self.staff_panel = Some(cx.new(|cx| StaffPanel::new(page, chat, rest, cx)));
             }
         }
     }

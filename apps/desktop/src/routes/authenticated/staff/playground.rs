@@ -1,21 +1,19 @@
 use std::rc::Rc;
 
 use gpui::{Context, IntoElement, Render, SharedString, WeakEntity, Window, div, prelude::*, px};
-use gpui_phosphor::IconName;
-use mutualzz_client::staff::StaffPage;
+use gpui_phosphor::{IconName, Weight};
 use mutualzz_client::{DefaultAvatarVersion, RestClient};
 use mutualzz_i18n::t;
 use mutualzz_ui::PaperProps;
 use mutualzz_ui_core::{Breakpoint, breakpoint_for_width, theme_spacing};
 
-use super::navigate_staff;
 use crate::components::paper::{self, paper};
 use crate::components::staff::playground::pages::render_playground_page;
 use crate::components::staff::playground::playground_docs::PreviewThemeMode;
 use crate::components::staff::playground::playground_registry::find_playground_entry;
 use crate::components::staff::playground::playground_sidebar::playground_sidebar;
 use crate::components::staff::staff_panel_header::{
-    StaffPanelHeaderProps, staff_corner_radius, staff_panel_header,
+    StaffPanelHeaderProps, staff_corner_radius, staff_header_icon, staff_panel_header,
 };
 use crate::routes::authenticated::ChatView;
 
@@ -59,15 +57,12 @@ impl Render for StaffPlayground {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let breakpoint = breakpoint_for_width(f32::from(window.viewport_size().width));
         let entry = find_playground_entry(self.active_id);
-        let back_chat = self.chat.clone();
         let header = staff_panel_header(
             StaffPanelHeaderProps {
                 title: t("staff:pages.playground").into(),
-                icon: IconName::Flask,
-                back_label: t("staff:title").into(),
-                on_back: Rc::new(move |window, cx| {
-                    navigate_staff(&back_chat, StaffPage::Home, window, cx);
-                }),
+                icon: Some(staff_header_icon(IconName::Flask, Weight::Fill, cx)),
+                title_decorator: None,
+                back: None,
                 trailing: None,
             },
             window,

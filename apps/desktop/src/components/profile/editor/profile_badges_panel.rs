@@ -151,6 +151,7 @@ fn badge_action(
     } else {
         t("settings:profile.inspector.appearance.badges.hide")
     };
+    let aria_label = toggle_label.to_string();
     mutualzz_ui::Tooltip::new(
         SharedString::from(format!("profile-badge-toggle-tooltip-{badge}")),
         crate::components::tooltip::props(toggle_label),
@@ -173,6 +174,7 @@ fn badge_action(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(aria_label)
                 .on_click(move |_event, _window, cx| {
                     toggle_state.update(cx, |state, cx| state.toggle_badge_hidden(badge, cx));
                 }),

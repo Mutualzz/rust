@@ -12,6 +12,7 @@ use mutualzz_ui::{IconButton, InputState, Tooltip};
 use mutualzz_ui_core::theme_spacing;
 
 use crate::components::expression::emoji_picker::{EmojiPicker, EmojiPickerEvent, PickerTab};
+use crate::components::expression::timestamp_picker::TimestampPicker;
 use crate::components::icon_button;
 use crate::components::tooltip;
 use crate::components::trigger_bounds::{TriggerBounds, track_trigger_bounds, trigger_bounds};
@@ -43,7 +44,10 @@ pub struct ExpressionPickerTrigger {
     client_state: Entity<mutualzz_client::ClientState>,
     picker: Option<OpenPicker>,
     closed_at: Option<Instant>,
+    min_priority: usize,
+    emoji_only: bool,
     trigger_bounds: [TriggerBounds; 3],
+    timestamp_picker: Entity<TimestampPicker>,
 }
 
 impl EventEmitter<ExpressionPickerTriggerEvent> for ExpressionPickerTrigger {}
@@ -54,16 +58,40 @@ impl ExpressionPickerTrigger {
         input: Entity<InputState>,
         rest: RestClient,
         client_state: Entity<mutualzz_client::ClientState>,
+        cx: &mut Context<Self>,
     ) -> Self {
+        let id = id.into();
+        let timestamp_picker = {
+            let picker_id = SharedString::from(format!("{id}-timestamp"));
+            let input = input.clone();
+            cx.new(|cx| TimestampPicker::new(picker_id, input, cx))
+        };
         Self {
-            id: id.into(),
+            id,
+            timestamp_picker,
             input,
             rest,
             client_state,
             picker: None,
             closed_at: None,
+            min_priority: 0,
+            emoji_only: false,
             trigger_bounds: [trigger_bounds(), trigger_bounds(), trigger_bounds()],
         }
+    }
+
+    pub fn emoji_only(mut self) -> Self {
+        self.emoji_only = true;
+        self
+    }
+
+    pub fn with_min_priority(mut self, priority: usize) -> Self {
+        self.min_priority = priority;
+        self
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.picker.is_some()
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -185,6 +213,11 @@ impl ExpressionPickerTrigger {
                 Icon::new(icon).weight(Weight::Fill),
                 icon_button::default_props(cx),
             )
+            .aria_label(t(match tab {
+                PickerTab::Emoji => "chat:composer.openEmojiPicker",
+                PickerTab::Gifs => "chat:composer.openGifPicker",
+                PickerTab::Stickers => "chat:composer.openStickerPicker",
+            }))
             .on_click(cx.listener(
                 move |trigger, _event: &gpui::ClickEvent, window, cx| {
                     trigger.toggle(tab, click_bounds.get(), window, cx);
@@ -217,7 +250,7 @@ impl Render for ExpressionPickerTrigger {
                         .child(mutualzz_ui::occluder()),
                 ),
             )
-            .with_priority(PICKER_PRIORITY)
+            .with_priority(PICKER_PRIORITY.max(self.min_priority))
         });
         div()
             .flex()
@@ -226,20 +259,24 @@ impl Render for ExpressionPickerTrigger {
             .items_center()
             .self_center()
             .gap(theme_spacing(0.75))
-            .child(self.button(
-                "sticker-picker",
-                &t("chat:composer.stickerPicker"),
-                IconName::Sticker,
-                PickerTab::Stickers,
-                cx,
-            ))
-            .child(self.button(
-                "gif-picker",
-                &t("chat:composer.gifPicker"),
-                IconName::Gif,
-                PickerTab::Gifs,
-                cx,
-            ))
+            .when(!self.emoji_only, |buttons| {
+                buttons
+                    .child(self.timestamp_picker.clone())
+                    .child(self.button(
+                        "sticker-picker",
+                        &t("chat:composer.stickerPicker"),
+                        IconName::Sticker,
+                        PickerTab::Stickers,
+                        cx,
+                    ))
+                    .child(self.button(
+                        "gif-picker",
+                        &t("chat:composer.gifPicker"),
+                        IconName::Gif,
+                        PickerTab::Gifs,
+                        cx,
+                    ))
+            })
             .child(self.button(
                 "emoji-picker",
                 &t("chat:composer.emojiPicker"),

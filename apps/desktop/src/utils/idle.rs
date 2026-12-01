@@ -1,9 +1,23 @@
+#[cfg(not(any(windows, target_os = "macos")))]
+mod wayland;
+
 use std::time::Duration;
 
 use user_idle::UserIdle;
 
 pub const IDLE_POLL_INTERVAL: Duration = Duration::from_secs(30);
 const MIN_IDLE_THRESHOLD_SECONDS: u64 = 60;
+#[cfg(not(any(windows, target_os = "macos")))]
+const SCREEN_SAVERS: [(&str, &str); 5] = [
+    (
+        "org.freedesktop.ScreenSaver",
+        "/org/freedesktop/ScreenSaver",
+    ),
+    ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
+    ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+    ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
+    ("org.xfce.ScreenSaver", "/org/xfce/ScreenSaver"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdleState {
@@ -16,16 +30,39 @@ pub fn threshold_seconds(threshold_ms: u64) -> u64 {
     (threshold_ms / 1000).max(MIN_IDLE_THRESHOLD_SECONDS)
 }
 
-pub fn system_idle_state(threshold_ms: u64) -> Option<IdleState> {
-    if is_session_locked() {
-        return Some(IdleState::Locked);
+fn idle_seconds() -> u64 {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return wayland::idle_seconds()
+            .or_else(mutter_idle_seconds)
+            .unwrap_or(0);
     }
-    let idle_seconds = UserIdle::get_time().ok()?.as_seconds();
-    Some(if idle_seconds >= threshold_seconds(threshold_ms) {
+    UserIdle::get_time().map_or(0, |idle| idle.as_seconds())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn mutter_idle_seconds() -> Option<u64> {
+    let bus = crate::main_process::session_bus::session_bus()?;
+    let milliseconds: u64 = zbus::blocking::Proxy::new(
+        &bus,
+        "org.gnome.Mutter.IdleMonitor",
+        "/org/gnome/Mutter/IdleMonitor/Core",
+        "org.gnome.Mutter.IdleMonitor",
+    )
+    .and_then(|monitor| monitor.call("GetIdletime", &()))
+    .ok()?;
+    Some(milliseconds / 1000)
+}
+
+pub fn system_idle_state(threshold_ms: u64) -> IdleState {
+    if is_session_locked() {
+        return IdleState::Locked;
+    }
+    if idle_seconds() >= threshold_seconds(threshold_ms) {
         IdleState::Idle
     } else {
         IdleState::Active
-    })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,9 +150,54 @@ fn is_session_locked() -> bool {
     read != 0 && screensaver_running != 0
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn is_session_locked() -> bool {
-    false
+    use crate::main_process::session_bus::{session_bus, system_bus};
+    use zbus::blocking::Proxy;
+
+    let hinted = system_bus().is_some_and(|bus| {
+        Proxy::new(
+            &bus,
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1/session/auto",
+            "org.freedesktop.login1.Session",
+        )
+        .and_then(|session| session.get_property::<bool>("LockedHint"))
+        .unwrap_or(false)
+    });
+    hinted || session_bus().is_some_and(|bus| is_screen_saver_active(&bus))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_screen_saver_active(bus: &zbus::blocking::Connection) -> bool {
+    use zbus::blocking::Proxy;
+
+    let Ok(daemon) = Proxy::new(
+        bus,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    ) else {
+        return false;
+    };
+    SCREEN_SAVERS
+        .iter()
+        .filter(|(name, _path)| {
+            daemon
+                .call::<_, _, bool>("NameHasOwner", name)
+                .unwrap_or(false)
+        })
+        .find_map(|(name, path)| {
+            Proxy::new(bus, *name, *path, *name)
+                .and_then(|screen_saver| screen_saver.call::<_, _, bool>("GetActive", &()))
+                .ok()
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn is_session_locked() -> bool {
+    crate::main_process::macos::is_screen_locked()
 }
 
 #[cfg(test)]

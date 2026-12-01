@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use mutualzz_client::keyboard_shortcuts::{
     ShortcutId, current_platform, format_for_display, is_keyboard_shortcut_customized,
     shortcut_for, system_shortcut_warning,
@@ -10,9 +10,7 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 use crate::components::global_keyboard_shortcuts::{
     KeybindRecorder, cancel_recording, start_recording,
 };
-use crate::components::user_settings::settings_field::{
-    settings_section_described, settings_toggle_row,
-};
+use crate::components::user_settings::settings_field::{settings_section, settings_toggle_row};
 use crate::main_process::global_shortcuts;
 use crate::stores::app_store::AppStore;
 use mutualzz_ui::StyledNumerals;
@@ -156,7 +154,7 @@ fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub fn app_keybinds_settings(_window: &mut Window, cx: &mut App) -> impl IntoElement {
+pub fn app_keybinds_settings(cx: &App) -> AnyElement {
     let muted = cx.theme().typography.colors.muted;
     let mut rows: Vec<AnyElement> = ShortcutId::ALL
         .iter()
@@ -189,37 +187,31 @@ pub fn app_keybinds_settings(_window: &mut Window, cx: &mut App) -> impl IntoEle
             )
             .into_any_element(),
     );
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(settings_section_described(
-            &t("settings:keybinds.title"),
-            Some(&t("settings:keybinds.description")),
-            vec![
-                settings_toggle_row(
-                    "keybinds-voice-everywhere",
-                    &t("settings:keybinds.voiceEverywhere.title"),
-                    Some(&t("settings:keybinds.voiceEverywhere.description")),
-                    cx.global::<AppStore>().voice_shortcuts_work_everywhere,
-                    |checked, window, cx| {
-                        cx.update_global::<AppStore, _>(|store, _cx| {
-                            store.set_voice_shortcuts_work_everywhere(checked)
-                        });
-                        window.refresh();
-                    },
-                    cx,
-                )
+    settings_section(
+        "",
+        vec![
+            settings_toggle_row(
+                "keybinds-voice-everywhere",
+                &t("settings:keybinds.voiceEverywhere.title"),
+                Some(&t("settings:keybinds.voiceEverywhere.description")),
+                cx.global::<AppStore>().voice_shortcuts_work_everywhere,
+                |checked, window, cx| {
+                    cx.update_global::<AppStore, _>(|store, _cx| {
+                        store.set_voice_shortcuts_work_everywhere(checked)
+                    });
+                    window.refresh();
+                },
+                cx,
+            )
+            .into_any_element(),
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme_spacing(1.5))
+                .children(rows)
                 .into_any_element(),
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(1.5))
-                    .children(rows)
-                    .into_any_element(),
-            ],
-            cx,
-        ))
+        ],
+        cx,
+    )
+    .into_any_element()
 }

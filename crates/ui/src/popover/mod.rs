@@ -129,6 +129,7 @@ pub struct Popover {
     id: ElementId,
     props: PopoverProps,
     trigger: Option<AnyElement>,
+    keyboard_radius: Option<Pixels>,
     content: Vec<AnyElement>,
     open: Option<bool>,
     on_open_change: Option<PopoverOpenChangeHandler>,
@@ -140,6 +141,7 @@ impl Popover {
             id: id.into(),
             props,
             trigger: None,
+            keyboard_radius: None,
             content: Vec::new(),
             open: None,
             on_open_change: None,
@@ -148,6 +150,11 @@ impl Popover {
 
     pub fn trigger(mut self, trigger: impl IntoElement) -> Self {
         self.trigger = Some(trigger.into_any_element());
+        self
+    }
+
+    pub fn keyboard_trigger(mut self, radius: Pixels) -> Self {
+        self.keyboard_radius = Some(radius);
         self
     }
 
@@ -314,6 +321,7 @@ impl RenderOnce for Popover {
             });
 
         let toggle = set_open;
+        let key_toggle = toggle.clone();
         div()
             .on_children_prepainted(move |children_bounds, _window, _cx| {
                 trigger_bounds.set(children_bounds.first().copied());
@@ -322,10 +330,16 @@ impl RenderOnce for Popover {
             .child(
                 div()
                     .id(self.id)
+                    .relative()
                     .flex()
                     .when(props.full_width, |trigger| trigger.w_full())
                     .on_click(move |_event, window, cx| toggle(!open, window, cx))
-                    .children(self.trigger),
+                    .children(self.trigger)
+                    .children(self.keyboard_radius.map(|radius| {
+                        crate::KeyTarget::new("popover-trigger-key")
+                            .radius(radius)
+                            .on_click(move |_event, window, cx| key_toggle(!open, window, cx))
+                    })),
             )
             .children(floating)
     }

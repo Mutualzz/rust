@@ -316,6 +316,7 @@ impl Render for CustomStatusModal {
                                 ..icon_button::default_props(cx)
                             },
                         )
+                        .aria_label(t("common:close"))
                         .on_click(cx.listener(|modal, _event, _window, cx| modal.close(cx))),
                     ),
                 ),

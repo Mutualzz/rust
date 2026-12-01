@@ -37,13 +37,17 @@ fn target() -> VoiceTarget {
 }
 
 fn server_update(state: &mut ClientState, endpoint: &str) {
+    server_update_in(state, "60", endpoint);
+}
+
+fn server_update_in(state: &mut ClientState, channel_id: &str, endpoint: &str) {
     state
         .apply(dispatch(
             "VOICE_SERVER_UPDATE",
             json!({
                 "roomId": "room",
                 "spaceId": "50",
-                "channelId": "60",
+                "channelId": channel_id,
                 "voiceEndpoint": endpoint,
                 "voiceToken": "voice-token",
                 "sessionId": "voice-session",
@@ -110,6 +114,8 @@ fn joining_applies_preferences_and_asks_the_gateway_for_a_voice_server() {
                 "channelId": "60",
                 "selfMute": true,
                 "selfDeaf": true,
+                "selfVideo": false,
+                "selfStream": false,
                 "client": "desktop",
                 "refreshRtc": true,
             })),
@@ -184,6 +190,49 @@ fn timeouts_and_own_state_removal_fail_only_while_connecting() {
     assert!(connected.take_voice_effects().is_empty());
 }
 
+fn rejected_join(state: &mut ClientState, channel_id: Value) {
+    state
+        .apply(dispatch(
+            "VOICE_STATE_UPDATE",
+            json!({
+                "userId": "1",
+                "spaceId": "50",
+                "channelId": channel_id,
+                "joinError": "channelFull",
+            }),
+        ))
+        .expect("rejected join");
+}
+
+#[test]
+fn a_full_channel_fails_the_join_with_its_own_message() {
+    let mut state = ready_state(json!({}));
+    state.voice_join(target());
+    state.take_voice_effects();
+    rejected_join(&mut state, Value::Null);
+    let message = t("chat:voice.errors.channelFull");
+    assert_eq!(state.voice.status, VoiceConnectionStatus::Failed);
+    assert_eq!(state.voice.error.as_deref(), Some(message.as_str()));
+    assert!(
+        state
+            .take_voice_effects()
+            .contains(&VoiceEffect::ShowError(message))
+    );
+}
+
+#[test]
+fn moving_to_a_full_channel_shows_the_message_and_stays_connected() {
+    let (mut state, _generation) = connected_state();
+    rejected_join(&mut state, json!("60"));
+    assert_eq!(state.voice.status, VoiceConnectionStatus::Connected);
+    assert_eq!(state.voice.target, Some(target()));
+    assert!(
+        state
+            .take_voice_effects()
+            .contains(&VoiceEffect::ShowError(t("chat:voice.errors.channelFull")))
+    );
+}
+
 #[test]
 fn a_dropped_voice_socket_reconnects_with_the_same_credentials() {
     let (mut state, generation) = connected_state();
@@ -211,6 +260,56 @@ fn a_superseded_voice_socket_shows_the_banner_and_stays_out() {
 }
 
 #[test]
+fn a_moderator_move_reconnects_in_the_new_channel() {
+    let (mut state, generation) = connected_state();
+    state.voice_socket_closed(Some(4000), REASON_MOVED.to_owned());
+    assert_eq!(state.voice.status, VoiceConnectionStatus::Connecting);
+    assert_eq!(
+        state.take_voice_effects(),
+        vec![
+            VoiceEffect::Teardown,
+            VoiceEffect::StopKeepAlive,
+            VoiceEffect::StartJoinTimeout,
+        ]
+    );
+    server_update_in(&mut state, "61", "ws://voice");
+    let moved_generation = connect_generation(&state.take_voice_effects());
+    assert!(moved_generation > generation);
+    assert!(state.voice_connected(moved_generation));
+    assert_eq!(state.voice.current_channel_id(), Some("61"));
+}
+
+#[test]
+fn a_move_update_arriving_before_the_kick_still_reconnects() {
+    let (mut state, _generation) = connected_state();
+    server_update_in(&mut state, "61", "ws://voice");
+    let generation = connect_generation(&state.take_voice_effects());
+    state.voice_socket_closed(Some(4000), REASON_MOVED.to_owned());
+    assert!(state.take_voice_effects().is_empty());
+    assert!(state.voice_connected(generation));
+    assert_eq!(state.voice.current_channel_id(), Some("61"));
+}
+
+#[test]
+fn a_move_without_a_server_update_times_out() {
+    let (mut state, _generation) = connected_state();
+    state.voice_socket_closed(Some(4000), REASON_MOVED.to_owned());
+    state.voice_join_timed_out();
+    assert_eq!(state.voice.status, VoiceConnectionStatus::Failed);
+    assert!(state.voice.target.is_none());
+}
+
+#[test]
+fn an_idle_client_ignores_a_move_of_another_session() {
+    let mut state = ready_state(json!({}));
+    own_voice_state(&mut state, json!("60"), "desktop");
+    state.take_voice_effects();
+    server_update(&mut state, "ws://voice");
+    assert!(state.take_voice_effects().is_empty());
+    assert!(state.voice.target.is_none());
+}
+
+#[test]
 fn leaving_tears_down_and_clears_the_server_state() {
     let (mut state, _generation) = connected_state();
     state.voice_leave();
@@ -226,6 +325,8 @@ fn leaving_tears_down_and_clears_the_server_state() {
                 "channelId": null,
                 "selfMute": false,
                 "selfDeaf": false,
+                "selfVideo": false,
+                "selfStream": false,
                 "client": "desktop",
             })),
         ]

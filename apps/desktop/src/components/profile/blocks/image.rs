@@ -1,9 +1,10 @@
-use gpui::{AnyElement, App, ObjectFit, Window, img, prelude::*, rgba};
+use gpui::{AnyElement, App, ObjectFit, Window, prelude::*, rgba};
 use mutualzz_client::profile::image::{
     is_profile_image_video_url, resolve_profile_image_block_url,
 };
 use mutualzz_ui_core::parse_css_color;
 
+use super::media::ProfileMedia;
 use super::rotated_layer::{RotatedLayer, rotated_layer};
 use super::{BlockContext, BlockFrame, element_key, full_block};
 
@@ -22,8 +23,7 @@ pub fn image_block(
         context
             .rest
             .profile_block_image_url(context.owner_id, hash, animated)
-    })
-    .filter(|url| !is_profile_image_video_url(url));
+    });
     let background = background_color
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -34,7 +34,7 @@ pub fn image_block(
         return rotated_layer(
             element_key(context, "image-rotation"),
             RotatedLayer {
-                url,
+                url: url.filter(|url| !is_profile_image_video_url(url)),
                 cover,
                 background: Some(background),
                 degrees,
@@ -55,6 +55,11 @@ pub fn image_block(
         .rounded(frame.radius())
         .overflow_hidden()
         .bg(background)
-        .children(url.map(|url| img(url).rounded(frame.radius()).size_full().object_fit(fit)))
+        .children(url.map(|url| {
+            ProfileMedia::new(element_key(context, "image-media"), url)
+                .object_fit(fit)
+                .rounded(frame.radius())
+                .size_full()
+        }))
         .into_any_element()
 }

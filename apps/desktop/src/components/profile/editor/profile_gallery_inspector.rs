@@ -2,8 +2,8 @@ use mutualzz_i18n::t;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Entity, KeyDownEvent, MouseButton, Point, SharedString, div, hsla, img,
-    prelude::*, px,
+    AnyElement, App, Entity, KeyDownEvent, MouseButton, Point, SharedString, div, hsla, prelude::*,
+    px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::profile::image::resolve_profile_image_block_url;
@@ -13,6 +13,7 @@ use mutualzz_ui_core::{Color, Size, SizeValue, Variant, theme_spacing};
 
 use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
 use crate::components::icon_button;
+use crate::components::profile::blocks::media::ProfileMedia;
 use crate::components::profile::editor::profile_asset_upload::{
     BlockAsset, PROFILE_GALLERY_MAX_IMAGES, append_gallery_image,
 };
@@ -172,7 +173,14 @@ fn thumbnail(
                 cx.notify();
             });
         })
-        .children(preview_url.map(|url| img(url).size_full().object_fit(gpui::ObjectFit::Cover)))
+        .children(preview_url.map(|url| {
+            ProfileMedia::new(
+                SharedString::from(format!("gallery-thumbnail-media-{index}")),
+                url,
+            )
+            .size_full()
+            .object_fit(gpui::ObjectFit::Cover)
+        }))
         .child(measure)
         .child(
             div()
@@ -199,6 +207,7 @@ fn thumbnail(
                                 ..icon_button::default_props(cx)
                             },
                         )
+                        .aria_label(t("settings:profile.inspector.gallery.remove"))
                         .on_click(move |_event, _window, cx| {
                             remove_state.update(cx, |state, cx| {
                                 state.update_gallery(cx, |images, _layout| {
@@ -418,6 +427,7 @@ pub fn profile_gallery_inspector(
                             ..icon_button::default_props(cx)
                         },
                     )
+                    .aria_label(t("settings:profile.inspector.gallery.addUrl"))
                     .on_click(move |_event, _window, cx| {
                         add_state.update(cx, |state, cx| state.add_gallery_url(cx));
                     }),

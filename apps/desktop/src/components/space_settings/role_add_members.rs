@@ -173,6 +173,11 @@ impl SpaceRoleAddMembersModal {
                 modal.pending = false;
                 match result {
                     Ok(()) => {
+                        super::role_members::invalidate_role_members(
+                            &modal.space_id,
+                            &modal.role_id,
+                            cx,
+                        );
                         let count = user_ids.len();
                         crate::components::toast::show_success(
                             t_count(

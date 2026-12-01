@@ -166,8 +166,38 @@ pub fn post_feed_header(props: &PostCardProps, cx: &App) -> AnyElement {
                         ),
                 ),
         )
-        .child(action)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_none()
+                .items_center()
+                .gap(theme_spacing(1.0))
+                .child(copy_link_button(&post.id, cx))
+                .child(action),
+        )
         .into_any_element()
+}
+
+fn copy_link_button(post_id: &str, cx: &App) -> AnyElement {
+    let url = mutualzz_client::app_url::build_post_url(post_id);
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("post-copy-link-tooltip-{post_id}")),
+        crate::components::tooltip::props(t("chat:contextMenu.copyLink")),
+    )
+    .child(
+        IconButton::new(
+            SharedString::from(format!("post-copy-link-{post_id}")),
+            Icon::new(IconName::Link),
+            IconButtonProps {
+                size: SizeValue::Size(Size::Sm),
+                ..icon_button::default_props(cx)
+            },
+        )
+        .aria_label(t("chat:contextMenu.copyLink"))
+        .on_click(move |_event, _window, cx| crate::components::copy_link::copy_link(&url, cx)),
+    )
+    .into_any_element()
 }
 
 fn feed_action(

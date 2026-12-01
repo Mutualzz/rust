@@ -15,8 +15,20 @@ use nokhwa::utils::{
 
 use crate::video::VideoFeed;
 
-const PREFERRED_WIDTH: i64 = 640;
-const PREFERRED_HEIGHT: i64 = 480;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CameraResolution {
+    pub width: u32,
+    pub height: u32,
+}
+
+pub const CALL_RESOLUTION: CameraResolution = CameraResolution {
+    width: 1280,
+    height: 720,
+};
+pub const TEST_RESOLUTION: CameraResolution = CameraResolution {
+    width: 640,
+    height: 480,
+};
 const PREFERRED_FRAME_RATE: i64 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,14 +99,17 @@ fn format_rank(format: FrameFormat) -> i64 {
     }
 }
 
-pub fn choose_camera_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
+pub fn choose_camera_format(
+    formats: &[CameraFormat],
+    preferred: CameraResolution,
+) -> Option<CameraFormat> {
     formats
         .iter()
         .copied()
         .filter(|format| format.format() != FrameFormat::GRAY)
         .min_by_key(|format| {
-            let width_gap = (i64::from(format.width()) - PREFERRED_WIDTH).abs();
-            let height_gap = (i64::from(format.height()) - PREFERRED_HEIGHT).abs();
+            let width_gap = (i64::from(format.width()) - i64::from(preferred.width)).abs();
+            let height_gap = (i64::from(format.height()) - i64::from(preferred.height)).abs();
             let rate_gap = (i64::from(format.frame_rate()) - PREFERRED_FRAME_RATE).abs();
             (
                 width_gap + height_gap,
@@ -154,7 +169,10 @@ fn to_i420(
     Some(i420)
 }
 
-fn open_camera(device_id: Option<&str>) -> Result<Camera, CameraError> {
+fn open_camera(
+    device_id: Option<&str>,
+    preferred: CameraResolution,
+) -> Result<Camera, CameraError> {
     let mut camera = Camera::new(
         camera_index(device_id),
         RequestedFormat::new::<RgbAFormat>(RequestedFormatType::None),
@@ -163,7 +181,7 @@ fn open_camera(device_id: Option<&str>) -> Result<Camera, CameraError> {
     if let Some(format) = camera
         .compatible_camera_formats()
         .ok()
-        .and_then(|formats| choose_camera_format(&formats))
+        .and_then(|formats| choose_camera_format(&formats, preferred))
     {
         let _ = camera.set_camera_requset(RequestedFormat::new::<RgbAFormat>(
             RequestedFormatType::Exact(format),
@@ -178,22 +196,27 @@ fn open_camera(device_id: Option<&str>) -> Result<Camera, CameraError> {
 pub struct CameraCapture {
     source: NativeVideoSource,
     preview: VideoFeed,
+    resolution: CameraResolution,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl CameraCapture {
-    pub fn start(device_id: Option<String>) -> Result<Self, CameraError> {
+    pub fn start(
+        device_id: Option<String>,
+        preferred: CameraResolution,
+    ) -> Result<Self, CameraError> {
         let source = NativeVideoSource::new(
             VideoResolution {
-                width: PREFERRED_WIDTH as u32,
-                height: PREFERRED_HEIGHT as u32,
+                width: preferred.width,
+                height: preferred.height,
             },
             false,
         );
         let preview = VideoFeed::default();
         let stop = Arc::new(AtomicBool::new(false));
-        let (opened_sender, opened) = std::sync::mpsc::channel::<Result<(), CameraError>>();
+        let (opened_sender, opened) =
+            std::sync::mpsc::channel::<Result<CameraResolution, CameraError>>();
         let thread = {
             let source = source.clone();
             let preview = preview.clone();
@@ -201,9 +224,13 @@ impl CameraCapture {
             std::thread::Builder::new()
                 .name("mutualzz-camera".to_owned())
                 .spawn(move || {
-                    let mut camera = match open_camera(device_id.as_deref()) {
+                    let mut camera = match open_camera(device_id.as_deref(), preferred) {
                         Ok(camera) => {
-                            let _ = opened_sender.send(Ok(()));
+                            let resolution = camera.resolution();
+                            let _ = opened_sender.send(Ok(CameraResolution {
+                                width: resolution.width(),
+                                height: resolution.height(),
+                            }));
                             camera
                         }
                         Err(error) => {
@@ -243,9 +270,10 @@ impl CameraCapture {
                 .map_err(|error| CameraError(error.to_string()))?
         };
         match opened.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(resolution)) => Ok(Self {
                 source,
                 preview,
+                resolution,
                 stop,
                 thread: Some(thread),
             }),
@@ -262,6 +290,10 @@ impl CameraCapture {
 
     pub fn source(&self) -> NativeVideoSource {
         self.source.clone()
+    }
+
+    pub fn resolution(&self) -> CameraResolution {
+        self.resolution
     }
 
     pub fn preview(&self) -> VideoFeed {
@@ -283,19 +315,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closest_to_vga_thirty_wins_and_nv12_breaks_ties() {
+    fn closest_to_the_preferred_size_at_thirty_wins_and_nv12_breaks_ties() {
         let formats = [
             CameraFormat::new_from(1920, 1080, FrameFormat::MJPEG, 30),
             CameraFormat::new_from(640, 480, FrameFormat::MJPEG, 30),
             CameraFormat::new_from(640, 480, FrameFormat::NV12, 30),
             CameraFormat::new_from(640, 480, FrameFormat::YUYV, 15),
         ];
-        let chosen = choose_camera_format(&formats).expect("format");
+        let chosen = choose_camera_format(&formats, TEST_RESOLUTION).expect("format");
         assert_eq!(chosen.format(), FrameFormat::NV12);
         assert_eq!(
             (chosen.width(), chosen.height(), chosen.frame_rate()),
             (640, 480, 30)
         );
-        assert_eq!(choose_camera_format(&[]), None);
+        assert_eq!(choose_camera_format(&[], TEST_RESOLUTION), None);
+
+        let call_formats = [
+            CameraFormat::new_from(1920, 1080, FrameFormat::MJPEG, 30),
+            CameraFormat::new_from(1280, 720, FrameFormat::YUYV, 10),
+            CameraFormat::new_from(1280, 720, FrameFormat::MJPEG, 30),
+            CameraFormat::new_from(640, 480, FrameFormat::NV12, 30),
+        ];
+        let chosen = choose_camera_format(&call_formats, CALL_RESOLUTION).expect("format");
+        assert_eq!(
+            (chosen.width(), chosen.height(), chosen.frame_rate()),
+            (1280, 720, 30)
+        );
     }
 }

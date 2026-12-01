@@ -12,7 +12,7 @@ use mutualzz_client::generate_snowflake;
 use mutualzz_protocol::{EXPRESSION_TYPE_STICKER, Expression};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, DividerColor, DividerProps, IconButton, IconButtonProps,
-    PaperProps, PaperVariant, StyledTypography, Tooltip, divider,
+    StyledTypography, Tooltip, divider,
 };
 use mutualzz_ui_core::{
     Color, Size, SizeValue, TypographyColor, TypographyLevel, dynamic_elevation, theme_spacing,
@@ -22,16 +22,16 @@ use mutualzz_ui_core::{
 use crate::components::button;
 use crate::components::expression::expression_editor::PendingExpression;
 use crate::components::icon_button;
-use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::{CARD_INNER_RADIUS, flush_settings_card};
+use crate::components::settings::state::SettingsState;
+use crate::components::settings::virtual_rows::{VirtualRowsProps, virtual_rows};
 use crate::components::tooltip;
 use crate::components::user_settings::pages::user::expressions::user_expressions_settings::ExpressionsPageState;
 
 const ITEM_PADDING: f32 = 16.0;
 const ITEM_IMAGE_SIZE: f32 = 32.0;
 const ITEM_HOVER_ELEVATION: i8 = 5;
-const LIST_RADIUS: f32 = 12.0;
-const LIST_MAX_HEIGHT: f32 = 300.0;
-const LIST_WIDTH: f32 = 600.0;
+const ITEM_HEIGHT: f32 = 64.0;
 const DIVIDER_OPACITY: f32 = 0.5;
 const UPLOAD_MARGIN_RIGHT: f32 = 16.0;
 const EMPTY_PADDING_Y: f32 = 64.0;
@@ -191,6 +191,7 @@ fn expression_item(
     state: &Entity<ExpressionsPageState>,
     expression: &Expression,
     hovered: bool,
+    last: bool,
     scope: &ExpressionScope,
     rest: &RestClient,
     cx: &App,
@@ -217,9 +218,11 @@ fn expression_item(
         )))
         .flex()
         .flex_row()
-        .flex_1()
+        .w_full()
+        .h(px(ITEM_HEIGHT))
         .items_center()
-        .p(px(ITEM_PADDING))
+        .px(px(ITEM_PADDING))
+        .when(last, |item| item.rounded_b(px(CARD_INNER_RADIUS)))
         .hover(move |style| style.bg(hover_background))
         .on_hover(move |hovered, _window, cx| {
             let hover_id = hover_id.clone();
@@ -294,75 +297,68 @@ fn expression_item(
 }
 
 fn expression_list(
-    state: &Entity<ExpressionsPageState>,
+    props: &ExpressionTabProps,
     title: &str,
     expressions: &[&Expression],
-    hovered: Option<&String>,
-    scope: &ExpressionScope,
-    rest: &RestClient,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
-    let items: Vec<AnyElement> = expressions
-        .iter()
-        .map(|expression| {
+    let hovered = props.state.read(cx).hovered.clone();
+    let scroll = props.settings.read(cx).scroll().clone();
+    let rows = virtual_rows(
+        VirtualRowsProps {
+            id: SharedString::from(format!("expression-rows-{title}")).into(),
+            scroll: &scroll,
+            row_count: expressions.len(),
+            row_height: ITEM_HEIGHT,
+            row_gap: 0.0,
+        },
+        |index, _window, cx| {
+            let expression = expressions[index];
             expression_item(
-                state,
+                props.state,
                 expression,
-                hovered == Some(&expression.id),
-                scope,
-                rest,
+                hovered.as_ref() == Some(&expression.id),
+                index + 1 == expressions.len(),
+                &props.scope,
+                props.rest,
                 cx,
             )
-        })
-        .collect();
-    paper(
-        PaperProps {
-            variant: PaperVariant::Outlined,
-            ..paper::default_props()
         },
+        window,
         cx,
-    )
-    .id(SharedString::from(format!("expression-list-{title}")))
-    .transition_properties(
-        &[gpui::TransitionProperty::Background],
-        mutualzz_ui::QUICK_TRANSITION,
-        gpui::css_ease,
-    )
-    .flex_col()
-    .rounded(px(LIST_RADIUS))
-    .max_h(px(LIST_MAX_HEIGHT))
-    .overflow_y_scroll()
-    .w(px(LIST_WIDTH))
-    .child(
-        div()
-            .typography(TypographyLevel::BodyLg)
-            .ml(theme_spacing(2.5))
-            .my(theme_spacing(2.5))
-            .child(title.to_owned()),
-    )
-    .child(
-        divider(
-            DividerProps {
-                line_color: DividerColor::Typography(TypographyColor::Muted),
-                ..DividerProps::default()
-            },
-            cx,
+    );
+    flush_settings_card(cx)
+        .child(
+            div()
+                .typography(TypographyLevel::BodyLg)
+                .ml(theme_spacing(2.5))
+                .my(theme_spacing(2.5))
+                .child(title.to_owned()),
         )
-        .opacity(DIVIDER_OPACITY),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .gap(theme_spacing(5.0))
-            .mb(theme_spacing(2.5))
-            .mt(theme_spacing(2.5))
-            .pl(theme_spacing(2.5))
-            .child(t("settings:expressions.image"))
-            .child(div().flex_1().child(t("settings:expressions.name"))),
-    )
-    .child(div().flex().flex_col().children(items))
-    .into_any_element()
+        .child(
+            divider(
+                DividerProps {
+                    line_color: DividerColor::Typography(TypographyColor::Muted),
+                    ..DividerProps::default()
+                },
+                cx,
+            )
+            .opacity(DIVIDER_OPACITY),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(theme_spacing(5.0))
+                .mb(theme_spacing(2.5))
+                .mt(theme_spacing(2.5))
+                .pl(theme_spacing(2.5))
+                .child(t("settings:expressions.image"))
+                .child(div().flex_1().child(t("settings:expressions.name"))),
+        )
+        .child(rows)
+        .into_any_element()
 }
 
 pub struct ExpressionTabProps<'a> {
@@ -371,20 +367,21 @@ pub struct ExpressionTabProps<'a> {
     pub expressions: &'a [Expression],
     pub scope: ExpressionScope,
     pub rest: &'a RestClient,
+    pub settings: &'a Entity<SettingsState>,
 }
 
-pub fn expression_tab(props: ExpressionTabProps, _window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn expression_tab(props: ExpressionTabProps, window: &mut Window, cx: &mut App) -> AnyElement {
     let ExpressionTabProps {
         state,
         expression_type,
         expressions,
-        scope,
-        rest,
+        ref scope,
+        ..
     } = props;
     let space = scope.is_space();
     let sticker = expression_type == EXPRESSION_TYPE_STICKER;
     let text = tab_text(expression_type, space);
-    let own: Vec<&Expression> = match &scope {
+    let own: Vec<&Expression> = match scope {
         ExpressionScope::User { author_id } => {
             own_expressions(expressions, author_id.as_deref(), expression_type).collect()
         }
@@ -408,7 +405,17 @@ pub fn expression_tab(props: ExpressionTabProps, _window: &mut Window, cx: &mut 
         .copied()
         .filter(|expression| expression.animated)
         .collect();
-    let hovered = state.read(cx).hovered.clone();
+    let static_list = (!static_expressions.is_empty())
+        .then(|| expression_list(&props, &text.static_title, &static_expressions, window, cx));
+    let animated_list = (!animated_expressions.is_empty()).then(|| {
+        expression_list(
+            &props,
+            &text.animated_title,
+            &animated_expressions,
+            window,
+            cx,
+        )
+    });
     let theme = cx.theme();
     let warning = theme.colors.warning;
     let muted = theme.typography.colors.muted;
@@ -460,28 +467,8 @@ pub fn expression_tab(props: ExpressionTabProps, _window: &mut Window, cx: &mut 
                     ),
                 ),
         )
-        .when(!static_expressions.is_empty(), |tab| {
-            tab.child(expression_list(
-                state,
-                &text.static_title,
-                &static_expressions,
-                hovered.as_ref(),
-                &scope,
-                rest,
-                cx,
-            ))
-        })
-        .when(!animated_expressions.is_empty(), |tab| {
-            tab.child(expression_list(
-                state,
-                &text.animated_title,
-                &animated_expressions,
-                hovered.as_ref(),
-                &scope,
-                rest,
-                cx,
-            ))
-        })
+        .children(static_list)
+        .children(animated_list)
         .when(own.is_empty(), |tab| {
             tab.child(
                 div()

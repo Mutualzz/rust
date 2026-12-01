@@ -16,9 +16,9 @@ use mutualzz_ui_core::{
     TypographyLevel, dynamic_elevation, parse_color, theme_spacing, with_alpha,
 };
 
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::paper;
+use crate::fonts::monospace_font;
 use crate::stores::account_settings_store;
 
 const PICKER_GAP: f32 = 20.0;
@@ -76,6 +76,7 @@ pub struct TagPicker {
     input: Entity<InputState>,
     query: Option<TagSuggestionQuery>,
     dismissed: Option<TagSuggestionQuery>,
+    min_priority: usize,
     selected: usize,
     items: Vec<TagPickerItem>,
     effect_hover: Option<(usize, Instant)>,
@@ -90,12 +91,17 @@ impl TagPicker {
             input,
             query: None,
             dismissed: None,
+            min_priority: 0,
             selected: 0,
             items: Vec::new(),
             effect_hover: None,
             interceptor: None,
             _input_subscription: input_subscription,
         }
+    }
+
+    pub fn set_min_priority(&mut self, priority: usize) {
+        self.min_priority = priority;
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -419,7 +425,7 @@ impl Render for TagPicker {
                                 div()
                                     .typography(TypographyLevel::BodyXs)
                                     .text_color(secondary)
-                                    .font_family(MONOSPACE_FONT)
+                                    .font_family(monospace_font())
                                     .mb(theme_spacing(2.5))
                                     .child(header),
                             )
@@ -428,7 +434,7 @@ impl Render for TagPicker {
                         .child(mutualzz_ui::occluder()),
                 ),
         )
-        .with_priority(PICKER_PRIORITY)
+        .with_priority(PICKER_PRIORITY.max(self.min_priority))
         .into_any_element()
     }
 }

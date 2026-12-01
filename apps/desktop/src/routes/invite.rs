@@ -3,11 +3,12 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_tokio::Tokio;
-use mutualzz_client::RestClient;
 use mutualzz_client::query::{QueryKey, QueryOptions};
+use mutualzz_client::{RestClient, rest_message};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::{
-    INVITE_TYPE_FRIEND, InviteDetails, RELATIONSHIP_FRIEND, RELATIONSHIP_OUTGOING_REQUEST, Space,
+    INVITE_TYPE_FRIEND, InviteDetails, InviteSpace, RELATIONSHIP_FRIEND,
+    RELATIONSHIP_OUTGOING_REQUEST,
 };
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, PaperProps, Skeleton, SkeletonLength, SkeletonProps,
@@ -16,6 +17,7 @@ use mutualzz_ui::{
 use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 
 use crate::components::paper::{self, paper};
+use crate::components::space::space_badge::space_badge;
 use crate::components::space::space_icon::space_icon;
 use crate::components::user::user_avatar::user_avatar;
 use crate::routes::authenticated::ChatView;
@@ -27,15 +29,16 @@ const CARD_RADIUS: f32 = 10.0;
 const CARD_ELEVATION: i8 = 3;
 const FRIEND_AVATAR_SIZE: f32 = 64.0;
 const SPACE_ICON_SIZE: f32 = 48.0;
+const SPACE_BADGE_LARGE_SIZE: f32 = 24.0;
 const SKELETON_ICON_RADIUS: f32 = 14.0;
 const SKELETON_LINE_WIDTH: f32 = 200.0;
 const SKELETON_TITLE_WIDTH: f32 = 160.0;
 const SKELETON_LINE_FONT_SIZE: f32 = 14.0;
 const SKELETON_TITLE_FONT_SIZE: f32 = 26.0;
 const SKELETON_BUTTON_HEIGHT: f32 = 36.0;
-const RETRY_COUNT: u32 = 2;
+pub const RETRY_COUNT: u32 = 2;
 
-fn invite_key(code: &str) -> QueryKey {
+pub fn invite_key(code: &str) -> QueryKey {
     QueryKey::new(["invite", code])
 }
 
@@ -44,6 +47,7 @@ pub struct InvitePage {
     rest: RestClient,
     chat: WeakEntity<ChatView>,
     joining: bool,
+    join_started: bool,
     adding_friend: bool,
     _load_task: Task<()>,
 }
@@ -60,6 +64,7 @@ impl InvitePage {
             rest,
             chat,
             joining: false,
+            join_started: false,
             adding_friend: false,
             _load_task: Task::ready(()),
         };
@@ -111,11 +116,10 @@ impl InvitePage {
     }
 
     fn go_to_space(&self, invite: &InviteDetails, cx: &mut Context<Self>) {
-        let (Some(space_id), Some(channel_id)) =
-            (invite.space_id.clone(), invite.channel_id.clone())
-        else {
+        let Some(space_id) = invite.space_id.clone() else {
             return;
         };
+        let channel_id = invite.channel_id.clone();
         let _ = self.chat.update(cx, |chat, cx| {
             chat.finish_invite_join(space_id, channel_id, cx)
         });
@@ -140,12 +144,86 @@ impl InvitePage {
                 page.joining = false;
                 match result {
                     Ok(()) => page.go_to_space(&invite, cx),
-                    Err(error) => eprintln!("failed to accept invite: {error:#}"),
+                    Err(error) => {
+                        crate::components::toast::show_error(rest_message(&error), cx);
+                        let _ = page.chat.update(cx, |chat, cx| {
+                            if chat.needs_onboarding(cx) {
+                                chat.close_invite(cx);
+                            }
+                        });
+                    }
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    fn invite_space_icon_url(&self, space: &InviteSpace) -> Option<String> {
+        self.rest.invite_space_icon_url(space)
+    }
+
+    fn joins_automatically(&self, cx: &gpui::App) -> bool {
+        self.chat
+            .upgrade()
+            .is_some_and(|chat| chat.read(cx).needs_onboarding(cx))
+    }
+
+    fn join_automatically(
+        &mut self,
+        invite: InviteDetails,
+        current_user_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.join_started {
+            return;
+        }
+        self.join_started = true;
+        let is_in_space = Self::is_in_space(&invite, current_user_id);
+        let page = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = page.update(cx, |page, cx| {
+                if is_in_space {
+                    page.go_to_space(&invite, cx);
+                } else {
+                    page.accept(invite, cx);
+                }
+            });
+        });
+    }
+
+    fn render_joining(&self, invite: &InviteDetails, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let title = invite.space.as_ref().map_or_else(
+            || t("auth:invite.joining"),
+            |space| t_args("auth:invite.joiningSpace", &[("spaceName", &space.name)]),
+        );
+        let icon = invite.space.as_ref().map(|space| {
+            let icon_url = self.invite_space_icon_url(space);
+            space_icon(
+                "invite-joining-icon",
+                &space.name,
+                icon_url,
+                false,
+                SPACE_ICON_SIZE,
+                cx,
+            )
+            .into_any_element()
+        });
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .gap(theme_spacing(2.0))
+            .children(icon)
+            .child(
+                div()
+                    .typography(TypographyLevel::H5)
+                    .font_weight(FontWeight::BOLD)
+                    .child(title),
+            )
+            .into_any_element()
     }
 
     fn accept_friend(&mut self, cx: &mut Context<Self>) {
@@ -342,30 +420,18 @@ impl InvitePage {
             return div().into_any_element();
         };
         let is_in_space = Self::is_in_space(invite, current_user_id);
-        let inviter_name = invite
-            .inviter
-            .as_ref()
-            .map(|inviter| {
-                inviter
-                    .global_name
-                    .clone()
-                    .unwrap_or_else(|| inviter.username.clone())
-            })
-            .unwrap_or_default();
-        let icon_url = self.rest.space_icon_url(&Space {
-            id: space.id.clone(),
-            name: space.name.clone(),
-            description: None,
-            theme_id: None,
-            theme: None,
-            icon: space.icon.clone(),
-            owner_id: None,
-            channels: None,
-            roles: None,
-            members: None,
-            expressions: None,
-            flags: None,
+        let inviter_name = invite.inviter.as_ref().map(|inviter| {
+            inviter
+                .global_name
+                .clone()
+                .unwrap_or_else(|| inviter.username.clone())
         });
+        let invite_text = match &inviter_name {
+            Some(inviter_name) => t_args("auth:invite.invitedYouToJoin", &[("name", inviter_name)]),
+            None => t("auth:invite.spaceInvite"),
+        };
+        let space_flags = space.flags.as_ref().map_or(0, |flags| flags.bits());
+        let icon_url = self.invite_space_icon_url(space);
         let button_invite = invite.clone();
         div()
             .flex()
@@ -386,15 +452,25 @@ impl InvitePage {
                             SPACE_ICON_SIZE,
                             cx,
                         ))
-                        .child(div().child(t_args(
-                            "auth:invite.invitedYouToJoin",
-                            &[("name", &inviter_name)],
-                        )))
+                        .child(div().child(invite_text))
                         .child(
                             div()
-                                .typography(TypographyLevel::H2)
-                                .font_weight(FontWeight::BOLD)
-                                .child(space.name.clone()),
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(1.0))
+                                .child(
+                                    div()
+                                        .typography(TypographyLevel::H2)
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(space.name.clone()),
+                                )
+                                .children(space_badge(
+                                    "invite-space-badge",
+                                    space_flags,
+                                    SPACE_BADGE_LARGE_SIZE,
+                                    cx,
+                                )),
                         ),
                 ),
             )
@@ -489,6 +565,11 @@ impl Render for InvitePage {
             Some(Some(invite)) if invite.invite_type == INVITE_TYPE_FRIEND => {
                 let invite = invite.clone();
                 self.render_friend(&invite, current_user_id.as_deref(), cx)
+            }
+            Some(Some(invite)) if invite.space.is_some() && self.joins_automatically(cx) => {
+                let invite = invite.clone();
+                self.join_automatically(invite.clone(), current_user_id.as_deref(), cx);
+                self.render_joining(&invite, cx)
             }
             Some(Some(invite)) if invite.space.is_some() => {
                 let invite = invite.clone();

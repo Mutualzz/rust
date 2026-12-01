@@ -6,18 +6,29 @@ pub const CALL_DELETE_REASON_LEFT_CHANNEL: &str = "left_channel";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallEffect {
-    RemoteCallEnded { channel_id: String },
-    RemoveVoiceState { user_id: String },
-    RemoveChannelVoiceStates { channel_id: String },
-    SendCancel { call_id: String },
-    ResolveChannel { channel_id: String },
+    RemoteCallEnded {
+        channel_id: String,
+    },
+    RemoveVoiceState {
+        user_id: String,
+        channel_id: Option<String>,
+    },
+    RemoveChannelVoiceStates {
+        channel_id: String,
+    },
+    SendCancel {
+        call_id: String,
+    },
+    ResolveChannel {
+        channel_id: String,
+    },
     Request(Box<super::CallRequest>),
 }
 
 #[derive(Debug, Default)]
 pub struct Calls {
     by_channel: HashMap<String, ApiCall>,
-    dismissed: HashMap<String, i64>,
+    dismissed: HashMap<String, String>,
     pending_cancel: HashSet<String>,
 }
 
@@ -46,8 +57,11 @@ impl Calls {
     }
 
     pub fn is_outgoing(&self, channel_id: &str, self_id: &str) -> bool {
-        self.get(channel_id)
-            .is_some_and(|call| call.initiator_id == self_id && !call.ringing.is_empty())
+        self.get(channel_id).is_some_and(|call| {
+            call.status == CallStatus::Ringing
+                && call.initiator_id == self_id
+                && !call.ringing.is_empty()
+        })
     }
 
     pub fn incoming_ringing_channel_id(&self, self_id: &str, do_not_disturb: bool) -> Option<&str> {
@@ -63,14 +77,14 @@ impl Calls {
 
     pub fn outgoing_ringing_channel_id(&self, self_id: &str) -> Option<&str> {
         self.by_channel
-            .values()
-            .filter(|call| call.status != CallStatus::Ended)
-            .find(|call| call.initiator_id == self_id && !call.ringing.is_empty())
-            .map(|call| call.channel_id.as_str())
+            .keys()
+            .find(|channel_id| self.is_outgoing(channel_id, self_id))
+            .map(String::as_str)
     }
 
-    pub(crate) fn dismiss(&mut self, channel_id: &str, now: i64) {
-        self.dismissed.insert(channel_id.to_owned(), now);
+    pub(crate) fn dismiss(&mut self, call: &ApiCall) {
+        self.dismissed
+            .insert(call.channel_id.clone(), call.id.clone());
     }
 
     pub(crate) fn clear_dismissed(&mut self, channel_id: &str) {
@@ -89,32 +103,28 @@ impl Calls {
         self.by_channel.remove(channel_id)
     }
 
-    pub fn mark_pending_cancel(&mut self, channel_id: &str, now: i64) {
+    pub fn mark_pending_cancel(&mut self, channel_id: &str) {
         self.pending_cancel.insert(channel_id.to_owned());
-        self.dismiss(channel_id, now);
     }
 
     fn is_dismissed(&self, call: &ApiCall) -> bool {
         if self.pending_cancel.contains(&call.channel_id) {
             return true;
         }
-        self.dismissed
-            .get(&call.channel_id)
-            .is_some_and(|dismissed_at| call.created_at <= *dismissed_at)
+        self.dismissed.get(&call.channel_id) == Some(&call.id)
     }
 
     fn take_pending_cancel(
         &mut self,
         call: &ApiCall,
         self_id: Option<&str>,
-        now: i64,
     ) -> Option<Vec<CallEffect>> {
         if !self.pending_cancel.contains(&call.channel_id) {
             return None;
         }
         if self_id == Some(call.initiator_id.as_str()) {
             self.pending_cancel.remove(&call.channel_id);
-            self.dismiss(&call.channel_id, now);
+            self.dismiss(call);
             return Some(vec![CallEffect::SendCancel {
                 call_id: call.id.clone(),
             }]);
@@ -142,16 +152,11 @@ impl Calls {
             .collect()
     }
 
-    pub fn on_call_create(
-        &mut self,
-        call: ApiCall,
-        self_id: Option<&str>,
-        now: i64,
-    ) -> Vec<CallEffect> {
+    pub fn on_call_create(&mut self, call: ApiCall, self_id: Option<&str>) -> Vec<CallEffect> {
         if call.status == CallStatus::Ended {
             return Vec::new();
         }
-        if let Some(effects) = self.take_pending_cancel(&call, self_id, now) {
+        if let Some(effects) = self.take_pending_cancel(&call, self_id) {
             return effects;
         }
         if self.is_dismissed(&call) {
@@ -168,12 +173,11 @@ impl Calls {
         call: ApiCall,
         self_id: Option<&str>,
         joining_channel_id: Option<&str>,
-        now: i64,
     ) -> Vec<CallEffect> {
         if call.status == CallStatus::Ended {
             return self.on_call_delete(call, self_id);
         }
-        if let Some(effects) = self.take_pending_cancel(&call, self_id, now) {
+        if let Some(effects) = self.take_pending_cancel(&call, self_id) {
             return effects;
         }
         if self.is_dismissed(&call) {
@@ -196,6 +200,7 @@ impl Calls {
         vec![
             CallEffect::RemoveVoiceState {
                 user_id: self_id.to_owned(),
+                channel_id: Some(channel_id.clone()),
             },
             CallEffect::RemoteCallEnded { channel_id },
         ]
@@ -216,6 +221,7 @@ impl Calls {
                 }
                 effects.push(CallEffect::RemoveVoiceState {
                     user_id: self_id.to_owned(),
+                    channel_id: None,
                 });
             }
             effects.push(CallEffect::RemoteCallEnded { channel_id });
@@ -266,7 +272,6 @@ mod tests {
         calls.on_call_create(
             call("dm-a", CallStatus::Ringing, &["me"], &["caller"]),
             Some("me"),
-            0,
         );
         let effects = calls.hydrate(vec![
             call("dm-b", CallStatus::Active, &[], &["caller"]),
@@ -288,7 +293,6 @@ mod tests {
         calls.on_call_create(
             call("dm", CallStatus::Ringing, &["me"], &["caller"]),
             Some("me"),
-            0,
         );
         assert_eq!(calls.incoming_ringing_channel_id("me", false), Some("dm"));
         assert_eq!(calls.incoming_ringing_channel_id("me", true), None);
@@ -303,19 +307,18 @@ mod tests {
         calls.on_call_create(
             call("dm", CallStatus::Active, &[], &["caller", "me"]),
             Some("me"),
-            0,
         );
         let effects = calls.on_call_update(
             call("dm", CallStatus::Active, &[], &["caller"]),
             Some("me"),
             None,
-            0,
         );
         assert_eq!(
             effects,
             vec![
                 CallEffect::RemoveVoiceState {
-                    user_id: "me".to_owned()
+                    user_id: "me".to_owned(),
+                    channel_id: Some("dm".to_owned()),
                 },
                 CallEffect::RemoteCallEnded {
                     channel_id: "dm".to_owned()
@@ -325,13 +328,11 @@ mod tests {
         calls.on_call_create(
             call("dm", CallStatus::Active, &[], &["caller", "me"]),
             Some("me"),
-            0,
         );
         let joining = calls.on_call_update(
             call("dm", CallStatus::Active, &[], &["caller"]),
             Some("me"),
             Some("dm"),
-            0,
         );
         assert!(joining.is_empty());
     }
@@ -342,7 +343,6 @@ mod tests {
         calls.on_call_create(
             call("dm", CallStatus::Active, &[], &["caller", "me"]),
             Some("me"),
-            0,
         );
         let mut leave = call("dm", CallStatus::Active, &[], &[]);
         leave.reason = Some(CALL_DELETE_REASON_LEFT_CHANNEL.to_owned());
@@ -362,13 +362,23 @@ mod tests {
     }
 
     #[test]
-    fn pending_cancel_sends_cancel_for_own_call_and_dismisses_older_calls() {
+    fn an_active_call_that_still_rings_someone_is_not_outgoing() {
         let mut calls = Calls::default();
-        calls.mark_pending_cancel("dm", 150);
+        calls.on_call_create(
+            call("dm", CallStatus::Active, &["friend"], &["caller"]),
+            Some("caller"),
+        );
+        assert!(!calls.is_outgoing("dm", "caller"));
+        assert_eq!(calls.outgoing_ringing_channel_id("caller"), None);
+    }
+
+    #[test]
+    fn pending_cancel_sends_cancel_for_own_call_and_dismisses_only_that_call() {
+        let mut calls = Calls::default();
+        calls.mark_pending_cancel("dm");
         let effects = calls.on_call_create(
             call("dm", CallStatus::Ringing, &["friend"], &["caller"]),
             Some("caller"),
-            150,
         );
         assert_eq!(
             effects,
@@ -380,12 +390,11 @@ mod tests {
         calls.on_call_create(
             call("dm", CallStatus::Ringing, &["friend"], &["caller"]),
             Some("caller"),
-            150,
         );
         assert!(calls.get("dm").is_none());
-        let mut newer = call("dm", CallStatus::Ringing, &["friend"], &["caller"]);
-        newer.created_at = 200;
-        calls.on_call_create(newer, Some("caller"), 200);
+        let mut next = call("dm", CallStatus::Ringing, &["friend"], &["caller"]);
+        next.id = "call-next".to_owned();
+        calls.on_call_create(next, Some("caller"));
         assert!(calls.is_active("dm"));
     }
 }

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Image, ImageFormat, ImageSource, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ObjectFit, Pixels, Point, ScrollEvent, Subscription, Window,
-    canvas, div, fill, img, point, prelude::*, px, rgb, rgba, size,
+    MouseDownEvent, MouseMoveEvent, ObjectFit, PinchEvent, Pixels, Point, ScrollEvent,
+    Subscription, Window, canvas, div, fill, img, point, prelude::*, px, rgb, rgba, size,
 };
 use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
@@ -34,6 +34,7 @@ use crate::components::button;
 use crate::components::icon_button;
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::paper::{self, paper};
+use crate::utils::pinch::PinchWheel;
 
 const ASPECT: f64 = 1.0;
 const GIF_CONTENT_TYPE: &str = "image/gif";
@@ -99,6 +100,7 @@ pub struct ExpressionEditorState {
     zoom: f64,
     rotation: i32,
     drag: Option<DragStart>,
+    pinch: PinchWheel,
     creating: bool,
     name: Entity<InputState>,
     name_error: Option<gpui::SharedString>,
@@ -138,6 +140,7 @@ impl ExpressionEditorState {
             zoom: 1.0,
             rotation: 0,
             drag: None,
+            pinch: PinchWheel::default(),
             creating: false,
             name_error: None,
             name,
@@ -264,20 +267,34 @@ impl ExpressionEditorState {
     }
 
     fn wheel(&mut self, event: &ScrollEvent, container: f32, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(WHEEL_LINE_HEIGHT));
+        self.zoom_by(f64::from(f32::from(delta.y)), event.position, container, cx);
+    }
+
+    fn pinch(&mut self, event: &PinchEvent, container: f32, cx: &mut Context<Self>) {
+        let wheel_pixels = self.pinch.wheel_pixels(event);
+        self.zoom_by(wheel_pixels, event.position, container, cx);
+    }
+
+    fn zoom_by(
+        &mut self,
+        wheel_pixels: f64,
+        pointer: Point<Pixels>,
+        container: f32,
+        cx: &mut Context<Self>,
+    ) {
         let (Some(media), Some(bounds)) = (self.media_size(container), self.cropper_bounds.get())
         else {
             return;
         };
-        let delta = event.delta.pixel_delta(px(WHEEL_LINE_HEIGHT));
         let (position, zoom) = zoom_at_point(
             ZoomRequest {
                 crop: self.crop,
                 zoom: self.zoom,
-                new_zoom: self.zoom
-                    + f64::from(f32::from(delta.y)) * EXPRESSION_ZOOM_SPEED / WHEEL_ZOOM_DIVISOR,
+                new_zoom: self.zoom + wheel_pixels * EXPRESSION_ZOOM_SPEED / WHEEL_ZOOM_DIVISOR,
                 point: CropPosition {
-                    x: f64::from(f32::from(event.position.x - bounds.left())),
-                    y: f64::from(f32::from(event.position.y - bounds.top())),
+                    x: f64::from(f32::from(pointer.x - bounds.left())),
+                    y: f64::from(f32::from(pointer.y - bounds.top())),
                 },
                 container: AreaSize {
                     width: f64::from(container),
@@ -490,6 +507,7 @@ pub fn expression_editor(
     let up_state = state.clone();
     let up_out_state = state.clone();
     let wheel_state = state.clone();
+    let pinch_state = state.clone();
     let cropper = div()
         .on_children_prepainted(move |bounds, _window, _cx| {
             bounds_cell.set(bounds.first().copied());
@@ -554,6 +572,9 @@ pub fn expression_editor(
                         })
                         .on_scroll(move |event: &ScrollEvent, _window, cx| {
                             wheel_state.update(cx, |state, cx| state.wheel(event, container, cx));
+                        })
+                        .on_pinch(move |event: &PinchEvent, _window, cx| {
+                            pinch_state.update(cx, |state, cx| state.pinch(event, container, cx));
                         })
                 }),
         );

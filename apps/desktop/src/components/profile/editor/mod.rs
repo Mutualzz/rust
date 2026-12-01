@@ -23,6 +23,7 @@ pub mod profile_multi_select_panel;
 pub mod profile_name_style_panel;
 pub mod profile_page_inspector;
 pub mod profile_picker_modal;
+pub mod profile_space_fields_panel;
 pub mod profile_theme_picker;
 pub mod profile_version_history_panel;
 pub mod utils;

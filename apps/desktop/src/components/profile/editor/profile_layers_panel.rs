@@ -199,6 +199,7 @@ fn layer_icon_button(
                 ..icon_button::default_props(cx)
             },
         )
+        .aria_label(label.to_owned())
         .on_click(move |_event, _window, cx| {
             cx.stop_propagation();
             on_click(cx);

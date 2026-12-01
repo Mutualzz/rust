@@ -1008,7 +1008,14 @@ impl Element for MultilineElement {
                 let source = shaped.content[range.clone()].to_owned();
                 match atoms.render(&source, window, cx) {
                     Some(mut element) => {
-                        let size = element.layout_as_root(AvailableSpace::min_size(), window, cx);
+                        let mut size =
+                            element.layout_as_root(AvailableSpace::min_size(), window, cx);
+                        if size.width > bounds.size.width
+                            && let Some(narrow) = atoms.render(&source, window, cx)
+                        {
+                            element = div().w(bounds.size.width).child(narrow).into_any_element();
+                            size = element.layout_as_root(AvailableSpace::min_size(), window, cx);
+                        }
                         atom_sizes.insert(source, size);
                         rendered.push((range, element, size));
                     }

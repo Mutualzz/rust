@@ -74,6 +74,27 @@ pub fn input_blocks(text: &str) -> Vec<InputBlock> {
     blocks
 }
 
+fn small_text_marker(line: &str) -> Option<usize> {
+    let rest = line.trim_start().strip_prefix("-#")?;
+    let content = rest.trim_start();
+    (content.len() < rest.len()).then(|| line.len() - content.len())
+}
+
+pub fn input_small_texts(text: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    input_blocks(text)
+        .into_iter()
+        .filter_map(|block| {
+            let start = match block.kind {
+                InputBlockKind::Line => block.range.start,
+                InputBlockKind::Quote => block.hidden_prefix?.end,
+                InputBlockKind::Heading(_) | InputBlockKind::Code(_) => return None,
+            };
+            let marker_length = small_text_marker(&text[start..block.range.end])?;
+            Some((start..block.range.end, start..start + marker_length))
+        })
+        .collect()
+}
+
 pub fn input_block_prefixes(text: &str) -> Vec<Range<usize>> {
     input_blocks(text)
         .into_iter()

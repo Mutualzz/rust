@@ -11,7 +11,8 @@ use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_protocol::Message;
 use mutualzz_ui::{
-    ActiveTheme, IconButton, IconButtonProps, Input, InputProps, InputState, InputStateEvent,
+    ActiveTheme, DateTimeInputState, IconButton, IconButtonProps, Input, InputProps, InputState,
+    InputStateEvent,
 };
 use mutualzz_ui_core::{Size, SizeValue, with_alpha};
 
@@ -57,8 +58,9 @@ pub struct ChannelSearch {
     pub(super) sort_oldest: bool,
     pub(super) filters: Option<FiltersAnchor>,
     pub(super) filter_tab: FilterTab,
-    pub(super) before: Entity<InputState>,
-    pub(super) after: Entity<InputState>,
+    pub(super) before: Entity<DateTimeInputState>,
+    pub(super) after: Entity<DateTimeInputState>,
+    pub(super) date_subscriptions: Vec<Subscription>,
     pub(super) input_bounds: TriggerBounds,
     pub(super) filters_button_bounds: TriggerBounds,
     pub(super) results_scroll: ScrollHandle,
@@ -82,9 +84,15 @@ impl ChannelSearch {
                 .with_placeholder(placeholder)
                 .with_read_only(true)
         });
-        let before =
-            cx.new(|cx| InputState::new(cx).with_placeholder(t("chat:search.filterBefore")));
-        let after = cx.new(|cx| InputState::new(cx).with_placeholder(t("chat:search.filterAfter")));
+        let date_filter = |id: &'static str, placeholder: String, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                DateTimeInputState::new(id, cx)
+                    .with_date_only()
+                    .with_placeholder(placeholder, cx)
+            })
+        };
+        let before = date_filter("search-filter-before", t("chat:search.filterBefore"), cx);
+        let after = date_filter("search-filter-after", t("chat:search.filterAfter"), cx);
         let subscriptions =
             [
                 cx.subscribe(&draft, |search, _input, _event: &InputStateEvent, cx| {
@@ -109,6 +117,7 @@ impl ChannelSearch {
             filter_tab: FilterTab::From,
             before,
             after,
+            date_subscriptions: Vec::new(),
             input_bounds: trigger_bounds(),
             filters_button_bounds: trigger_bounds(),
             results_scroll: ScrollHandle::new(),
@@ -248,11 +257,10 @@ impl ChannelSearch {
         cx.notify();
     }
 
-    pub(super) fn close_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_filters(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.filters.is_none() {
             return;
         }
-        self.apply_date_filters(window, cx);
         self.filters = None;
         cx.notify();
     }
@@ -300,6 +308,7 @@ impl ChannelSearch {
                     ..icon_button::default_props(cx)
                 },
             )
+            .aria_label(t("chat:search.close"))
             .on_click(cx.listener(|search, _event, window, cx| search.reset(window, cx)))
             .into_any_element()
         } else if has_draft {
@@ -312,6 +321,7 @@ impl ChannelSearch {
                     ..icon_button::default_props(cx)
                 },
             )
+            .aria_label(t("chat:search.submit"))
             .on_click(cx.listener(|search, _event, _window, cx| search.submit(cx)))
             .into_any_element()
         } else {

@@ -3,6 +3,7 @@ mod assets;
 mod avatar;
 mod button;
 mod button_group;
+mod calendar;
 mod checkbox;
 mod checkbox_group;
 mod circular_progress;
@@ -10,6 +11,7 @@ mod color_picker;
 mod divider;
 mod drawer;
 mod editable_context_menu;
+mod focus_target;
 mod icon_button;
 mod icon_slot;
 mod input;
@@ -36,14 +38,17 @@ mod switch;
 mod text_selection;
 mod textarea;
 mod theme_provider;
+mod time_picker;
 mod tooltip;
 mod typography;
+mod ui_labels;
 mod use_theme;
 
 use gpui::App;
 
 pub use accessibility::{
     high_contrast, high_contrast_outline, reduced_motion, set_high_contrast, set_reduced_motion,
+    set_system_reduced_motion,
 };
 pub const CONTROL_TRANSITION: std::time::Duration = std::time::Duration::from_millis(300);
 pub const QUICK_TRANSITION: std::time::Duration = std::time::Duration::from_millis(200);
@@ -63,6 +68,11 @@ pub use button::{
     resolve_button_container_styles,
 };
 pub use button_group::{ButtonGroup, ButtonGroupItem, ButtonGroupProps};
+pub use calendar::{
+    Calendar, CalendarChangeHandler, CalendarLocale, CalendarView, DateTimeType, HourCycle,
+    PatternPart, calendar_locale, clamp_date_time, format_date_time_value, format_full_date,
+    format_month_year, format_year, locale_hour_cycle, parse_date_time_value,
+};
 pub use checkbox::{Checkbox, CheckboxProps, CheckboxStyles, resolve_checkbox_styles};
 pub use checkbox_group::{CheckboxGroup, CheckboxGroupProps, toggle_group_value};
 pub use circular_progress::{CircularProgress, CircularProgressProps};
@@ -77,6 +87,7 @@ pub use drawer::{
     Drawer, DrawerAnchor, DrawerCloseHandler, DrawerProps, drawer_extent, hidden_drawer_offset,
 };
 pub use editable_context_menu::{EditableContextMenuRequest, set_editable_context_menu_handler};
+pub use focus_target::KeyTarget;
 pub use icon_button::{
     IconButton, IconButtonContainerStyles, IconButtonProps, resolve_icon_button_container_styles,
 };
@@ -89,8 +100,8 @@ pub use input_base::{
 };
 pub use input_color::{InputColor, InputColorProps, is_valid_hex};
 pub use input_datetime::{
-    DateTimeChangeHandler, DateTimeFields, DateTimeInputEvent, DateTimeInputState, DateTimeSegment,
-    Meridiem,
+    DateTimeChangeHandler, DateTimeInputEvent, DateTimeInputState, format_display_value,
+    parse_display_value,
 };
 pub use input_number::{InputNumber, InputNumberProps, parse_float};
 pub use input_password::{password_icon_size, resolve_password_icon_color};
@@ -134,15 +145,18 @@ pub use theme_provider::{
     ScopedTheme, change_theme, has_wallpaper, scoped_theme, set_wallpaper_active,
     with_scoped_theme, with_scoped_theme_and_wallpaper,
 };
-pub use tooltip::{Tooltip, TooltipPlacement, TooltipProps};
+pub use time_picker::TimePicker;
+pub use tooltip::{Tooltip, TooltipFragment, TooltipPlacement, TooltipProps};
 pub use typography::{
     StyledNumerals, StyledTypography, TypographyVariant, TypographyVariantStyles,
     resolve_typography_variant,
 };
+pub use ui_labels::{UiLabels, set_ui_labels, ui_labels, ui_locale};
 pub use use_theme::ActiveTheme;
 
 pub fn init(cx: &mut App) {
     theme_provider::init(cx);
+    focus_target::init(cx);
     input_base::bind_keys(cx);
     text_selection::bind_keys(cx);
 }

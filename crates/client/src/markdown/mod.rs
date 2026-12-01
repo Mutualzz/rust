@@ -4,14 +4,19 @@ mod composer_atoms;
 mod emoji_data;
 mod emoticons;
 pub mod format;
+mod format_nodes;
+mod format_patterns;
 pub mod highlight;
 mod input_blocks;
 mod input_code_blocks;
 mod input_decorations;
+mod input_spanning_formats;
 mod nodes;
 mod plugins;
+mod small_text;
 pub mod tag_suggestions;
 mod tags;
+mod timestamp;
 
 use markdown_it::parser::core::CoreRule;
 use markdown_it::parser::inline::builtin::InlineParserRule;
@@ -33,24 +38,36 @@ use markdown_it::plugins::extra::typographer::TypographerRule;
 use markdown_it::{MarkdownIt, Node};
 
 pub use color::{MARKDOWN_COLOR_PRESETS, resolve_markdown_text_color};
-pub use composer_atoms::{ComposerAtom, ComposerAtomKind, composer_atoms};
+pub use composer_atoms::{
+    ComposerAtom, ComposerAtomKind, composer_atoms, is_followed_by_space, is_inside_inline_code,
+};
 pub use emoji_data::{
     DefaultEmoji, OrderedEmoji, default_emojis_in_order, emoji_for_emoticon, emoji_for_shortcode,
     emoji_for_unicode,
 };
 pub use emoticons::{EmoticonConversion, emoticon_conversion};
+use format_nodes::{
+    process_emphasis, process_nested, process_strikethrough, process_underline,
+    protect_from_typographer,
+};
+pub use format_patterns::{
+    BOLD_PATTERN, ITALIC_PATTERN, ITALIC_UNDERSCORE_PATTERN, STRIKETHROUGH_PATTERN,
+    UNDERLINE_PATTERN,
+};
 pub use input_blocks::{
     InputBlock, InputBlockKind, input_block_markers, input_block_prefixes, input_blocks,
-    is_input_block_prefix,
+    input_small_texts, is_input_block_prefix,
 };
 pub use input_code_blocks::{InputCodeLineKind, input_code_line_kinds, is_line_inside_code_block};
 pub use input_decorations::{InputLeaf, InputLeafSpan, input_leaves};
 use nodes::{
-    BareLink, CustomEmojiNode, EmojiNode, EmphasisText, MentionNode, SpoilerNode,
-    StrikethroughText, StrongText, TagClose, TagOpen, UnderlineText,
+    BareLink, ChannelLinkNode, CustomEmojiNode, EmojiNode, FormatKind, FormatNode, MentionNode,
+    PlainText, SpoilerNode, TagClose, TagOpen, TimestampNode,
 };
-pub use plugins::TWEMOJI_URL;
+pub use plugins::{CHANNEL_LINK_RE, TWEMOJI_URL, URL_RE, strip_markdown_suffix};
+use small_text::SmallText;
 pub use tags::{COLOR_TAG, EFFECT_TAG, TEXT_EFFECTS, TagDefinition, resolve_markdown_text_effect};
+pub use timestamp::{ParsedTimestamp, TIMESTAMP_RE, TimestampStyle, parse_timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MentionKind {
@@ -63,10 +80,10 @@ pub enum MentionKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkdownInline {
     Text(String),
-    Strong(String),
-    Emphasis(String),
-    Underline(String),
-    Strikethrough(String),
+    Strong(Vec<MarkdownInline>),
+    Emphasis(Vec<MarkdownInline>),
+    Underline(Vec<MarkdownInline>),
+    Strikethrough(Vec<MarkdownInline>),
     Code(String),
     Link {
         href: String,
@@ -76,6 +93,10 @@ pub enum MarkdownInline {
         kind: MentionKind,
         id: String,
     },
+    ChannelLink {
+        id: String,
+    },
+    Timestamp(ParsedTimestamp),
     Emoji {
         unicode: String,
         name: String,
@@ -104,6 +125,7 @@ pub enum MarkdownBlock {
         level: u8,
         children: Vec<MarkdownInline>,
     },
+    Small(Vec<MarkdownInline>),
     Blockquote(Vec<MarkdownBlock>),
     List {
         start: Option<u32>,
@@ -116,11 +138,74 @@ pub enum MarkdownBlock {
     BlankLine,
 }
 
+impl MarkdownInline {
+    pub fn children(&self) -> &[MarkdownInline] {
+        match self {
+            Self::Strong(children)
+            | Self::Emphasis(children)
+            | Self::Underline(children)
+            | Self::Strikethrough(children)
+            | Self::Link { children, .. }
+            | Self::Spoiler(children)
+            | Self::Color { children, .. }
+            | Self::Effect { children, .. } => children,
+            Self::Text(_)
+            | Self::Code(_)
+            | Self::Mention { .. }
+            | Self::ChannelLink { .. }
+            | Self::Timestamp(_)
+            | Self::Emoji { .. }
+            | Self::CustomEmoji { .. }
+            | Self::LineBreak => &[],
+        }
+    }
+
+    pub fn plain_text(inlines: &[MarkdownInline]) -> String {
+        inlines
+            .iter()
+            .map(|inline| match inline {
+                Self::Text(text) => text.clone(),
+                inline => Self::plain_text(inline.children()),
+            })
+            .collect()
+    }
+
+    fn visit(inlines: &[MarkdownInline], visitor: &mut impl FnMut(&MarkdownInline)) {
+        for inline in inlines {
+            visitor(inline);
+            Self::visit(inline.children(), visitor);
+        }
+    }
+}
+
+impl MarkdownBlock {
+    pub fn visit_inlines(blocks: &[MarkdownBlock], visitor: &mut impl FnMut(&MarkdownInline)) {
+        for block in blocks {
+            match block {
+                Self::Paragraph(inlines)
+                | Self::Inline(inlines)
+                | Self::Small(inlines)
+                | Self::Heading {
+                    children: inlines, ..
+                } => MarkdownInline::visit(inlines, visitor),
+                Self::Blockquote(blocks) => Self::visit_inlines(blocks, visitor),
+                Self::List { items, .. } => {
+                    for item in items {
+                        Self::visit_inlines(item, visitor);
+                    }
+                }
+                Self::Code { .. } | Self::BlankLine => {}
+            }
+        }
+    }
+}
+
 struct MutualzzPluginsRule;
 
 impl CoreRule for MutualzzPluginsRule {
     fn run(root: &mut Node, _: &MarkdownIt) {
         apply_plugins(root);
+        protect_from_typographer(&mut root.children, false);
     }
 }
 
@@ -136,12 +221,18 @@ fn apply_plugins(node: &mut Node) {
     plugins::process_emoji(children);
     plugins::process_custom_emoji(children);
     plugins::process_links(children);
-    plugins::process_underline(children);
-    plugins::process_emphasis(children);
-    plugins::process_strikethrough(children);
-    plugins::process_mentions(children);
-    tags::process_tags(children, &tags::COLOR_TAG);
-    tags::process_tags(children, &tags::EFFECT_TAG);
+    process_nested(children, process_underline);
+    process_nested(children, process_emphasis);
+    process_nested(children, process_strikethrough);
+    process_nested(children, plugins::process_timestamps);
+    process_nested(children, plugins::process_channel_links);
+    process_nested(children, plugins::process_mentions);
+    process_nested(children, |children| {
+        tags::process_tags(children, &tags::COLOR_TAG)
+    });
+    process_nested(children, |children| {
+        tags::process_tags(children, &tags::EFFECT_TAG)
+    });
     if children_are_inline {
         plugins::process_spoilers(children);
     }
@@ -162,6 +253,7 @@ fn build_parser() -> MarkdownIt {
     block::heading::add(&mut parser);
     block::lheading::add(&mut parser);
     block::paragraph::add(&mut parser);
+    small_text::add(&mut parser);
     parser
         .add_rule::<MutualzzPluginsRule>()
         .after::<InlineParserRule>();
@@ -225,6 +317,7 @@ fn is_inline(node: &Node) -> bool {
     !(node.is::<Paragraph>()
         || node.is::<ATXHeading>()
         || node.is::<SetextHeader>()
+        || node.is::<SmallText>()
         || node.is::<Blockquote>()
         || node.is::<BulletList>()
         || node.is::<OrderedList>()
@@ -272,6 +365,9 @@ fn convert_block(node: &Node) -> Option<MarkdownBlock> {
             level: heading.level,
             children: children_inlines(node),
         });
+    }
+    if node.is::<SmallText>() {
+        return Some(MarkdownBlock::Small(children_inlines(node)));
     }
     if node.is::<Blockquote>() {
         return Some(MarkdownBlock::Blockquote(convert_blocks(&node.children)));
@@ -402,17 +498,25 @@ fn convert_inline(node: &Node) -> Option<MarkdownInline> {
             children: children_inlines(node),
         });
     }
-    if let Some(strong) = node.cast::<StrongText>() {
-        return Some(MarkdownInline::Strong(strong.content.clone()));
+    if let Some(text) = node.cast::<PlainText>() {
+        return Some(MarkdownInline::Text(text.content.clone()));
     }
-    if let Some(emphasis) = node.cast::<EmphasisText>() {
-        return Some(MarkdownInline::Emphasis(emphasis.content.clone()));
+    if let Some(format) = node.cast::<FormatNode>() {
+        let children = children_inlines(node);
+        return Some(match format.kind {
+            FormatKind::Strong => MarkdownInline::Strong(children),
+            FormatKind::Emphasis => MarkdownInline::Emphasis(children),
+            FormatKind::Underline => MarkdownInline::Underline(children),
+            FormatKind::Strikethrough => MarkdownInline::Strikethrough(children),
+        });
     }
-    if let Some(underline) = node.cast::<UnderlineText>() {
-        return Some(MarkdownInline::Underline(underline.content.clone()));
+    if let Some(link) = node.cast::<ChannelLinkNode>() {
+        return Some(MarkdownInline::ChannelLink {
+            id: link.id.clone(),
+        });
     }
-    if let Some(strikethrough) = node.cast::<StrikethroughText>() {
-        return Some(MarkdownInline::Strikethrough(strikethrough.content.clone()));
+    if let Some(node) = node.cast::<TimestampNode>() {
+        return Some(MarkdownInline::Timestamp(node.timestamp));
     }
     if let Some(link) = node.cast::<BareLink>() {
         return Some(MarkdownInline::Link {
@@ -493,15 +597,15 @@ mod tests {
         assert_eq!(
             paragraph("**bold** *it* _it2_ __under__ ~~gone~~"),
             vec![
-                MarkdownInline::Strong("bold".into()),
+                MarkdownInline::Strong(vec![text("bold")]),
                 text(" "),
-                MarkdownInline::Emphasis("it".into()),
+                MarkdownInline::Emphasis(vec![text("it")]),
                 text(" "),
-                MarkdownInline::Emphasis("it2".into()),
+                MarkdownInline::Emphasis(vec![text("it2")]),
                 text(" "),
-                MarkdownInline::Underline("under".into()),
+                MarkdownInline::Underline(vec![text("under")]),
                 text(" "),
-                MarkdownInline::Strikethrough("gone".into()),
+                MarkdownInline::Strikethrough(vec![text("gone")]),
             ]
         );
     }
@@ -535,7 +639,7 @@ mod tests {
             vec![
                 MarkdownInline::Color {
                     color: "#ed4245".into(),
-                    children: vec![MarkdownInline::Strong("hot".into())]
+                    children: vec![MarkdownInline::Strong(vec![text("hot")])]
                 },
                 text("!"),
             ]
@@ -564,7 +668,10 @@ mod tests {
     fn typographer_runs_after_plugins() {
         assert_eq!(
             paragraph("\"a\" -- b... **x -- y**"),
-            vec![text("“a” – b… "), MarkdownInline::Strong("x -- y".into()),]
+            vec![
+                text("“a” – b… "),
+                MarkdownInline::Strong(vec![text("x -- y")]),
+            ]
         );
     }
 
@@ -649,6 +756,95 @@ hii",
         assert_eq!(
             paragraph("a\nb"),
             vec![text("a"), MarkdownInline::LineBreak, text("b")]
+        );
+    }
+
+    #[test]
+    fn formatting_wraps_links_emoji_code_and_lines() {
+        assert_eq!(
+            paragraph("**see https://a.com/x `y`\nnext** ***both***"),
+            vec![
+                MarkdownInline::Strong(vec![
+                    text("see "),
+                    MarkdownInline::Link {
+                        href: "https://a.com/x".into(),
+                        children: vec![text("https://a.com/x")]
+                    },
+                    text(" "),
+                    MarkdownInline::Code("y".into()),
+                    MarkdownInline::LineBreak,
+                    text("next"),
+                ]),
+                text(" "),
+                MarkdownInline::Emphasis(vec![MarkdownInline::Strong(vec![text("both")])]),
+            ]
+        );
+        assert_eq!(
+            paragraph("**hi <@1> <#2> <t:5:R>**"),
+            vec![MarkdownInline::Strong(vec![
+                text("hi "),
+                MarkdownInline::Mention {
+                    kind: MentionKind::User,
+                    id: "1".into()
+                },
+                text(" "),
+                MarkdownInline::ChannelLink { id: "2".into() },
+                text(" "),
+                MarkdownInline::Timestamp(ParsedTimestamp {
+                    seconds: 5,
+                    style: TimestampStyle::Relative
+                }),
+            ])]
+        );
+        assert_eq!(paragraph("snake_case_name"), vec![text("snake_case_name")]);
+    }
+
+    #[test]
+    fn code_keeps_channel_links_and_timestamps_as_text() {
+        assert_eq!(
+            paragraph("`<#1> <t:5>`"),
+            vec![MarkdownInline::Code("<#1> <t:5>".into())]
+        );
+        assert_eq!(
+            paragraph("<t:9999999999999>"),
+            vec![text("<t:9999999999999>")]
+        );
+    }
+
+    #[test]
+    fn link_suffixes_only_lose_underscores_after_an_opening_one() {
+        assert_eq!(
+            paragraph("https://a.com/x_"),
+            vec![MarkdownInline::Link {
+                href: "https://a.com/x_".into(),
+                children: vec![text("https://a.com/x_")]
+            }]
+        );
+        assert_eq!(
+            paragraph("_https://a.com/x_"),
+            vec![MarkdownInline::Emphasis(vec![MarkdownInline::Link {
+                href: "https://a.com/x".into(),
+                children: vec![text("https://a.com/x")]
+            }])]
+        );
+    }
+
+    #[test]
+    fn small_text_is_a_block_that_interrupts_paragraphs() {
+        assert_eq!(
+            parse_markdown("hi\n-# **tiny**\n-# two\n-#no\n> -# quoted\n\n- -# listed"),
+            vec![
+                MarkdownBlock::Paragraph(vec![text("hi")]),
+                MarkdownBlock::Small(vec![MarkdownInline::Strong(vec![text("tiny")])]),
+                MarkdownBlock::Small(vec![text("two")]),
+                MarkdownBlock::Paragraph(vec![text("-#no")]),
+                MarkdownBlock::Blockquote(vec![MarkdownBlock::Small(vec![text("quoted")])]),
+                MarkdownBlock::BlankLine,
+                MarkdownBlock::List {
+                    start: None,
+                    items: vec![vec![MarkdownBlock::Small(vec![text("listed")])]]
+                },
+            ]
         );
     }
 }

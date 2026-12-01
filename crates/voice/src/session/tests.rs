@@ -223,3 +223,40 @@ fn voice_volume_to_gain_follows_electron() {
     assert_eq!(options.microphone_volume, 100);
     assert_eq!(options.speaker_volume, 100);
 }
+
+#[test]
+fn camera_layers_follow_the_captured_size() {
+    let layers = |width, height| {
+        camera_encodings(CameraResolution { width, height })
+            .iter()
+            .map(|encoding| (encoding.scale_resolution_down_by, encoding.max_bitrate))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        layers(1280, 720),
+        [
+            (Some(4.0), Some(120_000)),
+            (Some(2.0), Some(300_000)),
+            (Some(1.0), Some(1_000_000)),
+        ]
+    );
+    assert_eq!(
+        layers(640, 480),
+        [(Some(2.0), Some(250_000)), (Some(1.0), Some(1_000_000))]
+    );
+    assert_eq!(layers(480, 640).len(), 2);
+    assert!(layers(320, 240).is_empty());
+}
+
+#[test]
+fn only_the_servers_video_limit_code_counts_as_the_video_limit() {
+    let rejected = |code: &str| {
+        SessionError::Media(HandlerError::Rejected {
+            code: code.to_owned(),
+            message: "rejected".to_owned(),
+        })
+    };
+    assert!(rejected("TOO_MANY_VIDEOS").is_video_limit());
+    assert!(!rejected("TOO_MANY_PRODUCERS").is_video_limit());
+    assert!(!SessionError::Camera("TOO_MANY_VIDEOS".to_owned()).is_video_limit());
+}

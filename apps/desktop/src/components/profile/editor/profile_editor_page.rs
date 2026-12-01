@@ -43,6 +43,9 @@ use crate::components::profile::editor::utils::draft_history::DraftHistory;
 use crate::components::profile::editor::utils::profile_editor::{
     ProfileDraft, draft_from_profile, empty_draft, save_payload, validate_draft_for_save,
 };
+use crate::components::profile::editor::utils::space_profile_draft::{
+    space_draft, space_profile_save_payload, validate_space_draft_for_save,
+};
 use crate::components::profile::viewer::profile_viewer_page::{CanvasInput, profile_canvas};
 use crate::stores::profile_store;
 
@@ -169,6 +172,15 @@ impl PaletteDrag {
 
 pub type MessagesPatcher = Rc<dyn Fn(mutualzz_protocol::MessagePreferencesPatch, &mut App)>;
 
+pub struct SpaceEditContext {
+    pub space_id: String,
+    pub space_name: String,
+    pub member: Option<mutualzz_protocol::SpaceMember>,
+    pub space_profile: Option<mutualzz_protocol::SpaceMemberProfile>,
+    pub can_change_nickname: bool,
+    pub ready: bool,
+}
+
 pub struct ProfileEditorState {
     rest: RestClient,
     pub(crate) history: DraftHistory<ProfileDraft>,
@@ -187,7 +199,6 @@ pub struct ProfileEditorState {
     )>,
     pub(crate) pending_delete_version: Option<String>,
     pub(crate) deleting_version: bool,
-    pub(crate) theme_search: String,
     pub(crate) theme_picker_trigger:
         crate::components::profile::editor::profile_editor_popover::TriggerBounds,
     pub(crate) client_state: Option<Entity<mutualzz_client::ClientState>>,
@@ -219,7 +230,9 @@ pub struct ProfileEditorState {
     viewport: Option<Size<Pixels>>,
     pub opened_at: Instant,
     focus_handle: FocusHandle,
-    pub preview_composer: Entity<mutualzz_ui::InputState>,
+    pub selected_space_id: Option<String>,
+    pub route_space_id: Option<String>,
+    pub(crate) uploading_space_avatar: bool,
 }
 
 impl Focusable for ProfileEditorState {
@@ -246,7 +259,6 @@ impl ProfileEditorState {
             music_player: None,
             pending_delete_version: None,
             deleting_version: false,
-            theme_search: String::new(),
             theme_picker_trigger: Default::default(),
             client_state: None,
             patch_messages: None,
@@ -275,26 +287,123 @@ impl ProfileEditorState {
             viewport: None,
             opened_at: Instant::now(),
             focus_handle: cx.focus_handle(),
-            preview_composer: cx.new(mutualzz_ui::InputState::new),
+            selected_space_id: None,
+            route_space_id: None,
+            uploading_space_avatar: false,
         }
+    }
+
+    pub fn with_space(mut self, space_id: Option<String>, route_space_id: Option<String>) -> Self {
+        self.selected_space_id = space_id;
+        self.route_space_id = route_space_id;
+        self
+    }
+
+    pub fn space_context(&self, cx: &App) -> Option<SpaceEditContext> {
+        use mutualzz_client::permissions::{
+            PERMISSION_CHANGE_NICKNAME, PERMISSION_MANAGE_NICKNAMES, has_permission,
+        };
+        let space_id = self.selected_space_id.clone()?;
+        let client = self.client_state.as_ref()?.read(cx);
+        let owner_id = client.current_user.as_ref()?.id.clone();
+        let space_name = client
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)?
+            .name
+            .clone();
+        let member = client.own_space_member(&space_id).cloned();
+        let permissions = client.own_space_permissions(&space_id);
+        let can_change_nickname = member.is_some()
+            && (has_permission(permissions, PERMISSION_CHANGE_NICKNAME)
+                || has_permission(permissions, PERMISSION_MANAGE_NICKNAMES));
+        let store = profile_store::read(cx);
+        let space_profile = store.own_space_profile(&space_id, &owner_id).cloned();
+        let ready = member.is_some()
+            && (space_profile.is_some() || store.own_space_profile_loaded(&space_id, &owner_id));
+        Some(SpaceEditContext {
+            space_id,
+            space_name,
+            member,
+            space_profile,
+            can_change_nickname,
+            ready,
+        })
+    }
+
+    pub fn base_draft(&self, profile: &UserProfile, cx: &App) -> Option<ProfileDraft> {
+        if self.selected_space_id.is_none() {
+            return Some(draft_from_profile(profile));
+        }
+        let context = self.space_context(cx).filter(|context| context.ready)?;
+        Some(space_draft(
+            profile,
+            context.space_profile.as_ref(),
+            context.member.as_ref(),
+        ))
+    }
+
+    pub fn editing_profile(&self, profile: &UserProfile, cx: &App) -> UserProfile {
+        let Some(context) = self.space_context(cx).filter(|context| context.ready) else {
+            return profile.clone();
+        };
+        let member_fields = context
+            .member
+            .as_ref()
+            .map(mutualzz_client::profile::space::SpaceProfileMemberFields::from_member);
+        mutualzz_client::profile::space::merge_space_profile(
+            profile,
+            context.space_profile.as_ref(),
+            member_fields.as_ref(),
+        )
+    }
+
+    pub fn select_space(&mut self, space_id: Option<String>, cx: &mut Context<Self>) {
+        crate::components::profile::editor::utils::profile_editor::clear_preview_draft(cx);
+        if self.selected_space_id == space_id {
+            return;
+        }
+        self.selected_space_id = space_id;
+        self.history.reset(None);
+        self.selected_block_ids.clear();
+        self.pending_delete_version = None;
+        cx.notify();
+    }
+
+    pub fn reset_space_to_main(&mut self, profile: &UserProfile, cx: &mut Context<Self>) {
+        let Some(current) = self.draft().cloned() else {
+            return;
+        };
+        let draft = ProfileDraft {
+            nickname: current.nickname,
+            avatar: current.avatar,
+            ..space_draft(profile, None, None)
+        };
+        self.history.set(draft, Instant::now());
+        self.selected_block_ids.clear();
+        cx.notify();
     }
 
     pub fn draft(&self) -> Option<&ProfileDraft> {
         self.history.present()
     }
 
-    fn sync_profile(&mut self, profile: &UserProfile, preview: Option<ProfileDraft>) {
-        if self.history.present().is_none() {
-            self.history
-                .reset(Some(preview.unwrap_or_else(|| draft_from_profile(profile))));
-            self.selected_block_ids.clear();
+    fn sync_profile(&mut self, profile: &UserProfile, preview: Option<ProfileDraft>, cx: &App) {
+        if self.history.present().is_some() {
+            return;
         }
+        let Some(base) = self.base_draft(profile, cx) else {
+            return;
+        };
+        self.history.reset(Some(preview.unwrap_or(base)));
+        self.selected_block_ids.clear();
     }
 
-    pub fn is_dirty(&self, profile: &UserProfile) -> bool {
-        self.history
-            .present()
-            .is_some_and(|draft| *draft != draft_from_profile(profile))
+    pub fn is_dirty(&self, profile: &UserProfile, cx: &App) -> bool {
+        let Some(base) = self.base_draft(profile, cx) else {
+            return false;
+        };
+        self.history.present().is_some_and(|draft| *draft != base)
     }
 
     fn set_viewport(&mut self, size: Size<Pixels>, cx: &mut Context<Self>) {
@@ -831,16 +940,18 @@ impl ProfileEditorState {
     }
 
     pub fn discard(&mut self, profile: &UserProfile, cx: &mut Context<Self>) {
-        self.history
-            .set(draft_from_profile(profile), Instant::now());
+        if let Some(base) = self.base_draft(profile, cx) {
+            self.history.set(base, Instant::now());
+        }
         self.selected_block_ids.clear();
         cx.notify();
     }
 
     fn apply_saved(&mut self, saved: UserProfile, cx: &mut Context<Self>) {
         crate::components::profile::editor::utils::profile_editor::clear_preview_draft(cx);
-        crate::stores::query_client::invalidate(
-            &[crate::components::profile::editor::profile_version_history_panel::PROFILE_VERSIONS_QUERY_KEY],
+        crate::components::profile::editor::profile_version_history_panel::invalidate_versions(
+            &saved.user_id,
+            None,
             cx,
         );
         crate::stores::query_client::set_data(
@@ -863,6 +974,10 @@ impl ProfileEditorState {
         };
         if let Some(message) = validate_draft_for_save(&draft) {
             crate::components::toast::show_error(message, cx);
+            return;
+        }
+        if self.selected_space_id.is_some() {
+            self.save_space(profile, draft, cx);
             return;
         }
         let payload = save_payload(&draft, profile);
@@ -894,6 +1009,84 @@ impl ProfileEditorState {
             });
         })
         .detach();
+    }
+
+    fn save_space(&mut self, profile: &UserProfile, draft: ProfileDraft, cx: &mut Context<Self>) {
+        if let Some(message) = validate_space_draft_for_save(&draft) {
+            crate::components::toast::show_error(message, cx);
+            return;
+        }
+        let Some(context) = self.space_context(cx) else {
+            return;
+        };
+        let payload = space_profile_save_payload(
+            &draft,
+            &draft_from_profile(profile),
+            context.can_change_nickname,
+        );
+        let space_id = context.space_id;
+        let main_profile = profile.clone();
+        self.saving = true;
+        cx.notify();
+        let rest = self.rest.clone();
+        let request_space_id = space_id.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.save_space_profile(&request_space_id, &payload).await
+        });
+        cx.spawn(async move |state, cx| {
+            let result = request.await;
+            let _ = state.update(cx, |state, cx| {
+                state.saving = false;
+                match result {
+                    Ok(saved) => state.apply_saved_space(&main_profile, &space_id, saved, cx),
+                    Err(error) => {
+                        crate::components::toast::show_error(
+                            crate::components::profile::editor::utils::profile_editor::api_error_message(
+                                &error,
+                                &t("settings:profile.editor.failedSaveProfile"),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_saved_space(
+        &mut self,
+        main_profile: &UserProfile,
+        space_id: &str,
+        saved: mutualzz_protocol::SpaceMemberProfileSaveResult,
+        cx: &mut Context<Self>,
+    ) {
+        if let (Some(member), Some(client_state)) = (saved.member, self.client_state.clone()) {
+            let member = mutualzz_protocol::SpaceMember {
+                space_id: member
+                    .space_id
+                    .clone()
+                    .or_else(|| Some(space_id.to_owned())),
+                ..member
+            };
+            client_state.update(cx, |client, cx| {
+                client.update_space_member(member);
+                cx.notify();
+            });
+        }
+        let owner_id = saved.profile.user_id.clone();
+        profile_store::store_space_profile(saved.profile, cx);
+        if self.selected_space_id.as_deref() == Some(space_id) {
+            let base = self.base_draft(main_profile, cx);
+            self.history.reset(base);
+        }
+        crate::components::profile::editor::profile_version_history_panel::invalidate_versions(
+            &owner_id,
+            Some(space_id),
+            cx,
+        );
+        crate::components::toast::show_success(t("settings:profile.spaceProfile.saved"), cx);
     }
 
     pub fn reset_to_empty(&mut self, profile: &UserProfile, cx: &mut Context<Self>) {
@@ -1011,6 +1204,63 @@ fn toolbar_button(
         .into_any_element()
 }
 
+const MAIN_PROFILE_OPTION: &str = "main";
+const SPACE_SELECT_WIDTH: f32 = 180.0;
+
+fn space_select(state: &Entity<ProfileEditorState>, cx: &App) -> Option<AnyElement> {
+    let snapshot = state.read(cx);
+    let client = snapshot.client_state.as_ref()?.read(cx);
+    let spaces: Vec<mutualzz_ui::SelectOption> = client
+        .positioned_spaces()
+        .into_iter()
+        .map(|space| mutualzz_ui::SelectOption {
+            value: space.id.clone().into(),
+            label: space.name.clone().into(),
+            variant: Some(Variant::Plain),
+            content: None,
+        })
+        .collect();
+    if spaces.is_empty() {
+        return None;
+    }
+    let options = std::iter::once(mutualzz_ui::SelectOption {
+        value: MAIN_PROFILE_OPTION.into(),
+        label: t("settings:profile.spaceProfile.mainProfile").into(),
+        variant: Some(Variant::Plain),
+        content: None,
+    })
+    .chain(spaces)
+    .collect();
+    let selected: SharedString = snapshot
+        .selected_space_id
+        .clone()
+        .unwrap_or_else(|| MAIN_PROFILE_OPTION.to_owned())
+        .into();
+    let change_state = state.clone();
+    Some(
+        div()
+            .w(px(SPACE_SELECT_WIDTH))
+            .child(
+                mutualzz_ui::Select::new(
+                    "profile-editor-space-select",
+                    mutualzz_ui::SelectProps {
+                        size: SizeValue::Size(ControlSize::Sm),
+                        ..mutualzz_ui::SelectProps::default()
+                    },
+                    options,
+                    Some(selected),
+                )
+                .aria_label(t("settings:profile.spaceProfile.switcherLabel"))
+                .on_change(move |value, _window, cx| {
+                    let space_id =
+                        (value.as_ref() != MAIN_PROFILE_OPTION).then(|| value.to_string());
+                    change_state.update(cx, |state, cx| state.select_space(space_id, cx));
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
 fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
     let snapshot = state.read(cx);
     let theme = cx.theme();
@@ -1036,9 +1286,14 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
     let primary_soft = mutualzz_ui_core::with_alpha(theme.colors.primary, SOFT_BACKGROUND_ALPHA);
     let neutral_soft = mutualzz_ui_core::with_alpha(theme.colors.neutral, SOFT_BACKGROUND_ALPHA);
     let primary = theme.colors.primary;
+    let space_select = space_select(state, cx);
     panel_paper(cx)
         .id("profile-editor-toolbar")
-        .transition_properties(&[gpui::TransitionProperty::Background], mutualzz_ui::QUICK_TRANSITION, gpui::css_ease)
+        .transition_properties(
+            &[gpui::TransitionProperty::Background],
+            mutualzz_ui::QUICK_TRANSITION,
+            gpui::css_ease,
+        )
         .flex_row()
         .flex_none()
         .items_center()
@@ -1050,7 +1305,11 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         .when(editing, |bar| {
             bar.child(toolbar_button(
                 "profile-editor-panels",
-                &if panels_visible { t("settings:profile.inspector.zoom.hidePanels") } else { t("settings:profile.inspector.zoom.showPanels") },
+                &if panels_visible {
+                    t("settings:profile.inspector.zoom.hidePanels")
+                } else {
+                    t("settings:profile.inspector.zoom.showPanels")
+                },
                 Icon::new(IconName::Sidebar).weight(if panels_visible {
                     Weight::Fill
                 } else {
@@ -1095,7 +1354,7 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                 .child(
                     div()
                         .typography(TypographyLevel::BodyXs)
-                        .font_family(crate::components::markdown::markdown_renderer::MONOSPACE_FONT)
+                        .font_family(crate::fonts::monospace_font())
                         .min_w(px(ZOOM_LABEL_WIDTH))
                         .text_center()
                         .opacity(ZOOM_LABEL_OPACITY)
@@ -1136,81 +1395,102 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                     cx,
                 ))
                 .when(snap, |bar| {
-                    bar.child(div().flex().flex_row().gap(mutualzz_ui_core::theme_spacing(0.25)).children(
-                        GRID_STEPS.iter().map(|step| {
-                            let step = *step;
-                            let selected = (grid_step - step).abs() < f64::EPSILON;
-                            let step_state = state.clone();
-                            let label = t_args("settings:profile.inspector.zoom.gridStep", &[("step", &step)]);
-                            mutualzz_ui::Tooltip::new(
-                                SharedString::from(format!("profile-editor-grid-{step}")),
-                                crate::components::tooltip::props(label),
-                            )
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!("profile-editor-grid-step-{step}")))
-                                    .typography(TypographyLevel::BodyXs)
-                                    .font_family(crate::components::markdown::markdown_renderer::MONOSPACE_FONT)
-                                    .min_w(px(GRID_STEP_WIDTH))
-                                    .text_center()
-                                    .px(mutualzz_ui_core::theme_spacing(0.5))
-                                    .py(mutualzz_ui_core::theme_spacing(0.25))
-                                    .rounded(px(GRID_STEP_RADIUS))
-                                    .cursor_pointer()
-                                    .when(selected, |item| {
-                                        item.font_weight(FontWeight::BOLD)
-                                            .bg(primary_soft)
-                                            .text_color(primary)
-                                    })
-                                    .when(!selected, |item| item.opacity(INACTIVE_GRID_OPACITY))
-                                    .hover(move |item| item.opacity(1.0).bg(neutral_soft))
-                                    .on_click(move |_event, _window, cx| {
-                                        step_state.update(cx, |state, cx| {
-                                            state.grid_step = step;
-                                            cx.notify();
-                                        });
-                                    })
-                                    .child(format!("{step}")),
-                            )
-                        }),
-                    ))
+                    bar.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap(mutualzz_ui_core::theme_spacing(0.25))
+                            .children(GRID_STEPS.iter().map(|step| {
+                                let step = *step;
+                                let selected = (grid_step - step).abs() < f64::EPSILON;
+                                let step_state = state.clone();
+                                let label = t_args(
+                                    "settings:profile.inspector.zoom.gridStep",
+                                    &[("step", &step)],
+                                );
+                                mutualzz_ui::Tooltip::new(
+                                    SharedString::from(format!("profile-editor-grid-{step}")),
+                                    crate::components::tooltip::props(label),
+                                )
+                                .child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "profile-editor-grid-step-{step}"
+                                        )))
+                                        .typography(TypographyLevel::BodyXs)
+                                        .font_family(crate::fonts::monospace_font())
+                                        .min_w(px(GRID_STEP_WIDTH))
+                                        .text_center()
+                                        .px(mutualzz_ui_core::theme_spacing(0.5))
+                                        .py(mutualzz_ui_core::theme_spacing(0.25))
+                                        .rounded(px(GRID_STEP_RADIUS))
+                                        .cursor_pointer()
+                                        .when(selected, |item| {
+                                            item.font_weight(FontWeight::BOLD)
+                                                .bg(primary_soft)
+                                                .text_color(primary)
+                                        })
+                                        .when(!selected, |item| item.opacity(INACTIVE_GRID_OPACITY))
+                                        .hover(move |item| item.opacity(1.0).bg(neutral_soft))
+                                        .on_click(move |_event, _window, cx| {
+                                            step_state.update(cx, |state, cx| {
+                                                state.grid_step = step;
+                                                cx.notify();
+                                            });
+                                        })
+                                        .child(format!("{step}")),
+                                )
+                            })),
+                    )
                 })
         })
         .child(
-            div().ml_auto().pl(px(8.0)).flex_none().child(
-                [
-                    (ViewMode::Edit, t("settings:profile.editor.viewModes.edit")),
-                    (ViewMode::Page, t("settings:profile.editor.viewModes.page")),
-                    (ViewMode::Popout, t("settings:profile.editor.viewModes.popout")),
-                ]
-                .into_iter()
-                .map(|(mode, label)| {
-                    let mode_state = state.clone();
-                    Button::new(
-                        SharedString::from(format!("profile-editor-view-{label}")),
-                        label,
-                        ButtonProps {
-                            color: Color::Neutral.into(),
-                            size: SizeValue::Size(ControlSize::Sm),
-                            selected: view_mode == mode,
-                            ..ButtonProps::default()
-                        },
-                    )
-                    .on_click(move |_event, _window, cx| {
-                        mode_state.update(cx, |state, cx| {
-                            state.view_mode = mode;
-                            cx.notify();
-                        });
+            div()
+                .ml_auto()
+                .pl(px(8.0))
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(mutualzz_ui_core::theme_spacing(1.0))
+                .children(space_select)
+                .child(
+                    [
+                        (ViewMode::Edit, t("settings:profile.editor.viewModes.edit")),
+                        (ViewMode::Page, t("settings:profile.editor.viewModes.page")),
+                        (
+                            ViewMode::Popout,
+                            t("settings:profile.editor.viewModes.popout"),
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(mode, label)| {
+                        let mode_state = state.clone();
+                        Button::new(
+                            SharedString::from(format!("profile-editor-view-{label}")),
+                            label,
+                            ButtonProps {
+                                color: Color::Neutral.into(),
+                                size: SizeValue::Size(ControlSize::Sm),
+                                selected: view_mode == mode,
+                                ..ButtonProps::default()
+                            },
+                        )
+                        .on_click(move |_event, _window, cx| {
+                            mode_state.update(cx, |state, cx| {
+                                state.view_mode = mode;
+                                cx.notify();
+                            });
+                        })
                     })
-                })
-                .fold(
-                    ButtonGroup::new(ButtonGroupProps {
-                        color: Color::Neutral.into(),
-                        ..ButtonGroupProps::default()
-                    }),
-                    |group, button| group.item(button),
+                    .fold(
+                        ButtonGroup::new(ButtonGroupProps {
+                            color: Color::Neutral.into(),
+                            ..ButtonGroupProps::default()
+                        }),
+                        |group, button| group.item(button),
+                    ),
                 ),
-            ),
         )
         .into_any_element()
 }
@@ -1255,7 +1535,9 @@ fn rail(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         .rounded(px(PANEL_RADIUS))
         .children(items.map(|(panel, label, short_label, icon)| {
             let selected = active == Some(panel);
+            let aria_label = label.to_string();
             let toggle_state = state.clone();
+            let key_state = state.clone();
             mutualzz_ui::Tooltip::new(
                 SharedString::from(format!("profile-editor-rail-{short_label}")),
                 mutualzz_ui::TooltipProps {
@@ -1283,24 +1565,37 @@ fn rail(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                             cx.notify();
                         });
                     })
-                    .child(IconButton::new(
-                        SharedString::from(format!("profile-editor-rail-icon-{short_label}")),
-                        Icon::new(icon),
-                        IconButtonProps {
-                            size: SizeValue::Size(ControlSize::Md),
-                            variant: if selected {
-                                Variant::Soft
-                            } else {
-                                Variant::Plain
+                    .child(
+                        IconButton::new(
+                            SharedString::from(format!("profile-editor-rail-icon-{short_label}")),
+                            Icon::new(icon),
+                            IconButtonProps {
+                                size: SizeValue::Size(ControlSize::Md),
+                                variant: if selected {
+                                    Variant::Soft
+                                } else {
+                                    Variant::Plain
+                                },
+                                color: if selected {
+                                    Color::Primary.into()
+                                } else {
+                                    icon_button::default_props(cx).color
+                                },
+                                ..icon_button::default_props(cx)
                             },
-                            color: if selected {
-                                Color::Primary.into()
-                            } else {
-                                icon_button::default_props(cx).color
-                            },
-                            ..icon_button::default_props(cx)
-                        },
-                    ))
+                        )
+                        .on_key_click(move |_event, _window, cx| {
+                            key_state.update(cx, |state, cx| {
+                                state.left_panel = if state.left_panel == Some(panel) {
+                                    None
+                                } else {
+                                    Some(panel)
+                                };
+                                cx.notify();
+                            });
+                        })
+                        .aria_label(aria_label),
+                    )
                     .child(
                         div()
                             .typography(TypographyLevel::BodyXs)
@@ -1575,18 +1870,61 @@ pub fn profile_editor_page(
         None => return crate::components::brand_loader::loading(window, cx),
     };
     let owned_client_state = client_state.clone();
-    let preview =
-        crate::components::profile::editor::utils::profile_editor::preview_draft(&owner.id, cx);
-    state.update(cx, |state, cx| {
-        state.sync_profile(&profile, preview);
-        state.sync_draft_music(&profile, cx);
+    state.update(cx, |state, _cx| {
         if state.client_state.is_none() {
             state.client_state = Some(owned_client_state);
         }
     });
+    let selected_space_id = state.read(cx).selected_space_id.clone();
+    if let Some(space_id) = selected_space_id.as_deref() {
+        let space_exists = client_state
+            .read(cx)
+            .spaces
+            .iter()
+            .any(|space| space.id == space_id);
+        let store = profile_store::read(cx);
+        let load_failed = store.own_space_profile_failed(space_id, &owner.id)
+            && store.own_space_profile(space_id, &owner.id).is_none();
+        if !space_exists || load_failed {
+            if load_failed {
+                crate::components::toast::show_error(
+                    t("settings:profile.spaceProfile.loadFailed"),
+                    cx,
+                );
+                crate::stores::query_client::remove(
+                    &["space-profile", space_id, &owner.id, "edit"],
+                    cx,
+                );
+            }
+            state.update(cx, |state, cx| state.select_space(None, cx));
+        } else {
+            let rest = state.read(cx).rest.clone();
+            profile_store::resolve_own_space_profile(space_id, &owner.id, &rest, cx);
+        }
+    }
+    let selected_space_id = state.read(cx).selected_space_id.clone();
+    let preview = crate::components::profile::editor::utils::profile_editor::preview_draft(
+        &owner.id,
+        selected_space_id.as_deref(),
+        cx,
+    );
+    state.update(cx, |state, cx| {
+        state.sync_profile(&profile, preview, cx);
+        let editing_profile = state.editing_profile(&profile, cx);
+        state.sync_draft_music(&editing_profile, cx);
+    });
     let Some(draft) = state.read(cx).draft().cloned() else {
         return crate::components::brand_loader::loading(window, cx);
     };
+    let display_name_override =
+        crate::components::profile::editor::utils::space_profile_draft::draft_display_name_override(
+            &draft,
+        );
+    let avatar_hash_override =
+        crate::components::profile::editor::utils::space_profile_draft::draft_avatar_override(
+            &draft,
+        )
+        .flatten();
     let snapshot = state.read(cx);
     let view_mode = snapshot.view_mode;
     let show_panels = snapshot.panels_visible && view_mode == ViewMode::Edit;
@@ -1595,7 +1933,7 @@ pub fn profile_editor_page(
     let viewport = snapshot.viewport;
     let opened_at = snapshot.opened_at;
     let focus_handle = snapshot.focus_handle.clone();
-    let mut previewed = profile_with_draft(&profile, &draft);
+    let mut previewed = profile_with_draft(&state.read(cx).editing_profile(&profile, cx), &draft);
     if let Some(display_blocks) = state.read(cx).canvas.display_blocks.clone() {
         previewed.blocks = display_blocks;
     }
@@ -1635,6 +1973,9 @@ pub fn profile_editor_page(
                     owner: &owner,
                     status: &status,
                     rest: &rest,
+                    display_name_override: display_name_override.as_deref(),
+                    avatar_hash_override: avatar_hash_override.as_deref(),
+                    pronouns_override: Some(Some(draft.pronouns.as_str())),
                 },
                 window,
                 cx,

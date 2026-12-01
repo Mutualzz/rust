@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
 use gpui::{App, Global};
+use mutualzz_client::presence::MEDIA_APPS;
+use mutualzz_client::voice::CallPlayerCorner;
 use serde::{Deserialize, Serialize};
 
 use super::persisted;
@@ -10,9 +12,12 @@ const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MIN_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MAX_CHANNEL_LIST_WIDTH: f32 = 480.0;
 const DEFAULT_IDLE_THRESHOLD_MS: u64 = 300_000;
-pub const DEFAULT_DM_CALL_VIEW_HEIGHT: f32 = 320.0;
-pub const MIN_DM_CALL_VIEW_HEIGHT: f32 = 240.0;
+const DEFAULT_DM_CALL_VIEW_HEIGHT: f32 = 260.0;
+pub const MIN_DM_CALL_VIEW_HEIGHT: f32 = 200.0;
 const MAX_DM_CALL_VIEW_HEIGHT: f32 = 560.0;
+const DEFAULT_DM_CALL_VIDEO_HEIGHT: f32 = 480.0;
+const MIN_DM_CALL_VIDEO_HEIGHT: f32 = 280.0;
+const MAX_DM_CALL_VIDEO_HEIGHT: f32 = 1200.0;
 pub const DEFAULT_VOICE_CHAT_WIDTH: f32 = 500.0;
 const MIN_VOICE_CHAT_WIDTH: f32 = 380.0;
 const MAX_VOICE_CHAT_WIDTH: f32 = 1000.0;
@@ -23,17 +28,6 @@ pub const SCREEN_SHARE_QUALITY_OPTIONS: [(&str, &str); 5] = [
     ("1080p30", "settings:desktop.screenShareQuality1080p30"),
     ("1080p60", "settings:desktop.screenShareQuality1080p60"),
     ("source", "settings:desktop.screenShareQualitySource"),
-];
-pub const MEDIA_APPS: [(&str, &str); 9] = [
-    ("Spotify", "spotify"),
-    ("Apple Music", "apple-music"),
-    ("TIDAL", "tidal"),
-    ("Deezer", "deezer"),
-    ("Amazon Music", "amazon-music"),
-    ("YouTube Music", "youtube-music"),
-    ("foobar2000", "foobar2000"),
-    ("MusicBee", "musicbee"),
-    ("AIMP", "aimp"),
 ];
 pub const DEFAULT_BADGE_COLOR: &str = "#e03131";
 pub const BADGE_COLOR_PRESETS: [&str; 12] = [
@@ -85,8 +79,10 @@ pub struct AppStore {
     pub keyboard_shortcuts: BTreeMap<String, String>,
     pub voice_shortcuts_work_everywhere: bool,
     pub dm_call_view_height: f32,
+    pub dm_call_video_height: f32,
+    pub call_player_corner: CallPlayerCorner,
     pub voice_chat_width: f32,
-    pub onboarding_completed: bool,
+    pub onboarding_space_id: Option<String>,
     pub locale: Option<String>,
 }
 
@@ -111,8 +107,10 @@ impl Default for AppStore {
             keyboard_shortcuts: BTreeMap::new(),
             voice_shortcuts_work_everywhere: false,
             dm_call_view_height: DEFAULT_DM_CALL_VIEW_HEIGHT,
+            dm_call_video_height: DEFAULT_DM_CALL_VIDEO_HEIGHT,
+            call_player_corner: CallPlayerCorner::default(),
             voice_chat_width: DEFAULT_VOICE_CHAT_WIDTH,
-            onboarding_completed: false,
+            onboarding_space_id: None,
             locale: None,
         }
     }
@@ -187,9 +185,9 @@ impl AppStore {
         }
     }
 
-    pub fn set_onboarding_completed(&mut self) {
-        if !self.onboarding_completed {
-            self.onboarding_completed = true;
+    pub fn set_onboarding_space(&mut self, space_id: Option<String>) {
+        if self.onboarding_space_id != space_id {
+            self.onboarding_space_id = space_id;
             self.save();
         }
     }
@@ -231,8 +229,22 @@ impl AppStore {
         self.voice_chat_width = width.clamp(MIN_VOICE_CHAT_WIDTH, MAX_VOICE_CHAT_WIDTH);
     }
 
-    pub fn set_dm_call_view_height(&mut self, height: f32) {
-        self.dm_call_view_height = height.clamp(MIN_DM_CALL_VIEW_HEIGHT, MAX_DM_CALL_VIEW_HEIGHT);
+    pub fn dm_call_height(&self, has_video: bool) -> f32 {
+        if has_video {
+            self.dm_call_video_height
+        } else {
+            self.dm_call_view_height
+        }
+    }
+
+    pub fn set_dm_call_height(&mut self, has_video: bool, height: f32) {
+        if has_video {
+            self.dm_call_video_height =
+                height.clamp(MIN_DM_CALL_VIDEO_HEIGHT, MAX_DM_CALL_VIDEO_HEIGHT);
+        } else {
+            self.dm_call_view_height =
+                height.clamp(MIN_DM_CALL_VIEW_HEIGHT, MAX_DM_CALL_VIEW_HEIGHT);
+        }
     }
 
     pub fn set_voice_shortcuts_work_everywhere(&mut self, enabled: bool) {

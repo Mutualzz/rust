@@ -3,14 +3,12 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Entity, FontWeight, IntoElement, ListAlignment, ListState, Render,
-    SharedString, Subscription, WeakEntity, Window, div, list, prelude::*, px,
+    SharedString, Subscription, Window, div, list, prelude::*, px,
 };
-use gpui_phosphor::{Icon, IconName};
+use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::markdown::parse_markdown;
 use mutualzz_client::query::{QueryKey, QueryOptions};
-use mutualzz_client::staff::{
-    ChangelogDraft, StaffPage, changelog_meta_line, next_changelog_page_before,
-};
+use mutualzz_client::staff::{ChangelogDraft, changelog_meta_line, next_changelog_page_before};
 use mutualzz_client::{Changelog, RestClient};
 use mutualzz_i18n::t;
 use mutualzz_ui::{
@@ -22,15 +20,16 @@ use mutualzz_ui_core::{
     theme_spacing,
 };
 
-use super::{navigate_staff, staff_page_paper};
+use super::staff_page_paper;
 use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::modals::whats_new_modal::whats_new_modal;
 use crate::components::paper::{self, paper};
 use crate::components::staff::spawn_staff_request;
 use crate::components::staff::staff_panel_header::staff_gutter_y;
-use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
+use crate::components::staff::staff_panel_header::{
+    StaffPanelHeaderProps, staff_header_icon, staff_panel_header,
+};
 use crate::components::toast;
-use crate::routes::authenticated::ChatView;
 use crate::stores::{account_settings_store, query_client};
 
 const CONTENT_MAX_WIDTH: f32 = 720.0;
@@ -74,7 +73,6 @@ impl DraftInputs {
 }
 
 pub struct StaffChangelogs {
-    chat: WeakEntity<ChatView>,
     rest: RestClient,
     inputs: DraftInputs,
     preview: Option<Changelog>,
@@ -88,7 +86,7 @@ pub struct StaffChangelogs {
 }
 
 impl StaffChangelogs {
-    pub fn new(chat: WeakEntity<ChatView>, rest: RestClient, cx: &mut Context<Self>) -> Self {
+    pub fn new(rest: RestClient, cx: &mut Context<Self>) -> Self {
         let single = |placeholder_key: &str, cx: &mut Context<Self>| {
             let placeholder = t(placeholder_key);
             cx.new(|cx| InputState::new(cx).with_placeholder(placeholder))
@@ -125,7 +123,6 @@ impl StaffChangelogs {
             cx,
         );
         Self {
-            chat,
             rest,
             inputs,
             preview: None,
@@ -594,15 +591,12 @@ impl Render for StaffChangelogs {
             .collect();
         crate::utils::list_splice::sync_list(&self.list_state, &mut self.items, items);
 
-        let back_chat = self.chat.clone();
         let header = staff_panel_header(
             StaffPanelHeaderProps {
                 title: t("staff:pages.changelogs").into(),
-                icon: IconName::Newspaper,
-                back_label: t("staff:title").into(),
-                on_back: Rc::new(move |window, cx| {
-                    navigate_staff(&back_chat, StaffPage::Home, window, cx);
-                }),
+                icon: Some(staff_header_icon(IconName::Newspaper, Weight::Fill, cx)),
+                title_decorator: None,
+                back: None,
                 trailing: None,
             },
             window,

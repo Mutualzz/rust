@@ -17,11 +17,14 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "d0c932c83393cdcf824b595052adff8a3a07e651" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "d0c932c83393cdcf824b595052adff8a3a07e651" }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "d0c932c83393cdcf824b595052adff8a3a07e651" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "d0c932c83393cdcf824b595052adff8a3a07e651" }
-gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold"] }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c", features = [
+  "wayland",
+  "x11",
+] }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
+gpui-phosphor = { version = "0.1", features = ["regular", "fill", "bold", "duotone"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 icu_list = { version = "2.4", features = ["alloc"] }
@@ -37,7 +40,10 @@ tokio = { version = "1", features = [
   "sync",
   "io-util",
 ] }
-tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30", features = [
+  "rustls-tls-native-roots",
+  "rustls-tls-webpki-roots",
+] }
 rustls = "0.23"
 futures-util = { version = "0.3", default-features = false, features = [
   "sink",
@@ -70,7 +76,11 @@ uuid = { version = "1", features = ["v4"] }
 raw-window-handle = "0.6"
 tauri-winrt-notification = "0.8"
 notify-rust = "4"
-tray-icon = "0.26"
+spellbook = "0.4"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 global-hotkey = "0.10.0"
 nokhwa = { version = "0.10.11", features = ["input-native"] }
 cpal = "0.18.2"
@@ -87,6 +97,7 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 ab_glyph = "0.2"
 ttf-parser = "0.25"
+allsorts = { version = "0.17", default-features = false, features = ["flate2_rust"] }
 sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 base64 = "0.22"
 embed-resource = "3.0"
@@ -101,9 +112,79 @@ windows = { version = "0.62", features = [
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
+  "Win32_Media_MediaFoundation",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+] }
+gtk = "0.18"
+webkit2gtk = { version = "2.0", features = ["v2_38"] }
+gstreamer = "0.21"
+gstreamer-app = "0.21"
+gstreamer-video = "0.21"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSAccessibility",
+  "NSApplication",
+  "NSDockTile",
+  "NSResponder",
+  "NSSpellChecker",
+  "NSView",
+  "NSWindow",
+  "NSWorkspace",
+] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "AVAsset",
+  "AVAssetImageGenerator",
+  "AVAssetReader",
+  "AVAssetReaderOutput",
+  "AVAssetTrack",
+  "AVMediaFormat",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+  "objc2-core-media",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "CFCGTypes",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+  "std",
+  "CGBitmapContext",
+  "CGColorSpace",
+  "CGContext",
+  "CGImage",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+  "std",
+  "CMSampleBuffer",
+  "CMTime",
+  "objc2-core-video",
+] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+  "std",
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+  "CVReturn",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSData",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSOrthography",
+  "NSRange",
+  "NSString",
+  "NSURL",
+  "NSValue",
 ] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
@@ -118,7 +199,9 @@ chrono = { version = "0.4", default-features = false, features = [
   "std",
 ] }
 markdown-it = { version = "0.6.1", default-features = false }
+fancy-regex = "0.16"
 regex = "1"
+unicode-normalization = "0.1"
 
 
 [profile.dev]
@@ -133,6 +216,8 @@ lto = "fat"
 codegen-units = 1
 
 [profile.dev.package]
+allsorts = { opt-level = 3 }
+spellbook = { opt-level = 3 }
 resvg = { opt-level = 3 }
 usvg = { opt-level = 3 }
 tiny-skia = { opt-level = 3 }
@@ -151,6 +236,6 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "d0c932c83393cdcf824b595052adff8a3a07e651", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }

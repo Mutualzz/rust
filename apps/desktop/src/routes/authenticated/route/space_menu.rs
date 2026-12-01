@@ -192,8 +192,9 @@ impl ChatView {
         let Some(space) = state.spaces.iter().find(|space| space.id == space_id) else {
             return;
         };
-        let current_user_id = state.current_user.as_ref().map(|user| user.id.clone());
-        let is_owner = space.owner_id.is_some() && space.owner_id == current_user_id;
+        let vanity_code =
+            mutualzz_client::space_flags::active_vanity_code(space).map(str::to_owned);
+        let is_owner = state.owns_space(&space_id);
         let can_invite = has_permission(
             state.own_space_permissions(&space_id),
             PERMISSION_CREATE_INVITES,
@@ -237,18 +238,38 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
+        let space_url = mutualzz_client::app_url::build_space_url(&space_id);
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
+                crate::components::copy_link::copy_link(&space_url, cx);
+            })
+            .end_icon(IconName::Link, Weight::Bold),
+        ));
+        if let Some(vanity_code) = vanity_code {
+            entries.push(ContextMenuEntry::Item(
+                ContextItem::new(t("space:vanity.copyLink"), move |_window, cx| {
+                    crate::components::invite_table::copy_invite_url(&vanity_code, cx);
+                    crate::components::toast::show_success(
+                        t("space:invites.copiedToClipboard"),
+                        cx,
+                    );
+                })
+                .end_icon(IconName::Link, Weight::Bold),
+            ));
+        }
         if is_member {
             let profile_space = space_id.clone();
             let chat = cx.weak_entity();
             entries.push(ContextMenuEntry::Item(ContextItem::new(
                 t("space:spaceProfile.menuEdit"),
-                move |_window, cx| {
+                move |window, cx| {
                     let profile_space = profile_space.clone();
                     let _ = chat.update(cx, |chat, cx| {
-                        chat.open_member_modal(
-                            user_menu::MemberModal::SpaceProfile {
-                                space_id: profile_space,
-                            },
+                        chat.navigate(
+                            mutualzz_client::navigation::AppRoute::ProfileEditor(Some(
+                                profile_space,
+                            )),
+                            window,
                             cx,
                         )
                     });
@@ -306,34 +327,37 @@ impl ChatView {
         space_id: &str,
         cx: &mut Context<Self>,
     ) -> Vec<ContextMenuEntry> {
-        use crate::components::space_settings::SpaceSettingsCategory;
-        let bits = self.state.read(cx).own_space_permissions(space_id);
-        SpaceSettingsCategory::ALL
+        use crate::components::space_settings::space_settings_categories::space_settings_categories;
+        let permissions = self.state.read(cx).own_space_permissions(space_id);
+        space_settings_categories(permissions)
             .into_iter()
-            .filter(|category| category.visible(bits))
             .map(|category| {
+                let first_page = category.pages[0].id;
                 let items = category
-                    .pages()
+                    .pages
                     .iter()
-                    .copied()
-                    .filter(|page| page.visible(bits))
                     .map(|page| {
                         let chat = cx.weak_entity();
                         let page_space = space_id.to_owned();
-                        ContextItem::new(page.title(), move |window, cx| {
+                        let page_id = page.id;
+                        ContextItem::new(t(page.title_key), move |window, cx| {
                             let space_id = page_space.clone();
                             let _ = chat.update(cx, |chat, cx| {
-                                chat.show_space_settings(space_id, Some(page), window, cx)
+                                chat.show_space_settings(
+                                    space_id,
+                                    Some(page_id.to_owned()),
+                                    window,
+                                    cx,
+                                )
                             });
                         })
-                        .end_icon(page.icon(), Weight::Fill)
+                        .end_icon(page.icon, Weight::Fill)
                     })
                     .collect();
-                let first_page = category.pages()[0];
                 let chat = cx.weak_entity();
                 let category_space = space_id.to_owned();
                 ContextMenuEntry::Submenu(ContextSubmenu {
-                    label: category.title().into(),
+                    label: category.title_key.map(t).unwrap_or_default().into(),
                     arrow: (IconName::ArrowRight, Weight::Fill),
                     items,
                     elements: Vec::new(),
@@ -344,7 +368,12 @@ impl ChatView {
                     on_click: Some(Rc::new(move |window, cx| {
                         let space_id = category_space.clone();
                         let _ = chat.update(cx, |chat, cx| {
-                            chat.show_space_settings(space_id, Some(first_page), window, cx)
+                            chat.show_space_settings(
+                                space_id,
+                                Some(first_page.to_owned()),
+                                window,
+                                cx,
+                            )
                         });
                     })),
                     divider_before: None,
@@ -590,6 +619,19 @@ impl ChatView {
         if self.blocked_by_lockdown(cx) {
             return;
         }
+        self.show_space_invite_modal(false, window, cx);
+    }
+
+    pub(crate) fn open_space_create_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_space_invite_modal(true, window, cx);
+    }
+
+    fn show_space_invite_modal(
+        &mut self,
+        create_only: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use crate::components::space::space_invite_modal::{
             SpaceInviteModal, SpaceInviteModalEvent,
         };
@@ -600,7 +642,7 @@ impl ChatView {
             .current_user
             .as_ref()
             .map(|user| user.display_name().to_owned());
-        let modal = cx.new(|cx| SpaceInviteModal::new(rest, display_name, window, cx));
+        let modal = cx.new(|cx| SpaceInviteModal::new(rest, display_name, create_only, window, cx));
         let subscription =
             cx.subscribe(&modal, |chat, _modal, event: &SpaceInviteModalEvent, cx| {
                 match event {

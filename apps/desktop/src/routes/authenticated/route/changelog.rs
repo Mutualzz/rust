@@ -2,7 +2,7 @@ use super::*;
 
 impl ChatView {
     pub(crate) fn check_changelog(&mut self, cx: &mut Context<Self>) {
-        if self.changelog_in_flight {
+        if self.changelog_in_flight || self.needs_onboarding(cx) {
             return;
         }
         self.changelog_in_flight = true;

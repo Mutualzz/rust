@@ -209,6 +209,7 @@ pub fn custom_status_card(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(t("common:customStatus.editA11y"))
                 .on_click(move |_event, window, cx| {
                     cx.stop_propagation();
                     edit(window, cx);
@@ -226,6 +227,7 @@ pub fn custom_status_card(
                         ..icon_button::default_props(cx)
                     },
                 )
+                .aria_label(t("common:customStatus.clearA11y"))
                 .on_click(move |_event, window, cx| {
                     cx.stop_propagation();
                     clear(window, cx);

@@ -17,6 +17,34 @@ use crate::stores::{client_state_store, query_client};
 pub const BRIDGE_LIST_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 const BRIDGE_LIST_STALE_TIME: Duration = Duration::from_secs(30);
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BridgePairing {
+    pub bridge_id: String,
+    pub server_id: String,
+    pub count: u64,
+}
+
+impl gpui::Global for BridgePairing {}
+
+pub fn record_pairing(bridge_id: &str, server_id: &str, cx: &mut App) {
+    let count = pairing_count(cx) + 1;
+    cx.set_global(BridgePairing {
+        bridge_id: bridge_id.to_owned(),
+        server_id: server_id.to_owned(),
+        count,
+    });
+    cx.refresh_windows();
+}
+
+pub fn pairing_count(cx: &App) -> u64 {
+    cx.try_global::<BridgePairing>()
+        .map_or(0, |pairing| pairing.count)
+}
+
+pub fn last_pairing(cx: &App) -> Option<&BridgePairing> {
+    cx.try_global::<BridgePairing>()
+}
+
 pub fn bridges_key() -> QueryKey {
     QueryKey::new(["me", "bridges"])
 }

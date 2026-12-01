@@ -1,18 +1,16 @@
-use gpui::{AnyElement, Context, Window, div, prelude::*};
+use gpui::{AnyElement, Context, Window};
 use mutualzz_client::permissions::{PERMISSION_MANAGE_EXPRESSIONS, has_permission};
-use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, Expression};
+use mutualzz_protocol::Expression;
 
 use super::SpaceSettingsModal;
 use crate::components::user_settings::pages::user::expressions::expression_tab::{
     ExpressionScope, ExpressionTabProps, expression_tab,
 };
-use crate::components::user_settings::pages::user::expressions::user_expressions_settings::{
-    ExpressionsTab, expression_tabs,
-};
 
 impl SpaceSettingsModal {
     pub(super) fn expressions_page(
         &mut self,
+        expression_type: u8,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -32,15 +30,10 @@ impl SpaceSettingsModal {
                 ),
             )
         };
-        let tab = self.expressions_state.read(cx).tab;
-        let tabs = expression_tabs(&self.expressions_state, cx);
-        let content = expression_tab(
+        expression_tab(
             ExpressionTabProps {
                 state: &self.expressions_state,
-                expression_type: match tab {
-                    ExpressionsTab::Emojis => EXPRESSION_TYPE_EMOJI,
-                    ExpressionsTab::Stickers => EXPRESSION_TYPE_STICKER,
-                },
+                expression_type,
                 expressions: &expressions,
                 scope: ExpressionScope::Space {
                     space_id: self.space_id.clone(),
@@ -48,17 +41,10 @@ impl SpaceSettingsModal {
                     can_manage,
                 },
                 rest: &self.rest,
+                settings: &self.settings,
             },
             window,
             cx,
-        );
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .h_full()
-            .child(tabs)
-            .child(content)
-            .into_any_element()
+        )
     }
 }

@@ -23,6 +23,9 @@ pub struct ProfileViewerState {
         bool,
         Entity<ProfileMusicPlayer>,
     )>,
+    pub space_id: Option<String>,
+    pub show_main: bool,
+    pub view_switch_focus: gpui::FocusHandle,
     rest: RestClient,
     gateway_commands: UnboundedSender<GatewayCommand>,
     subscribed_user_id: Option<String>,
@@ -43,6 +46,20 @@ fn find_cached(state: &ClientState, identifier: &str) -> Option<User> {
 }
 
 impl ProfileViewerState {
+    pub fn with_space(mut self, space_id: Option<String>) -> Self {
+        self.space_id = space_id;
+        self
+    }
+
+    pub fn set_space(&mut self, space_id: Option<String>, cx: &mut Context<Self>) {
+        if self.space_id == space_id {
+            return;
+        }
+        self.space_id = space_id;
+        self.show_main = false;
+        cx.notify();
+    }
+
     pub fn new(
         username: String,
         rest: RestClient,
@@ -63,6 +80,9 @@ impl ProfileViewerState {
             viewport: None,
             opened_at: std::time::Instant::now(),
             music_player: None,
+            space_id: None,
+            show_main: false,
+            view_switch_focus: cx.focus_handle().tab_stop(true),
             rest,
             gateway_commands,
             subscribed_user_id: None,

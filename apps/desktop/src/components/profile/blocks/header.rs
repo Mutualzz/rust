@@ -7,7 +7,7 @@ use mutualzz_ui_core::{parse_css_color, with_alpha};
 use super::{BlockContext, BlockFrame, element_key, profile_markdown};
 use crate::components::paper::{self, paper};
 use crate::components::profile::display_name::profile_display_name;
-use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge};
+use crate::components::user::user_avatar::{AvatarBadge, profile_avatar_with_badge};
 use crate::components::user::user_badges::user_badges;
 
 const AVATAR_SIZE: f32 = 72.0;
@@ -44,14 +44,14 @@ pub fn header_block(
     let banner_url = profile.banner.as_deref().map(|hash| {
         context
             .rest
-            .profile_banner_url_sized(&owner.id, hash, 1024, hash.starts_with("a_"))
+            .profile_banner_url(&owner.id, hash, 1024, !mutualzz_ui::reduced_motion())
     });
     let bio = profile.bio.clone().filter(|bio| !bio.is_empty());
-    let pronouns = owner
-        .pronouns
-        .clone()
-        .or_else(|| profile.pronouns.clone())
-        .filter(|pronouns| !pronouns.is_empty());
+    let pronouns = match context.pronouns_override {
+        Some(pronouns) => pronouns.map(str::to_owned),
+        None => owner.pronouns.clone().or_else(|| profile.pronouns.clone()),
+    }
+    .filter(|pronouns| !pronouns.is_empty());
     let banner_height = header.banner_height.unwrap_or(DEFAULT_BANNER_HEIGHT) as f32;
     let focus_y =
         (header.banner_focus_y.unwrap_or(DEFAULT_BANNER_FOCUS_Y) as f32 / 100.0).clamp(0.0, 1.0);
@@ -83,7 +83,10 @@ pub fn header_block(
         });
     let title_size = scale.font_title();
     let name = profile_display_name(
-        owner.display_name(),
+        context
+            .display_name_override
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| owner.display_name()),
         profile.display_name_style.as_ref(),
         Some(context.opened_at),
         None,
@@ -123,11 +126,11 @@ pub fn header_block(
         HEADER_MAX_BADGES,
         context.rest,
     );
-    let avatar = user_avatar_with_badge(
+    let avatar = profile_avatar_with_badge(
         Some(owner),
         context.rest,
         avatar_size,
-        true,
+        context.avatar_hash_override,
         AvatarBadge {
             status: context.status,
             cut_color: theme.colors.surface.solid(),

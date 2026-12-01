@@ -172,16 +172,16 @@ fn space_preview(
     cx: &App,
 ) -> AnyElement {
     let secondary = cx.theme().typography.colors.secondary;
-    let inviter_name = link
-        .inviter
-        .as_ref()
-        .map(|inviter| {
-            inviter
-                .global_name
-                .clone()
-                .unwrap_or_else(|| inviter.username.clone())
-        })
-        .unwrap_or_else(|| t("chat:someone").to_owned());
+    let inviter_name = link.inviter.as_ref().map(|inviter| {
+        inviter
+            .global_name
+            .clone()
+            .unwrap_or_else(|| inviter.username.clone())
+    });
+    let invite_text = match &inviter_name {
+        Some(inviter_name) => t_args("auth:invite.invitedYouToJoin", &[("name", inviter_name)]),
+        None => t("auth:invite.spaceInvite"),
+    };
     let online = link.approximate_presence_count.filter(|count| *count > 0);
     let members = link.approximate_member_count.filter(|count| *count > 0);
     let online_label = |online: u64| format!("{} {}", group_thousands(online), t("chat:online"));
@@ -214,6 +214,8 @@ fn space_preview(
             members: None,
             expressions: None,
             flags: None,
+            vanity_code: None,
+            vanity_channel_id: None,
         })
     });
     let channel_suffix = link
@@ -281,10 +283,7 @@ fn space_preview(
         div()
             .typography(TypographyLevel::BodyXs)
             .text_color(secondary)
-            .child(format!(
-                "{}{channel_suffix}",
-                t_args("auth:invite.invitedYouToJoin", &[("name", &inviter_name)])
-            )),
+            .child(format!("{invite_text}{channel_suffix}")),
     )
     .into_any_element()
 }
@@ -297,7 +296,7 @@ mod tests {
     fn counts_format_like_to_locale_string() {
         assert_eq!(group_thousands(1234567), "1,234,567");
         assert_eq!(group_thousands(999), "999");
-        assert_eq!(member_count_label(1), "1 member");
-        assert_eq!(member_count_label(1500), "1500 members");
+        assert_eq!(member_count_label(1), "1 Member");
+        assert_eq!(member_count_label(1500), "1500 Members");
     }
 }

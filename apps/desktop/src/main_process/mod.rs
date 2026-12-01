@@ -1,6 +1,11 @@
 pub mod autostart;
 pub mod badge;
+pub mod crash;
+#[cfg(not(any(windows, target_os = "macos")))]
+mod desktop_entry;
 pub mod global_shortcuts;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod media;
 #[cfg(windows)]
 mod native_icon;
@@ -9,6 +14,8 @@ pub mod protocols;
 #[cfg(windows)]
 mod registry;
 pub mod rpc;
+#[cfg(not(any(windows, target_os = "macos")))]
+pub mod session_bus;
 pub mod spellcheck;
 pub mod tray;
 pub mod windows;

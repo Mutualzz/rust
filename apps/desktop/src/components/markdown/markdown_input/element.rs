@@ -3,12 +3,17 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{AnyElement, App, FontWeight, ObjectFit, Pixels, Window, div, img, prelude::*, px};
+use gpui::{
+    AnyElement, App, FontWeight, ObjectFit, Pixels, SharedString, Window, div, img, prelude::*, px,
+};
 use mutualzz_client::RestClient;
+use mutualzz_client::app_url::parse_app_url;
 use mutualzz_client::markdown::{
     ComposerAtomKind, InputBlockKind, InputCodeLineKind, composer_atoms, input_block_markers,
-    input_block_prefixes, input_blocks, input_leaves, is_input_block_prefix,
+    input_block_prefixes, input_blocks, input_leaves, input_small_texts, is_followed_by_space,
+    is_input_block_prefix,
 };
+use mutualzz_i18n::t;
 use mutualzz_protocol::{Role, User};
 use mutualzz_ui::{
     ActiveTheme, InputAtoms, InputDecoration, InputLineStyle, InputTextMetrics, InputTextStyle,
@@ -17,10 +22,14 @@ use mutualzz_ui_core::{ThemeKind, TypographyLevel, darken, with_alpha};
 
 use super::leaf::{code_theme_type, leaf_decorations};
 
+use crate::components::markdown::link_pill::{app_link, channel_link, unknown_mention};
 use crate::components::markdown::mention::{default_mention, role_mention, user_mention};
+use crate::components::markdown::timestamp::timestamp_pill;
 use crate::stores::expression_store::{self, ExpressionLookup};
+use crate::stores::{client_state_store, link_resolver_store};
 
 const EMOJI_SIZE_EM: f32 = 1.2;
+const SMALL_TEXT_EM: f32 = 0.8;
 const CODE_FONT_SCALE: f32 = 0.92;
 const CODE_PADDING_X_EM: f32 = 0.6;
 const CODE_PADDING_Y_EM: f32 = 0.2;
@@ -39,6 +48,33 @@ pub struct MarkdownInputElements {
     lookup_user: UserLookup,
     lookup_role: RoleLookup,
     effect_hover: RefCell<Option<(Range<usize>, Instant)>>,
+    trailing_link: RefCell<TrailingLink>,
+}
+
+#[derive(Default)]
+struct TrailingLink {
+    text: String,
+    is_pill: bool,
+}
+
+impl TrailingLink {
+    fn update(&mut self, text: &str) -> bool {
+        if self.text != text {
+            let is_typed = text.len() > self.text.len()
+                && text.starts_with(&self.text)
+                && text[self.text.len()..].chars().count() == 1;
+            self.is_pill = if self.text.starts_with(text) {
+                composer_atoms(&self.text).iter().any(|atom| {
+                    matches!(atom.kind, ComposerAtomKind::AppLink(_))
+                        && atom.range.end == text.len()
+                })
+            } else {
+                !is_typed
+            };
+            self.text = text.to_owned();
+        }
+        self.is_pill
+    }
 }
 
 impl MarkdownInputElements {
@@ -48,6 +84,7 @@ impl MarkdownInputElements {
             lookup_user,
             lookup_role,
             effect_hover: RefCell::new(None),
+            trailing_link: RefCell::default(),
         }
     }
 }
@@ -172,13 +209,23 @@ fn bold_headings(text: &str, decorations: &mut Vec<InputDecoration>) {
 
 impl InputAtoms for MarkdownInputElements {
     fn ranges(&self, text: &str) -> Vec<Range<usize>> {
+        let has_trailing_link = self.trailing_link.borrow_mut().update(text);
         let mut ranges: Vec<Range<usize>> = composer_atoms(text)
             .into_iter()
+            .filter(|atom| {
+                has_trailing_link
+                    || atom.range.end < text.len()
+                    || !matches!(atom.kind, ComposerAtomKind::AppLink(_))
+            })
             .map(|atom| atom.range)
             .chain(input_block_prefixes(text))
             .collect();
         ranges.sort_by_key(|range| range.start);
         ranges
+    }
+
+    fn needs_separator(&self, source: &str, following: &str) -> bool {
+        parse_app_url(source).is_some() && !is_followed_by_space(following)
     }
 
     fn render(&self, source: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
@@ -201,9 +248,21 @@ impl InputAtoms for MarkdownInputElements {
                 }
             }
             ComposerAtomKind::UserMention(user_id) => {
-                let user = (self.lookup_user)(&user_id, cx)?;
+                let user = (self.lookup_user)(&user_id, cx).or_else(|| {
+                    let state = client_state_store::get(cx)?;
+                    state.read(cx).find_user(&user_id).cloned()
+                });
+                let Some(user) = user else {
+                    link_resolver_store::request_user(&user_id, &self.rest, cx);
+                    return Some(unknown_mention(
+                        SharedString::from(format!("composer-unknown-user-{user_id}")),
+                        t("chat:unknownUser"),
+                        window,
+                        cx,
+                    ));
+                };
                 Some(user_mention(
-                    gpui::SharedString::from(format!("composer-mention-{user_id}")),
+                    SharedString::from(format!("composer-mention-{user_id}")),
                     &user,
                     user.display_name(),
                     &self.rest,
@@ -211,11 +270,46 @@ impl InputAtoms for MarkdownInputElements {
                     cx,
                 ))
             }
+            ComposerAtomKind::ChannelLink(channel_id) => Some(channel_link(
+                SharedString::from(format!("composer-channel-{channel_id}")),
+                &channel_id,
+                None,
+                false,
+                false,
+                window,
+                cx,
+            )),
+            ComposerAtomKind::AppLink(link) => Some(app_link(
+                SharedString::from(format!("composer-link-{source}")),
+                &link,
+                false,
+                &self.rest,
+                window,
+                cx,
+            )),
+            ComposerAtomKind::Timestamp(timestamp) => Some(timestamp_pill(
+                SharedString::from(format!("composer-timestamp-{source}")),
+                timestamp,
+                false,
+                window,
+                cx,
+            )),
             ComposerAtomKind::Everyone => Some(default_mention("everyone", cx)),
             ComposerAtomKind::Here => Some(default_mention("here", cx)),
             ComposerAtomKind::RoleMention(role_id) => {
-                let role = (self.lookup_role)(&role_id, cx)?;
-                Some(role_mention(&role, cx))
+                let role = (self.lookup_role)(&role_id, cx).or_else(|| {
+                    let state = client_state_store::get(cx)?;
+                    state.read(cx).find_role(&role_id).cloned()
+                });
+                Some(match role {
+                    Some(role) => role_mention(&role, cx),
+                    None => unknown_mention(
+                        SharedString::from(format!("composer-unknown-role-{role_id}")),
+                        t("chat:mentions.unknownRole"),
+                        window,
+                        cx,
+                    ),
+                })
             }
         }
     }
@@ -276,13 +370,26 @@ impl InputAtoms for MarkdownInputElements {
         metrics: InputTextMetrics,
         cx: &App,
     ) -> Vec<Option<InputLineStyle>> {
+        let small_texts = input_small_texts(text);
         input_blocks(text)
             .into_iter()
-            .map(|block| match block.kind {
-                InputBlockKind::Line => None,
-                InputBlockKind::Heading(level) => Some(heading_line_style(level, cx)),
-                InputBlockKind::Quote => Some(quote_line_style(metrics, cx)),
-                InputBlockKind::Code(kind) => Some(code_line_style(kind, metrics, cx)),
+            .map(|block| {
+                let style = match block.kind {
+                    InputBlockKind::Line => None,
+                    InputBlockKind::Heading(level) => Some(heading_line_style(level, cx)),
+                    InputBlockKind::Quote => Some(quote_line_style(metrics, cx)),
+                    InputBlockKind::Code(kind) => Some(code_line_style(kind, metrics, cx)),
+                };
+                let is_small = small_texts
+                    .iter()
+                    .any(|(range, _marker)| range.end == block.range.end);
+                if !is_small {
+                    return style;
+                }
+                Some(InputLineStyle {
+                    font_size: Some(metrics.font_size * SMALL_TEXT_EM),
+                    ..style.unwrap_or_default()
+                })
             })
             .collect()
     }

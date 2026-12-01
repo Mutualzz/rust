@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, SharedString, Subscription, Window, div,
     prelude::*, px,
@@ -10,7 +12,10 @@ use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::modals::modal_form::{FormDone, modal_card};
-use crate::components::space::space_profile_editor::{SPACE_NICKNAME_MAX_LENGTH, SaveSpaceProfile};
+use crate::components::profile::editor::utils::space_profile_draft::SPACE_NICKNAME_MAX_LENGTH;
+
+pub type SaveSpaceProfile =
+    Rc<dyn Fn(String, serde_json::Value, &mut App) -> gpui::Task<Result<(), String>>>;
 
 const MODAL_WIDTH: f32 = 420.0;
 

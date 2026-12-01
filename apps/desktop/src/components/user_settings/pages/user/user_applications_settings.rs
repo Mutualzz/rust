@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Entity, FontWeight, KeyDownEvent, ObjectFit,
-    PathPromptOptions, SharedString, Subscription, Window, div, img, prelude::*, px,
+    PathPromptOptions, SharedString, Subscription, WeakEntity, Window, div, img, prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
@@ -16,23 +16,25 @@ use mutualzz_client::applications::{
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::{AvatarFile, RestClient};
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, InputState, InputStateEvent, PaperProps, PaperVariant,
-    StyledTypography, Textarea, TextareaProps,
+    ActiveTheme, Button, ButtonProps, InputState, InputStateEvent, StyledTypography, Textarea,
+    TextareaProps,
 };
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::button;
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::modals::delete_application_confirm::{
     DeleteApplicationConfirmProps, delete_application_confirm,
 };
-use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::settings_card;
+use crate::components::settings::state::{SettingsState, register_draft};
+use crate::components::settings::types::SettingsDraft;
 use crate::components::skeletons::list_row_skeleton::{
     ListRowSkeletonLeading, ListRowSkeletonProps, list_skeleton,
 };
 use crate::components::user_settings::settings_field::settings_section_described;
 use crate::components::user_settings::{SettingsToast, ToastHandler};
+use crate::fonts::monospace_font;
 use crate::stores::query_client;
 
 fn applications_key() -> QueryKey {
@@ -43,7 +45,7 @@ const ICON_SIZE: f32 = 64.0;
 const ICON_RADIUS: f32 = 12.0;
 const ICON_PLACEHOLDER_SIZE: f32 = 32.0;
 const ICON_PLACEHOLDER_OPACITY: f32 = 0.5;
-const CARD_RADIUS: f32 = 10.0;
+
 const EMPTY_PADDING_Y: f32 = 32.0;
 const SKELETON_COUNT: usize = 2;
 const ACCEPTED_ICON_TYPES: [(&str, &str); 4] = [
@@ -175,7 +177,14 @@ impl ApplicationsState {
         .detach();
     }
 
-    fn save(&mut self, id: String, name: String, description: String, cx: &mut Context<Self>) {
+    fn save(
+        &mut self,
+        id: String,
+        name: String,
+        description: String,
+        inputs: WeakEntity<ApplicationCardInputs>,
+        cx: &mut Context<Self>,
+    ) {
         self.saving.insert(id.clone());
         cx.notify();
         let rest = self.rest.clone();
@@ -190,6 +199,9 @@ impl ApplicationsState {
                 state.saving.remove(&id);
                 match result {
                     Ok(updated) => {
+                        let _ = inputs.update(cx, |inputs, _cx| {
+                            inputs.saved = Some(updated.clone());
+                        });
                         Self::replace(updated, cx);
                         state.notify_toast(
                             SettingsToast::Success(t("settings:applications.saved").to_owned()),
@@ -316,6 +328,7 @@ impl ApplicationsState {
 pub struct ApplicationCardInputs {
     name: Entity<InputState>,
     description: Entity<InputState>,
+    saved: Option<Application>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -328,24 +341,31 @@ impl ApplicationCardInputs {
                 .with_max_length(APPLICATION_DESCRIPTION_MAX_LENGTH)
                 .with_placeholder(t("settings:applications.descriptionPlaceholder"))
         });
-        let initial_name = application.name.clone();
-        let initial_description = application.description.clone().unwrap_or_default();
-        name.update(cx, |input, cx| input.set_content(initial_name, window, cx));
-        description.update(cx, |input, cx| {
-            input.set_content(initial_description, window, cx)
-        });
         let notify =
             |_inputs: &mut Self, _input, _event: &InputStateEvent, cx: &mut Context<Self>| {
                 cx.notify();
             };
-        Self {
+        let mut inputs = Self {
             _subscriptions: [
                 cx.subscribe(&name, notify),
                 cx.subscribe(&description, notify),
             ],
             name,
             description,
-        }
+            saved: None,
+        };
+        inputs.show(application, window, cx);
+        inputs
+    }
+
+    fn show(&mut self, application: &Application, window: &mut Window, cx: &mut Context<Self>) {
+        let name = application.name.clone();
+        let description = application.description.clone().unwrap_or_default();
+        self.name
+            .update(cx, |input, cx| input.set_content(name, window, cx));
+        self.description
+            .update(cx, |input, cx| input.set_content(description, window, cx));
+        cx.notify();
     }
 }
 
@@ -382,6 +402,7 @@ fn application_icon(application: &Application, rest: &RestClient) -> AnyElement 
 fn application_card(
     state: &Entity<ApplicationsState>,
     application: Application,
+    settings: &Entity<SettingsState>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -392,6 +413,11 @@ fn application_card(
         cx,
         move |window, cx| ApplicationCardInputs::new(&card_application, window, cx),
     );
+    inputs.update(cx, |inputs, cx| {
+        if let Some(saved) = inputs.saved.take() {
+            inputs.show(&saved, window, cx);
+        }
+    });
     let name_input = inputs.read(cx).name.clone();
     let description_input = inputs.read(cx).description.clone();
     let name = name_input.read(cx).text().to_owned();
@@ -415,182 +441,195 @@ fn application_card(
     let delete_application = application.clone();
     let save_state = state.clone();
     let save_id = id.clone();
+    let save_inputs = inputs.clone();
 
-    paper(
-        PaperProps {
-            variant: PaperVariant::Outlined,
-            ..paper::default_props()
-        },
-        cx,
-    )
-    .flex_col()
-    .gap(theme_spacing(2.0))
-    .rounded(px(CARD_RADIUS))
-    .p(theme_spacing(2.5))
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(2.0))
-            .child(application_icon(&application, &rest))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(theme_spacing(0.75))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodyMd)
-                            .font_weight(FontWeight::BOLD)
-                            .child(SharedString::from(application.name.clone())),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(theme_spacing(1.0))
-                            .child(
-                                div()
-                                    .typography(TypographyLevel::BodySm)
-                                    .text_color(muted)
-                                    .font_family(MONOSPACE_FONT)
-                                    .child(SharedString::from(id.clone())),
-                            )
-                            .child(
-                                Button::new(
-                                    SharedString::from(format!("application-copy-{id}")),
-                                    t("settings:applications.copyId"),
-                                    ButtonProps {
-                                        size: SizeValue::Size(Size::Sm),
-                                        variant: Variant::Plain,
-                                        ..button::default_props()
-                                    },
-                                )
-                                .on_click(
-                                    move |_event, _window, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            copy_id.clone(),
-                                        ));
-                                        let toast = copy_state.read(cx).toast.clone();
-                                        toast(
-                                            SettingsToast::Success(
-                                                t("settings:applications.copied").to_owned(),
-                                            ),
-                                            cx,
-                                        );
-                                    },
-                                ),
-                            ),
-                    ),
-            ),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .gap(theme_spacing(1.0))
-            .child(
-                Button::new(
-                    SharedString::from(format!("application-upload-{id}")),
-                    t("settings:applications.uploadIcon"),
-                    ButtonProps {
-                        size: SizeValue::Size(Size::Sm),
-                        variant: Variant::Outlined,
-                        disabled: busy,
-                        ..button::default_props()
-                    },
-                )
-                .on_click(move |_event, _window, cx| {
-                    let receiver = cx.prompt_for_paths(PathPromptOptions {
-                        files: true,
-                        directories: false,
-                        multiple: false,
-                        prompt: None,
+    if dirty {
+        let trimmed_valid = application_name_valid(&name);
+        let reset_inputs = inputs.clone();
+        let reset_application = application.clone();
+        register_draft(
+            settings,
+            SettingsDraft {
+                saving,
+                can_save: !busy && trimmed_valid,
+                on_save: Rc::new(move |_window, cx| {
+                    let name = name.clone();
+                    let description = description.clone();
+                    let inputs = save_inputs.downgrade();
+                    save_state.update(cx, |state, cx| {
+                        state.save(save_id.clone(), name, description, inputs, cx)
                     });
-                    let upload_state = upload_state.clone();
-                    let upload_id = upload_id.clone();
-                    cx.spawn(async move |cx| {
-                        let Ok(Ok(Some(paths))) = receiver.await else {
-                            return;
-                        };
-                        let Some(path) = paths.into_iter().next() else {
-                            return;
-                        };
-                        cx.update(|cx| {
-                            upload_state
-                                .update(cx, |state, cx| state.upload_icon(upload_id, path, cx))
-                        });
-                    })
-                    .detach();
                 }),
-            )
-            .when(application.icon.is_some(), |row| {
-                row.child(
+                on_reset: Rc::new(move |window, cx| {
+                    reset_inputs
+                        .update(cx, |inputs, cx| inputs.show(&reset_application, window, cx));
+                }),
+            },
+            cx,
+        );
+    }
+
+    settings_card(cx)
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(2.0))
+                .child(application_icon(&application, &rest))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(theme_spacing(0.75))
+                        .child(
+                            div()
+                                .typography(TypographyLevel::BodyMd)
+                                .font_weight(FontWeight::BOLD)
+                                .child(SharedString::from(application.name.clone())),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(1.0))
+                                .child(
+                                    div()
+                                        .typography(TypographyLevel::BodySm)
+                                        .text_color(muted)
+                                        .font_family(monospace_font())
+                                        .child(SharedString::from(id.clone())),
+                                )
+                                .child(
+                                    Button::new(
+                                        SharedString::from(format!("application-copy-{id}")),
+                                        t("settings:applications.copyId"),
+                                        ButtonProps {
+                                            size: SizeValue::Size(Size::Sm),
+                                            variant: Variant::Plain,
+                                            ..button::default_props()
+                                        },
+                                    )
+                                    .on_click(
+                                        move |_event, _window, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                copy_id.clone(),
+                                            ));
+                                            let toast = copy_state.read(cx).toast.clone();
+                                            toast(
+                                                SettingsToast::Success(
+                                                    t("settings:applications.copied").to_owned(),
+                                                ),
+                                                cx,
+                                            );
+                                        },
+                                    ),
+                                ),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(theme_spacing(1.0))
+                .child(
                     Button::new(
-                        SharedString::from(format!("application-remove-icon-{id}")),
-                        t("settings:applications.removeIcon"),
+                        SharedString::from(format!("application-upload-{id}")),
+                        t("settings:applications.uploadIcon"),
                         ButtonProps {
                             size: SizeValue::Size(Size::Sm),
-                            variant: Variant::Plain,
-                            color: Color::Neutral.into(),
+                            variant: Variant::Outlined,
                             disabled: busy,
                             ..button::default_props()
                         },
                     )
                     .on_click(move |_event, _window, cx| {
-                        remove_state
-                            .update(cx, |state, cx| state.remove_icon(remove_id.clone(), cx));
+                        let receiver = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: None,
+                        });
+                        let upload_state = upload_state.clone();
+                        let upload_id = upload_id.clone();
+                        cx.spawn(async move |cx| {
+                            let Ok(Ok(Some(paths))) = receiver.await else {
+                                return;
+                            };
+                            let Some(path) = paths.into_iter().next() else {
+                                return;
+                            };
+                            cx.update(|cx| {
+                                upload_state
+                                    .update(cx, |state, cx| state.upload_icon(upload_id, path, cx))
+                            });
+                        })
+                        .detach();
                     }),
                 )
-            }),
-    )
-    .child(
-        div()
-            .typography(TypographyLevel::BodyXs)
-            .text_color(muted)
-            .child(t("settings:applications.iconHint")),
-    )
-    .child(input_with_label(
-        InputWithLabelProps {
-            id: SharedString::from(format!("application-name-{id}")).into(),
-            label: t("settings:applications.name").into(),
-            description: None,
-            required: false,
-            api_error: None,
-            disabled: false,
-            end_decorator: None,
-        },
-        &name_input,
-        window,
-        cx,
-    ))
-    .child(
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme_spacing(0.5))
-            .child(
-                div()
-                    .typography(TypographyLevel::BodyMd)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(t("settings:applications.description")),
-            )
-            .child(Textarea::new(
-                SharedString::from(format!("application-description-{id}")),
-                &description_input,
-                TextareaProps::default(),
-            )),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .justify_between()
-            .child(
+                .when(application.icon.is_some(), |row| {
+                    row.child(
+                        Button::new(
+                            SharedString::from(format!("application-remove-icon-{id}")),
+                            t("settings:applications.removeIcon"),
+                            ButtonProps {
+                                size: SizeValue::Size(Size::Sm),
+                                variant: Variant::Plain,
+                                color: Color::Neutral.into(),
+                                disabled: busy,
+                                ..button::default_props()
+                            },
+                        )
+                        .on_click(move |_event, _window, cx| {
+                            remove_state
+                                .update(cx, |state, cx| state.remove_icon(remove_id.clone(), cx));
+                        }),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .typography(TypographyLevel::BodyXs)
+                .text_color(muted)
+                .child(t("settings:applications.iconHint")),
+        )
+        .child(input_with_label(
+            InputWithLabelProps {
+                id: SharedString::from(format!("application-name-{id}")).into(),
+                label: t("settings:applications.name").into(),
+                description: None,
+                required: false,
+                api_error: None,
+                disabled: false,
+                end_decorator: None,
+            },
+            &name_input,
+            window,
+            cx,
+        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme_spacing(0.5))
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodyMd)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t("settings:applications.description")),
+                )
+                .child(Textarea::new(
+                    SharedString::from(format!("application-description-{id}")),
+                    &description_input,
+                    TextareaProps::default(),
+                )),
+        )
+        .child(
+            div().flex().flex_row().child(
                 Button::new(
                     SharedString::from(format!("application-delete-{id}")),
                     t("settings:applications.delete"),
@@ -608,33 +647,15 @@ fn application_card(
                         cx.notify();
                     });
                 }),
-            )
-            .child(
-                Button::new(
-                    SharedString::from(format!("application-save-{id}")),
-                    t("settings:applications.save"),
-                    ButtonProps {
-                        size: SizeValue::Size(Size::Sm),
-                        color: Color::Success.into(),
-                        disabled: !dirty || busy || !application_name_valid(&name),
-                        ..button::default_props()
-                    },
-                )
-                .on_click(move |_event, _window, cx| {
-                    let name = name.clone();
-                    let description = description.clone();
-                    save_state.update(cx, |state, cx| {
-                        state.save(save_id.clone(), name, description, cx)
-                    });
-                }),
             ),
-    )
-    .into_any_element()
+        )
+        .into_any_element()
 }
 
 pub fn user_applications_settings(
     rest: &RestClient,
     toast: ToastHandler,
+    settings: &Entity<SettingsState>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -751,7 +772,7 @@ pub fn user_applications_settings(
         ],
         Some(applications) => applications
             .into_iter()
-            .map(|application| application_card(&state, application, window, cx))
+            .map(|application| application_card(&state, application, settings, window, cx))
             .collect(),
     };
 
@@ -781,9 +802,6 @@ pub fn user_applications_settings(
         .flex()
         .flex_col()
         .gap(theme_spacing(2.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .mx(theme_spacing(20.0))
         .child(section)
         .children(body)
         .children(confirm_modal)

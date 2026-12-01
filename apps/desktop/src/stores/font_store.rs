@@ -3,11 +3,13 @@ use std::borrow::Cow;
 use gpui::{App, SharedString};
 use mutualzz_client::RestClient;
 use mutualzz_client::fonts::{
-    FontSource, fetch_public, font_family_name, font_source, is_loadable_font_extension,
-    loadable_font_urls, stylesheet_url,
+    DEFAULT_FONT_FAMILY, FontDescription, FontProvider, FontSource, custom_font_family,
+    fetch_public, font_source, is_loadable_font_extension, prepare_font, stylesheet_fonts,
+    stylesheet_url, web_font_family,
 };
 use mutualzz_client::query::{QueryKey, QueryOptions};
 
+use crate::fonts::FONT_FAMILY;
 use crate::stores::query_client;
 
 fn font_key(source: &FontSource, owner_user_id: Option<&str>) -> QueryKey {
@@ -30,17 +32,60 @@ pub fn resolved_family(
     owner_user_id: Option<&str>,
     cx: &App,
 ) -> Option<SharedString> {
-    let source = font_source(value?)?;
+    let value = value?;
+    if value == DEFAULT_FONT_FAMILY {
+        return Some(SharedString::new_static(FONT_FAMILY));
+    }
+    let source = font_source(value)?;
     query_client::data::<Option<SharedString>>(&font_key(&source, owner_user_id), cx)
         .cloned()
         .flatten()
 }
 
-async fn download_fonts(urls: Vec<String>) -> Vec<Vec<u8>> {
+async fn prepare(
+    bytes: Vec<u8>,
+    family: String,
+    weight: Option<u16>,
+    italic: Option<bool>,
+) -> Vec<Vec<u8>> {
+    let prepared = tokio::task::spawn_blocking(move || {
+        prepare_font(
+            &bytes,
+            FontDescription {
+                family: &family,
+                weight,
+                italic,
+            },
+        )
+        .inspect_err(|error| eprintln!("failed to prepare font {family}: {error:#}"))
+        .unwrap_or_default()
+    });
+    prepared.await.unwrap_or_default()
+}
+
+async fn download_web_font(
+    family: &str,
+    weights: &[u16],
+    provider: FontProvider,
+    private_family: &str,
+) -> Vec<Vec<u8>> {
+    let stylesheet = fetch_public(&stylesheet_url(family, weights, provider))
+        .await
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default();
     let mut fonts = Vec::new();
-    for url in urls {
-        if let Ok(bytes) = fetch_public(&url).await {
-            fonts.push(bytes);
+    for font in stylesheet_fonts(&stylesheet, family) {
+        if let Ok(bytes) = fetch_public(&font.url).await {
+            fonts.extend(
+                prepare(
+                    bytes,
+                    private_family.to_owned(),
+                    font.weight,
+                    Some(font.italic),
+                )
+                .await,
+            );
         }
     }
     fonts
@@ -52,13 +97,18 @@ pub fn ensure_font(
     rest: &RestClient,
     cx: &mut App,
 ) {
-    let Some(source) = value.and_then(font_source) else {
+    let Some(source) = value
+        .filter(|value| *value != DEFAULT_FONT_FAMILY)
+        .and_then(font_source)
+    else {
         return;
     };
     let key = font_key(&source, owner_user_id);
-    let requested_family = match &source {
-        FontSource::Web { family, .. } => family.clone(),
-        FontSource::Custom { hash, .. } => format!("MutualzzFont-{}", &hash[..16]),
+    let private_family = match &source {
+        FontSource::Web { family, .. } => web_font_family(family),
+        FontSource::Custom { hash, .. } => {
+            custom_font_family(owner_user_id.unwrap_or_default(), hash)
+        }
     };
     let custom_url = match &source {
         FontSource::Custom { hash, extension } => owner_user_id
@@ -72,34 +122,26 @@ pub fn ensure_font(
         move || {
             let source = source.clone();
             let custom_url = custom_url.clone();
-            let requested_family = requested_family.clone();
+            let private_family = private_family.clone();
             async move {
                 let fonts = match source {
                     FontSource::Web {
                         family,
                         weights,
                         provider,
-                    } => {
-                        let stylesheet = fetch_public(&stylesheet_url(&family, &weights, provider))
-                            .await
-                            .ok()
-                            .and_then(|bytes| String::from_utf8(bytes).ok())
-                            .unwrap_or_default();
-                        download_fonts(loadable_font_urls(&stylesheet)).await
-                    }
+                    } => download_web_font(&family, &weights, provider, &private_family).await,
                     FontSource::Custom { .. } => match custom_url {
-                        Some(url) => download_fonts(vec![url]).await,
+                        Some(url) => match fetch_public(&url).await {
+                            Ok(bytes) => prepare(bytes, private_family.clone(), None, None).await,
+                            Err(_) => Vec::new(),
+                        },
                         None => Vec::new(),
                     },
                 };
-                Ok((fonts, requested_family))
+                Ok((fonts, private_family))
             }
         },
-        |(fonts, requested_family), cx| {
-            let family = fonts
-                .iter()
-                .find_map(|bytes| font_family_name(bytes))
-                .unwrap_or(requested_family);
+        |(fonts, family), cx| {
             let added = !fonts.is_empty()
                 && cx
                     .text_system()

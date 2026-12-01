@@ -41,16 +41,27 @@ pub enum StaffSection {
     Actions,
     Sessions,
     Notes,
+    Reports,
     Audit,
 }
 
 impl StaffSection {
-    pub const ALL: [StaffSection; 6] = [
+    pub const USER: [StaffSection; 7] = [
         StaffSection::Info,
         StaffSection::Flags,
         StaffSection::Actions,
         StaffSection::Sessions,
         StaffSection::Notes,
+        StaffSection::Reports,
+        StaffSection::Audit,
+    ];
+
+    pub const SPACE: [StaffSection; 6] = [
+        StaffSection::Info,
+        StaffSection::Flags,
+        StaffSection::Actions,
+        StaffSection::Notes,
+        StaffSection::Reports,
         StaffSection::Audit,
     ];
 
@@ -61,6 +72,7 @@ impl StaffSection {
             StaffSection::Actions => "staff:sections.actions",
             StaffSection::Sessions => "staff:sections.sessions",
             StaffSection::Notes => "staff:sections.notes",
+            StaffSection::Reports => "staff:nav.reports",
             StaffSection::Audit => "staff:sections.audit",
         }
     }
@@ -75,6 +87,8 @@ pub struct StaffUser {
     pub date_of_birth: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
     #[serde(default)]
     pub restricted_until: Option<String>,
 }
@@ -111,6 +125,8 @@ pub struct StaffPerson {
     pub username: String,
     #[serde(default)]
     pub global_name: Option<String>,
+    #[serde(default)]
+    pub avatar: Option<String>,
 }
 
 impl StaffPerson {
@@ -150,6 +166,53 @@ pub struct StaffAction {
     pub actor: StaffPerson,
     #[serde(default)]
     pub target: Option<StaffPerson>,
+    #[serde(default)]
+    pub space_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffNotesPage {
+    pub notes: Vec<StaffNote>,
+    pub has_more: bool,
+}
+
+impl StaffNotesPage {
+    pub fn from_full_page(notes: Vec<StaffNote>) -> Self {
+        let has_more = notes.len() == STAFF_PAGE_LIMIT;
+        Self { notes, has_more }
+    }
+
+    pub fn next_before(&self) -> Option<String> {
+        self.has_more
+            .then(|| self.notes.last().map(|note| note.id.clone()))
+            .flatten()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffActionsPage {
+    pub actions: Vec<StaffAction>,
+    pub has_more: bool,
+}
+
+impl StaffActionsPage {
+    pub fn from_full_page(actions: Vec<StaffAction>) -> Self {
+        let has_more = actions.len() == STAFF_PAGE_LIMIT;
+        Self { actions, has_more }
+    }
+
+    pub fn next_before(&self) -> Option<String> {
+        self.has_more
+            .then(|| self.actions.last().map(|action| action.id.clone()))
+            .flatten()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StaffActors {
+    pub actors: Vec<StaffPerson>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,6 +274,9 @@ pub fn describe_action(action: &str) -> Result<ActionDescription, String> {
         "user.restrict_lift" => Some("staff:auditActions.liftedRestriction"),
         "space.delete" => Some("staff:auditActions.shutDownSpace"),
         "space.lockdown" => Some("staff:auditActions.lockedDownSpace"),
+        "space.lockdown_lift" => Some("staff:auditActions.liftedSpaceLockdown"),
+        "space.vanity_update" => Some("staff:auditActions.changedSpaceVanity"),
+        "space.application_reject" => Some("staff:auditActions.rejectedApplication"),
         _ => None,
     };
     if let Some(key) = fixed {
@@ -219,14 +285,26 @@ pub fn describe_action(action: &str) -> Result<ActionDescription, String> {
             args: Vec::new(),
         });
     }
-    if let Some(rest) = action.strip_prefix("user.flag.") {
+    let flag_actions = [
+        (
+            "user.flag.",
+            "staff:auditActions.grantedFlag",
+            "staff:auditActions.revokedFlag",
+        ),
+        (
+            "space.flag.",
+            "staff:auditActions.grantedSpaceFlag",
+            "staff:auditActions.revokedSpaceFlag",
+        ),
+    ];
+    for (prefix, granted_key, revoked_key) in flag_actions {
+        let Some(rest) = action.strip_prefix(prefix) else {
+            continue;
+        };
         let flag_and_verb = rest
             .strip_suffix(".grant")
-            .map(|flag| (flag, "staff:auditActions.grantedFlag"))
-            .or_else(|| {
-                rest.strip_suffix(".revoke")
-                    .map(|flag| (flag, "staff:auditActions.revokedFlag"))
-            });
+            .map(|flag| (flag, granted_key))
+            .or_else(|| rest.strip_suffix(".revoke").map(|flag| (flag, revoked_key)));
         if let Some((flag, key)) = flag_and_verb.filter(|(flag, _key)| !flag.is_empty()) {
             return Ok(ActionDescription {
                 key,

@@ -37,7 +37,7 @@ use crate::components::profile::blocks::roles::roles_block;
 use crate::components::profile::blocks::sticker::sticker_block;
 use crate::components::profile::blocks::text::text_block;
 use crate::components::profile::blocks::{
-    BlockContext, BlockFrame, BlockScale, BlockTextAlign, BlockTextEffect,
+    BlockContext, BlockFrame, BlockScale, BlockShadow, BlockTextAlign, BlockTextEffect,
 };
 
 const EDITOR_HIDDEN_OPACITY: f32 = 0.35;
@@ -55,6 +55,10 @@ pub struct BlockEditing {
 
 const ENTRANCE_DURATION: Duration = Duration::from_millis(450);
 const ENTRANCE_SLIDE_DISTANCE: f32 = 24.0;
+const ENTRANCE_ZOOM_START: f32 = 0.9;
+const ENTRANCE_BLUR_START: f32 = 8.0;
+const ENTRANCE_FLIP_START_DEGREES: f32 = 60.0;
+const ENTRANCE_FLIP_PERSPECTIVE: f32 = 800.0;
 const ENTRANCE_VIEWPORT_AMOUNT: f32 = 0.2;
 const EASE_OUT: (f32, f32, f32, f32) = (0.0, 0.0, 0.58, 1.0);
 
@@ -301,6 +305,15 @@ pub fn profile_block_renderer(
                 border.style != "solid",
             )
         }),
+        shadow: style.shadow.as_ref().and_then(|shadow| {
+            let color = parse_css_color(&shadow.color)?;
+            Some(BlockShadow {
+                offset_y: scale.px(shadow.offset_y as f32),
+                blur: scale.px(shadow.blur as f32),
+                spread: scale.px(shadow.spread as f32),
+                color: with_alpha(color, shadow.alpha_percent),
+            })
+        }),
         text_effect: matches!(type_name, "text" | "quote")
             .then(|| appearance)
             .flatten()
@@ -332,15 +345,12 @@ pub fn profile_block_renderer(
         .and_then(|font| {
             crate::stores::font_store::resolved_family(Some(font), Some(context.owner_id), cx)
         });
-    let shadow = style.shadow.as_ref().and_then(|shadow| {
-        let color = parse_css_color(&shadow.color)?;
-        Some(BoxShadow {
-            color: with_alpha(color, shadow.alpha_percent),
-            offset: point(scale.px(0.0), scale.px(shadow.offset_y as f32)),
-            blur_radius: scale.px(shadow.blur as f32),
-            spread_radius: scale.px(shadow.spread as f32),
-            inset: false,
-        })
+    let shadow = frame.shadow.map(|shadow| BoxShadow {
+        color: shadow.color,
+        offset: point(scale.px(0.0), shadow.offset_y),
+        blur_radius: shadow.blur,
+        spread_radius: shadow.spread,
+        inset: false,
     });
     let entrance = appearance
         .and_then(|appearance| appearance.entrance.as_deref())
@@ -374,6 +384,22 @@ pub fn profile_block_renderer(
             }
         }
         _ => (0.0, 0.0),
+    };
+    let entrance_scale = match (entrance.as_deref(), entrance_progress) {
+        (Some("zoom"), Some(progress)) => {
+            ENTRANCE_ZOOM_START + (1.0 - ENTRANCE_ZOOM_START) * progress
+        }
+        _ => 1.0,
+    };
+    let entrance_blur = match (entrance.as_deref(), entrance_progress) {
+        (Some("blur"), Some(progress)) if progress > 0.0 => ENTRANCE_BLUR_START * (1.0 - progress),
+        _ => 0.0,
+    };
+    let entrance_tilt = match (entrance.as_deref(), entrance_progress) {
+        (Some("flip"), Some(progress)) if progress > 0.0 => {
+            ENTRANCE_FLIP_START_DEGREES * (1.0 - progress)
+        }
+        _ => 0.0,
     };
     let editor_hidden_opacity = if editing.is_some()
         && is_profile_block_only_me(block.hidden, block.visibility.as_deref())
@@ -445,6 +471,12 @@ pub fn profile_block_renderer(
             },
         )
         .when_some(block_font, |shell, font| shell.font_family(font))
+        .when(entrance_blur > 0.0, |shell| {
+            shell.filter_blur(scale.px(entrance_blur))
+        })
+        .when(entrance_tilt > 0.0, |shell| {
+            shell.perspective_tilt(entrance_tilt, scale.px(ENTRANCE_FLIP_PERSPECTIVE))
+        })
         .child(content)
         .children(entrance_watcher)
         .children(handles);
@@ -458,6 +490,7 @@ pub fn profile_block_renderer(
             .w(scale.px(rect.width as f32))
             .h(scale.px(rect.height as f32))
             .when_some(shell_opacity, |outer, opacity| outer.opacity(opacity))
+            .when(entrance_scale < 1.0, |outer| outer.scale(entrance_scale))
             .when(locked, |outer| outer.cursor_default())
             .when_some(on_mouse_down, |outer, handler| {
                 outer.on_mouse_down(MouseButton::Left, move |event, window, cx| {

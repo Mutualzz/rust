@@ -801,8 +801,14 @@ impl ChatView {
         let preview = scheduled
             .content
             .as_deref()
+            .map(|content| {
+                mutualzz_client::message_preview::plain_message_preview(
+                    content,
+                    self.state.read(cx),
+                )
+            })
             .filter(|content| !content.is_empty())
-            .map(truncate_preview);
+            .map(|content| truncate_preview(&content));
         let attachment_count = scheduled.attachments.len();
         let id = scheduled.id.clone();
         let action = |label: &str,
@@ -1643,6 +1649,37 @@ impl ChatView {
                             chat.select_inbox_tab(InboxTab::Scheduled, cx)
                         })),
                     ),
+                    "space_flag_granted"
+                    | "space_flag_revoked"
+                    | "space_vanity_changed"
+                    | "space_partner_rejected" => {
+                        let space_id = notification
+                            .data
+                            .get("spaceId")
+                            .filter(|space_id| {
+                                self.state
+                                    .read(cx)
+                                    .spaces
+                                    .iter()
+                                    .any(|space| &space.id == *space_id)
+                            })
+                            .cloned();
+                        (
+                            NotificationLeading::Icon(IconName::Planet),
+                            mutualzz_client::inbox::space_notification_text(&notification),
+                            space_id.map(|space_id| {
+                                self.inbox_action(cx, move |chat, window, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::SpaceHome(
+                                            space_id.clone(),
+                                        ),
+                                        window,
+                                        cx,
+                                    )
+                                })
+                            }),
+                        )
+                    }
                     _ => return None,
                 };
                 Some(NotificationRow {

@@ -1,4 +1,4 @@
-use mutualzz_protocol::{ApiCall, CallStatus, Opcode};
+use mutualzz_protocol::{ApiCall, CallStatus, ChannelType, Opcode};
 use serde_json::{Value, json};
 
 use super::{CallEffect, VoiceEffect, VoiceSound, VoiceTarget};
@@ -171,7 +171,7 @@ impl ClientState {
         });
     }
 
-    pub fn call_decline(&mut self, channel_id: &str, now: i64) {
+    pub fn call_decline(&mut self, channel_id: &str) {
         let Some(call) = self.calls.get(channel_id).cloned() else {
             return;
         };
@@ -185,10 +185,14 @@ impl ClientState {
         let mut trimmed = call.clone();
         trimmed.ringing = without(&call.ringing, &self_id);
         trimmed.accepted = without(&call.accepted, &self_id);
-        if is_initiator || (in_accepted && others_remain) {
+        let is_group = self
+            .channels
+            .get(channel_id)
+            .is_some_and(|channel| channel.channel_type == ChannelType::GroupDm);
+        if is_initiator || is_group || (in_accepted && others_remain) {
             self.calls.set(trimmed);
         } else {
-            self.calls.dismiss(channel_id, now);
+            self.calls.dismiss(&call);
             self.calls.remove(channel_id);
         }
         self.push_voice_effect(VoiceEffect::PlaySound(VoiceSound::CallDecline));
@@ -205,10 +209,10 @@ impl ClientState {
         });
     }
 
-    pub fn call_cancel(&mut self, channel_id: &str, now: i64) {
+    pub fn call_cancel(&mut self, channel_id: &str) {
         let self_id = self.own_user_id();
         let Some(call) = self.calls.get(channel_id).cloned() else {
-            self.calls.mark_pending_cancel(channel_id, now);
+            self.calls.mark_pending_cancel(channel_id);
             self.push_call_request(CallRequest {
                 opcode: Opcode::CallRespond,
                 fields: respond(&format!("{PENDING_CALL_ID_PREFIX}{channel_id}"), "cancel"),
@@ -237,52 +241,58 @@ impl ClientState {
             });
             return;
         }
-        self.calls.mark_pending_cancel(channel_id, now);
+        self.calls.mark_pending_cancel(channel_id);
+        self.calls.dismiss(&call);
         self.calls.remove(channel_id);
+        let on_success = if call.id.starts_with(PENDING_CALL_ID_PREFIX) {
+            CallRecovery::Nothing
+        } else {
+            CallRecovery::ClearPendingCancel {
+                channel_id: channel_id.to_owned(),
+            }
+        };
         self.push_call_request(CallRequest {
             opcode: Opcode::CallRespond,
             fields: respond(&call.id, "cancel"),
-            on_success: CallRecovery::ClearPendingCancel {
-                channel_id: channel_id.to_owned(),
-            },
+            on_success,
             on_error: restore,
         });
     }
 
-    pub fn call_end_on_voice_leave(&mut self, channel_id: &str, now: i64) {
+    pub fn call_end_on_voice_leave(&mut self, channel_id: &str) {
         let self_id = self.own_user_id();
         if self.others_in_voice(channel_id, self_id.as_deref()) > 0 {
             return;
         }
         if let (Some(call), Some(self_id)) = (self.calls.get(channel_id), self_id.as_deref()) {
             if call.initiator_id == self_id {
-                self.call_cancel(channel_id, now);
+                self.call_cancel(channel_id);
                 return;
             }
             if call.accepted.iter().any(|id| id == self_id)
                 || call.ringing.iter().any(|id| id == self_id)
             {
-                self.call_abandon(channel_id, now);
+                self.call_abandon(channel_id);
                 return;
             }
         }
-        self.call_cancel(channel_id, now);
+        self.call_cancel(channel_id);
     }
 
-    pub fn call_end_on_join_fail(&mut self, channel_id: &str, now: i64) {
+    pub fn call_end_on_join_fail(&mut self, channel_id: &str) {
         let self_id = self.own_user_id();
         if let (Some(call), Some(self_id)) = (self.calls.get(channel_id), self_id.as_deref()) {
             if call.initiator_id == self_id {
-                self.call_cancel(channel_id, now);
+                self.call_cancel(channel_id);
             } else {
-                self.call_abandon(channel_id, now);
+                self.call_abandon(channel_id);
             }
             return;
         }
-        self.call_cancel(channel_id, now);
+        self.call_cancel(channel_id);
     }
 
-    pub fn call_abandon(&mut self, channel_id: &str, now: i64) {
+    pub fn call_abandon(&mut self, channel_id: &str) {
         let Some(call) = self.calls.get(channel_id).cloned() else {
             return;
         };
@@ -299,7 +309,7 @@ impl ClientState {
         if is_initiator {
             let other_accepted = without(&call.accepted, &self_id);
             if self.others_in_voice(channel_id, Some(&self_id)) == 0 && other_accepted.is_empty() {
-                self.call_cancel(channel_id, now);
+                self.call_cancel(channel_id);
                 return;
             }
             let mut current = call.clone();
@@ -313,7 +323,7 @@ impl ClientState {
             });
             return;
         }
-        self.call_decline(channel_id, now);
+        self.call_decline(channel_id);
     }
 
     pub fn call_revert_optimistic_join(&mut self, channel_id: &str) {
@@ -370,47 +380,6 @@ impl ClientState {
                 self.calls.clear_pending_cancel(&channel_id)
             }
         }
-    }
-
-    pub fn call_view_hangup(&mut self, channel_id: &str, now: i64) {
-        let self_id = self.own_user_id();
-        if let (Some(call), Some(self_id)) = (self.calls.get(channel_id).cloned(), self_id) {
-            let is_initiator = call.initiator_id == self_id;
-            let is_participant =
-                is_initiator || call.accepted.contains(&self_id) || call.ringing.contains(&self_id);
-            let outgoing = self.calls.is_outgoing(channel_id, &self_id);
-            let in_this_call = self.voice.current_channel_id() == Some(channel_id)
-                && self.voice.status != super::VoiceConnectionStatus::Idle;
-            if is_initiator && (call.status == CallStatus::Ringing || outgoing) {
-                self.call_cancel(channel_id, now);
-            } else if (!is_initiator || !in_this_call) && is_participant {
-                self.call_abandon(channel_id, now);
-            }
-        }
-        self.voice_leave_with(false, now);
-    }
-
-    pub fn voice_hangup_current_dm_call(&mut self, now: i64) {
-        let dm_channel_id = self
-            .voice
-            .target
-            .as_ref()
-            .filter(|target| target.space_id.is_none())
-            .map(|target| target.channel_id.clone());
-        if let Some(channel_id) = dm_channel_id {
-            let self_id = self.own_user_id();
-            if self.others_in_voice(&channel_id, self_id.as_deref()) == 0 {
-                self.call_end_on_voice_leave(&channel_id, now);
-            } else if let (Some(call), Some(self_id)) =
-                (self.calls.get(&channel_id), self_id.as_deref())
-                && call.initiator_id != self_id
-                && (call.accepted.iter().any(|id| id == self_id)
-                    || call.ringing.iter().any(|id| id == self_id))
-            {
-                self.call_abandon(&channel_id, now);
-            }
-        }
-        self.voice_leave_with(true, now);
     }
 }
 

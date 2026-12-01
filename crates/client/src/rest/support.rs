@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 use super::{RestClient, read_json};
+use crate::staff::StaffPerson;
 use crate::support::{SUPPORT_PAGE_LIMIT, SUPPORT_PLATFORM, SupportTicket, SupportTicketDetail};
 
 pub struct NewSupportTicket<'ticket> {
@@ -10,6 +11,14 @@ pub struct NewSupportTicket<'ticket> {
 }
 
 impl RestClient {
+    pub fn support_avatar_url(&self, person: &StaffPerson) -> Option<String> {
+        let avatar = person.avatar.as_deref()?;
+        Some(format!(
+            "{}/avatars/{}/{avatar}.webp?format=webp&size=128",
+            self.cdn_url, person.id
+        ))
+    }
+
     pub async fn support_tickets(&self, before: Option<&str>) -> Result<Vec<SupportTicket>> {
         let mut params: Vec<(&str, String)> = Vec::new();
         if let Some(before) = before {

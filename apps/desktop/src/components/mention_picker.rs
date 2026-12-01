@@ -16,9 +16,9 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::{TypographyLevel, dynamic_elevation, theme_spacing};
 
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::paper;
 use crate::components::user::user_avatar::user_avatar;
+use crate::fonts::monospace_font;
 use crate::stores::member_search;
 
 const PICKER_GAP: f32 = 20.0;
@@ -419,7 +419,7 @@ impl Render for MentionPicker {
                                 div()
                                     .typography(TypographyLevel::BodyXs)
                                     .text_color(secondary)
-                                    .font_family(MONOSPACE_FONT)
+                                    .font_family(monospace_font())
                                     .mb(theme_spacing(2.5))
                                     .child(header),
                             )

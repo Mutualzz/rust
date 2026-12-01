@@ -18,8 +18,14 @@ pub fn set_reduced_motion(reduced_motion: bool) {
     REDUCED_MOTION.store(reduced_motion, Ordering::Relaxed);
 }
 
+static SYSTEM_REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
+
+pub fn set_system_reduced_motion(reduced_motion: bool) -> bool {
+    SYSTEM_REDUCED_MOTION.swap(reduced_motion, Ordering::Relaxed) != reduced_motion
+}
+
 pub fn reduced_motion() -> bool {
-    REDUCED_MOTION.load(Ordering::Relaxed)
+    REDUCED_MOTION.load(Ordering::Relaxed) || SYSTEM_REDUCED_MOTION.load(Ordering::Relaxed)
 }
 
 pub fn high_contrast() -> bool {

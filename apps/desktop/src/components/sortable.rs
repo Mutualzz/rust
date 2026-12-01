@@ -123,6 +123,7 @@ struct SortableDrag {
     origin: Point<Pixels>,
     current: Point<Pixels>,
     active: bool,
+    keyboard_index: Option<usize>,
 }
 
 pub struct SortableList {
@@ -179,7 +180,55 @@ impl SortableList {
             origin: position,
             current: position,
             active: false,
+            keyboard_index: None,
         });
+    }
+
+    pub fn begin_keyboard(&mut self, key: SharedString, keys: &[SharedString]) {
+        let index = keys.iter().position(|candidate| candidate == &key);
+        if self.bounds.borrow().len() != keys.len() || index.is_none() {
+            return;
+        }
+        self.drag = Some(SortableDrag {
+            key,
+            origin: Point::default(),
+            current: Point::default(),
+            active: true,
+            keyboard_index: index,
+        });
+    }
+
+    pub fn step_keyboard(&mut self, forward: bool, keys: &[SharedString]) {
+        let bounds = self.bounds.borrow();
+        let Some(drag) = self.drag.as_mut() else {
+            return;
+        };
+        let (Some(index), Some(old_index)) = (
+            drag.keyboard_index,
+            keys.iter().position(|key| key == &drag.key),
+        ) else {
+            return;
+        };
+        let next = if forward {
+            index + 1
+        } else {
+            index.saturating_sub(1)
+        };
+        let (Some(target), Some(start)) = (bounds.get(next), bounds.get(old_index)) else {
+            return;
+        };
+        drag.keyboard_index = Some(next);
+        drag.current = target.origin - start.origin;
+    }
+
+    pub fn is_keyboard_dragging(&self) -> bool {
+        self.drag
+            .as_ref()
+            .is_some_and(|drag| drag.keyboard_index.is_some())
+    }
+
+    pub fn cancel(&mut self) {
+        self.drag = None;
     }
 
     pub fn move_to(&mut self, position: Point<Pixels>) {
@@ -237,11 +286,15 @@ impl SortableList {
     pub fn offsets(&self, keys: &[SharedString], now: Instant) -> Vec<Point<Pixels>> {
         let target = self.target(keys);
         let delta = self.delta();
+        let by_keyboard = self.is_keyboard_dragging();
         let bounds = self.bounds.borrow().clone();
         let mut animator = self.animator.borrow_mut();
         keys.iter()
             .enumerate()
             .map(|(index, key)| match target {
+                Some((old_index, _)) if index == old_index && by_keyboard => {
+                    animator.offset(key, delta, now)
+                }
                 Some((old_index, _)) if index == old_index => {
                     animator.jump(key, delta, now);
                     delta
@@ -462,6 +515,25 @@ mod tests {
         assert_eq!(offsets[0], point(px(0.0), px(80.0)));
         assert_eq!(offsets[1], Point::default());
         assert!(list.is_animating(now));
+    }
+
+    #[test]
+    fn arrow_keys_move_the_row_one_slot_at_a_time() {
+        let mut list = list_with_rows(SortableAxis::Vertical);
+        let now = Instant::now();
+        list.begin_keyboard(SharedString::from("b"), &keys());
+        assert!(list.is_keyboard_dragging());
+        list.step_keyboard(true, &keys());
+        list.step_keyboard(true, &keys());
+        assert_eq!(list.target(&keys()), Some((1, 3)));
+        list.step_keyboard(true, &keys());
+        assert_eq!(list.target(&keys()), Some((1, 3)));
+        list.step_keyboard(false, &keys());
+        let drop = list.release(&keys(), now).expect("dropped on a row");
+        assert_eq!((drop.old_index, drop.new_index), (1, 2));
+        list.begin_keyboard(SharedString::from("a"), &keys());
+        list.cancel();
+        assert!(!list.is_capturing());
     }
 
     #[test]

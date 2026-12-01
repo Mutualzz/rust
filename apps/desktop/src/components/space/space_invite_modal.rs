@@ -100,6 +100,7 @@ pub enum SpaceInviteModalEvent {
 pub struct SpaceInviteModal {
     rest: RestClient,
     creating: bool,
+    create_only: bool,
     invite_link: Entity<InputState>,
     name: Entity<InputState>,
     cropper: Entity<ImageCropperState>,
@@ -114,6 +115,7 @@ impl SpaceInviteModal {
     pub fn new(
         rest: RestClient,
         display_name: Option<String>,
+        create_only: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -144,7 +146,8 @@ impl SpaceInviteModal {
         ];
         Self {
             rest,
-            creating: false,
+            creating: create_only,
+            create_only,
             invite_link,
             name,
             cropper,
@@ -506,7 +509,7 @@ impl SpaceInviteModal {
         let empty = self.name.read(cx).text().trim().is_empty();
         let disabled = self.pending || empty || self.error.is_some();
         let pending = self.pending;
-        vec![
+        let mut children = vec![
             div()
                 .typography(TypographyLevel::H5)
                 .font_weight(FontWeight::BOLD)
@@ -579,13 +582,16 @@ impl SpaceInviteModal {
                     ),
                 )
                 .into_any_element(),
-            self.switch_link(
+        ];
+        if !self.create_only {
+            children.push(self.switch_link(
                 &t("auth:onboarding.createSpace.alreadyHaveInvite"),
                 &t("auth:onboarding.createSpace.backToJoin"),
                 false,
                 cx,
-            ),
-        ]
+            ));
+        }
+        children
     }
 }
 

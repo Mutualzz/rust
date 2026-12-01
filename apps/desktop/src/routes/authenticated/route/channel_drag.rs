@@ -42,12 +42,7 @@ impl ChatView {
         let begin_chat = cx.weak_entity();
         let click_chat = cx.weak_entity();
         ChannelListSortable {
-            offsets: self
-                .channel_sortable
-                .offsets(keys, now)
-                .into_iter()
-                .map(|offset| offset.y)
-                .collect(),
+            offsets: self.channel_sortable.offsets(keys, now),
             dragging: self.channel_sortable.dragging_key().cloned(),
             measures: (0..keys.len())
                 .map(|index| self.channel_sortable.measure(index, keys.len(), now))

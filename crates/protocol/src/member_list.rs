@@ -13,6 +13,14 @@ pub struct SpaceMemberPayload {
     pub user: Option<User>,
     pub nickname: Option<String>,
     pub avatar: Option<String>,
+    #[serde(default)]
+    pub display_name_style: Option<crate::DisplayNameStyle>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub pronouns: Option<String>,
     pub presence: Option<PresencePayload>,
     #[serde(default)]
     pub roles: Option<Vec<crate::MemberRole>>,

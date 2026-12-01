@@ -13,6 +13,7 @@ const REASON_SUPERSEDED_BY_MINECRAFT: &str = "Superseded by Minecraft voice";
 const REASON_MOVED: &str = "Moved to another voice channel";
 const REASON_TEARDOWN: &str = "teardown";
 const CLOSE_CODE_SUPERSEDED: u16 = 4000;
+const JOIN_ERROR_CHANNEL_FULL: &str = "channelFull";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum VoiceEffect {
@@ -44,6 +45,7 @@ pub enum VoiceEffect {
     PlaySound(VoiceSound),
     SaveSettings(Value),
     ShowSpaceModerated(SpaceModeration),
+    ShowError(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,8 @@ impl ClientState {
         if effect == VoiceEffect::Teardown {
             self.voice.clear_speaking();
             self.voice.video.clear();
+            self.voice.camera_live = false;
+            self.voice.screen_live = false;
         }
         self.pending_voice_effects.push(effect);
     }
@@ -239,10 +243,12 @@ impl ClientState {
     pub(crate) fn on_voice_server_update(&mut self, payload: VoiceServerUpdatePayload) {
         let accepted = {
             let calls = &self.calls;
-            self.voice
-                .should_accept_server_update(&payload, self.own_voice_state(), |channel_id| {
-                    calls.get(channel_id).is_some()
-                })
+            self.voice.should_accept_server_update(
+                &payload,
+                self.gateway_session_id.as_deref(),
+                self.own_voice_state(),
+                |channel_id| calls.get(channel_id).is_some(),
+            )
         };
         if !accepted {
             return;
@@ -314,15 +320,11 @@ impl ClientState {
             self.push_voice_effect(VoiceEffect::SendStateUpdate(payload));
         }
         if let Some(target) = failed_target.filter(|target| target.space_id.is_none()) {
-            self.call_end_on_join_fail(&target.channel_id, crate::state::now_millis());
+            self.call_end_on_join_fail(&target.channel_id);
         }
     }
 
     pub fn voice_leave(&mut self) {
-        self.voice_leave_with(false, crate::state::now_millis());
-    }
-
-    pub(crate) fn voice_leave_with(&mut self, skip_call_cleanup: bool, now: i64) {
         let minecraft_owns_session = self.own_voice_state().is_some_and(|state| {
             state.client.as_deref() == Some(VOICE_CLIENT_MINECRAFT) && state.channel_id.is_some()
         });
@@ -339,10 +341,8 @@ impl ClientState {
             return;
         }
         self.clear_local_voice_state_for_me();
-        if let Some(channel_id) = leave.dm_call_channel_id.as_deref()
-            && !skip_call_cleanup
-        {
-            self.call_end_on_voice_leave(channel_id, now);
+        if let Some(channel_id) = leave.dm_call_channel_id.as_deref() {
+            self.call_end_on_voice_leave(channel_id);
         }
         if leave.play_disconnect {
             self.push_voice_effect(VoiceEffect::PlaySound(VoiceSound::CallDisconnect));
@@ -452,6 +452,20 @@ impl ClientState {
         self.send_voice_state_update(false);
     }
 
+    pub fn voice_set_camera_live(&mut self, live: bool) -> bool {
+        std::mem::replace(&mut self.voice.camera_live, live) != live
+    }
+
+    pub fn voice_set_screen_live(&mut self, live: bool) -> bool {
+        std::mem::replace(&mut self.voice.screen_live, live) != live
+    }
+
+    pub fn voice_sync_video_state(&mut self) {
+        if self.voice.status == VoiceConnectionStatus::Connected {
+            self.send_voice_state_update(false);
+        }
+    }
+
     pub fn voice_keep_alive(&mut self) {
         self.send_voice_state_update(false);
     }
@@ -486,6 +500,7 @@ impl ClientState {
             self.voice.error = None;
             self.abort_and_teardown();
             self.push_voice_effect(VoiceEffect::StopKeepAlive);
+            self.push_voice_effect(VoiceEffect::StartJoinTimeout);
             return;
         }
         let different_device = t("chat:voice.errors.differentDevice");
@@ -562,7 +577,22 @@ impl ClientState {
         }
     }
 
-    pub(crate) fn on_own_voice_state_update(&mut self, state: &VoiceState) {
+    pub(crate) fn voice_join_error(&mut self, state: &VoiceState, data: &Value) -> Option<String> {
+        let is_full =
+            data.get("joinError").and_then(Value::as_str) == Some(JOIN_ERROR_CHANNEL_FULL);
+        if !is_full || self.own_user_id().as_deref() != Some(state.user_id.as_str()) {
+            return None;
+        }
+        let message = t("chat:voice.errors.channelFull");
+        self.push_voice_effect(VoiceEffect::ShowError(message.clone()));
+        Some(message)
+    }
+
+    pub(crate) fn on_own_voice_state_update(
+        &mut self,
+        state: &VoiceState,
+        join_error: Option<String>,
+    ) {
         if self.own_user_id().as_deref() != Some(state.user_id.as_str()) {
             return;
         }
@@ -575,7 +605,8 @@ impl ClientState {
             self.voice.yield_to_minecraft();
         }
         if state.channel_id.is_none() && self.voice.status == VoiceConnectionStatus::Connecting {
-            self.voice_fail(t("chat:voice.errors.unableToJoin"), false);
+            let message = join_error.unwrap_or_else(|| t("chat:voice.errors.unableToJoin"));
+            self.voice_fail(message, false);
         }
     }
 

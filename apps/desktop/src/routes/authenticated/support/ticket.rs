@@ -6,106 +6,152 @@ use gpui::{
 };
 use mutualzz_client::RestClient;
 use mutualzz_client::navigation::AppRoute;
-use mutualzz_client::query::QueryOptions;
+use mutualzz_client::query::{QueryOptions, QueryState};
 use mutualzz_client::staff::format_staff_date;
-use mutualzz_client::support::{SupportMessage, SupportTicketDetail, status_text};
-use mutualzz_i18n::t;
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, InputState, InputStateEvent, PaperProps, PaperVariant,
-    StyledTypography, Textarea, TextareaProps,
+use mutualzz_client::support::{
+    SupportMessage, SupportTicketDetail, support_category_key, user_status_key,
 };
-use mutualzz_ui_core::{
-    Breakpoint, Color, ColorValue, TypographyLevel, breakpoint_for_width, theme_spacing,
-};
+use mutualzz_i18n::{t, t_args};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, InputState, StyledTypography};
+use mutualzz_ui_core::{TypographyLevel, Variant};
 
-use super::{
-    CARD_RADIUS, MAX_CONTENT_WIDTH, MESSAGE_DATE_FORMAT, exit_support, navigate_support, ticket_key,
+use super::{TICKETS_QUERY, navigate_action, ticket_key};
+use crate::components::skeletons::list_row_skeleton::{
+    ListRowSkeletonLeading, ListRowSkeletonProps, list_skeleton,
 };
-use crate::components::paper::{self, paper};
-use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
-use crate::components::staff::spawn_staff_request;
-use crate::components::support::support_header::{
-    SupportHeaderBack, SupportHeaderProps, support_header,
+use crate::components::support::spawn_ticket_request;
+use crate::components::support::ticket_draft::{clear_ticket_draft, ticket_reply_input};
+use crate::components::support::ticket_messages::{
+    TicketMessagesProps, TicketScroll, TicketViewer, ticket_messages,
 };
+use crate::components::support::ticket_pane_header::{TicketPaneHeaderProps, ticket_pane_header};
+use crate::components::support::ticket_placeholder::ticket_placeholder;
+use crate::components::support::ticket_reply_box::{TicketReplyBoxProps, ticket_reply_box};
+use crate::components::support::ticket_split_view::ticket_divider_color;
+use crate::components::support::ticket_status_chip::ticket_status_chip;
 use crate::components::toast;
 use crate::routes::authenticated::ChatView;
 use crate::stores::query_client;
 
-const REPLY_ROWS: usize = 4;
+const OPENED_DATE_FORMAT: &str = "MMM D, YYYY";
 const SKELETON_COUNT: usize = 3;
 const SKELETON_LINES: usize = 3;
-const XS_GUTTER: f32 = 8.0;
+const SKELETON_PADDING: f32 = 20.0;
+const CLOSED_GAP: f32 = 12.0;
+const CLOSED_PADDING: f32 = 14.0;
 
-pub struct SupportTicketPage {
+fn draft_key(ticket_id: &str) -> String {
+    format!("user:{ticket_id}")
+}
+
+fn author_name(message: &SupportMessage) -> String {
+    if message.is_staff {
+        t("common:support.staffLabel")
+    } else {
+        message.author.display_name().to_owned()
+    }
+}
+
+pub struct SupportTicketPane {
     chat: WeakEntity<ChatView>,
     rest: RestClient,
     ticket_id: String,
     reply: Entity<InputState>,
     sending: bool,
+    scroll: TicketScroll,
     _subscription: Subscription,
 }
 
-impl SupportTicketPage {
+impl SupportTicketPane {
     pub fn new(
         chat: WeakEntity<ChatView>,
         rest: RestClient,
         ticket_id: String,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let reply = cx.new(|cx| {
-            InputState::new(cx)
-                .with_multiline(REPLY_ROWS, None)
-                .with_placeholder(t("common:support.writeReply"))
-        });
-        let subscription = cx.subscribe(&reply, |_page, _input, _event: &InputStateEvent, cx| {
-            cx.notify()
-        });
-        let fetch_rest = rest.clone();
-        let fetch_ticket_id = ticket_id.clone();
-        query_client::ensure(
-            &ticket_key(&ticket_id),
-            QueryOptions::default(),
-            move || {
-                let rest = fetch_rest.clone();
-                let ticket_id = fetch_ticket_id.clone();
-                async move { rest.support_ticket(&ticket_id).await }
-            },
+        let (reply, subscription) = ticket_reply_input(
+            draft_key(&ticket_id),
+            t("common:support.writeReply"),
+            window,
             cx,
         );
-        Self {
+        let pane = Self {
             chat,
             rest,
             ticket_id,
             reply,
             sending: false,
+            scroll: TicketScroll::default(),
             _subscription: subscription,
-        }
+        };
+        pane.ensure_ticket(cx);
+        pane
+    }
+
+    fn ensure_ticket(&self, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let ticket_id = self.ticket_id.clone();
+        query_client::ensure(
+            &ticket_key(&self.ticket_id),
+            QueryOptions::default(),
+            move || {
+                let rest = rest.clone();
+                let ticket_id = ticket_id.clone();
+                async move { rest.support_ticket(&ticket_id).await }
+            },
+            cx,
+        );
     }
 
     pub fn ticket_id(&self) -> &str {
         &self.ticket_id
     }
 
+    #[cfg(test)]
+    pub fn scroll_handle(&self) -> gpui::ScrollHandle {
+        self.scroll.handle.clone()
+    }
+
+    fn set_sending(&mut self, sending: bool, cx: &mut Context<Self>) {
+        self.sending = sending;
+        self.reply
+            .update(cx, |input, cx| input.set_read_only(sending, cx));
+        cx.notify();
+    }
+
     fn send_reply(&mut self, cx: &mut Context<Self>) {
         let message = self.reply.read(cx).text().trim().to_owned();
+        if self.sending || message.is_empty() {
+            return;
+        }
+        self.set_sending(true, cx);
         let ticket_id = self.ticket_id.clone();
-        self.sending = true;
-        cx.notify();
+        let request_ticket_id = ticket_id.clone();
         let rest = self.rest.clone();
-        spawn_staff_request(
-            async move { rest.reply_support_ticket(&ticket_id, &message).await },
-            |page: &mut Self, result, cx| {
-                page.sending = false;
+        spawn_ticket_request(
+            async move {
+                rest.reply_support_ticket(&request_ticket_id, &message)
+                    .await
+            },
+            move |result, pane, cx| {
+                let sent = result.is_ok();
+                let _ = pane.update(cx, |pane, cx| {
+                    pane.set_sending(false, cx);
+                    if sent {
+                        pane.reply.update(cx, |input, cx| input.clear_content(cx));
+                    }
+                });
                 match result {
                     Ok(detail) => {
-                        page.reply.update(cx, |input, cx| input.clear_content(cx));
+                        clear_ticket_draft(&draft_key(&ticket_id), cx);
                         query_client::set_data(
-                            &ticket_key(&page.ticket_id),
+                            &ticket_key(&ticket_id),
                             detail,
                             QueryOptions::default(),
                             cx,
                         );
-                        query_client::invalidate(&["support-tickets"], cx);
+                        query_client::invalidate(&[TICKETS_QUERY], cx);
                     }
                     Err(error) => toast::show_error(mutualzz_client::rest_message(&error), cx),
                 }
@@ -114,205 +160,153 @@ impl SupportTicketPage {
         );
     }
 
-    fn message_card(message: &SupportMessage, cx: &Context<Self>) -> AnyElement {
-        let author = if message.is_staff {
-            t("common:support.staffLabel")
-        } else {
-            message.author.display_name().to_owned()
-        };
-        paper(
-            PaperProps {
-                variant: if message.is_staff {
-                    PaperVariant::Soft
-                } else {
-                    PaperVariant::Outlined
-                },
-                color: ColorValue::Theme(if message.is_staff {
-                    Color::Primary
-                } else {
-                    Color::Neutral
-                }),
-                ..paper::default_props()
-            },
-            cx,
-        )
-        .rounded(px(CARD_RADIUS))
-        .p(theme_spacing(1.5))
-        .flex_col()
-        .gap(theme_spacing(0.5))
-        .w_full()
-        .child(
-            div()
-                .typography(TypographyLevel::BodyXs)
-                .text_color(cx.theme().typography.colors.muted)
-                .child(format!(
-                    "{author} · {}",
-                    format_staff_date(&message.created_at, MESSAGE_DATE_FORMAT)
-                )),
-        )
-        .child(
-            div()
-                .typography(TypographyLevel::BodyMd)
-                .child(message.body.clone()),
-        )
-        .into_any_element()
+    fn closed_notice(&self, cx: &Context<Self>) -> AnyElement {
+        let new_ticket = navigate_action(&self.chat, AppRoute::SupportNewTicket);
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .gap(px(CLOSED_GAP))
+            .p(px(CLOSED_PADDING))
+            .border_t_1()
+            .border_color(ticket_divider_color(cx))
+            .child(
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .text_color(cx.theme().typography.colors.muted)
+                    .child(t("common:support.ticketClosedHint")),
+            )
+            .child(
+                Button::new(
+                    "support-ticket-new",
+                    t("common:support.newTicket"),
+                    ButtonProps {
+                        variant: Variant::Soft,
+                        ..crate::components::button::default_props()
+                    },
+                )
+                .on_click(move |_event, window, cx| new_ticket(window, cx)),
+            )
+            .into_any_element()
     }
-}
 
-impl Render for SupportTicketPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact =
-            breakpoint_for_width(f32::from(window.viewport_size().width)) == Breakpoint::Xs;
-        let key = ticket_key(&self.ticket_id);
-        let is_loading = query_client::state(&key, cx).is_loading();
-        let detail = query_client::data::<SupportTicketDetail>(&key, cx).cloned();
-        let muted = cx.theme().typography.colors.muted;
-
-        let back_chat = self.chat.clone();
-        let exit_chat = self.chat.clone();
-        let header = support_header(
-            SupportHeaderProps {
-                title: detail
-                    .as_ref()
-                    .map(|detail| detail.ticket.subject.clone())
-                    .unwrap_or_else(|| t("common:support.myTickets"))
-                    .into(),
-                icon: None,
-                back: Some(SupportHeaderBack {
-                    label: t("common:support.myTickets").into(),
-                    on_back: Rc::new(move |window, cx| {
-                        navigate_support(
-                            &back_chat,
-                            AppRoute::SupportTickets { new: false },
-                            window,
-                            cx,
-                        )
-                    }),
-                }),
-                on_exit: Some(Rc::new(move |window, cx| {
-                    exit_support(&exit_chat, window, cx)
-                })),
+    fn missing(&self, failed: bool, window: &Window, cx: &Context<Self>) -> Vec<AnyElement> {
+        let header = ticket_pane_header(
+            TicketPaneHeaderProps {
+                title: t("common:support.myTickets").into(),
+                subtitle: None,
+                trailing: None,
+                on_back: navigate_action(&self.chat, AppRoute::SupportTickets),
             },
             window,
             cx,
         );
-
-        let closed = detail
-            .as_ref()
-            .is_some_and(|detail| !detail.ticket.accepts_replies());
-        let summary = detail.as_ref().map(|detail| {
+        let body = if failed {
+            ticket_placeholder(t("common:support.ticketLoadFailed"), None, cx)
+        } else {
             div()
-                .typography(TypographyLevel::BodyXs)
-                .text_color(muted)
-                .w_full()
-                .max_w(px(MAX_CONTENT_WIDTH))
-                .child(format!(
-                    "{} · {}",
-                    detail.ticket.category,
-                    status_text(&detail.ticket.status)
-                ))
-        });
-        let messages: Vec<AnyElement> = detail
-            .as_ref()
-            .map(|detail| {
-                detail
-                    .messages
-                    .iter()
-                    .map(|message| Self::message_card(message, cx))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let reply_box = (detail.is_some() && !closed).then(|| {
-            let reply_empty = self.reply.read(cx).text().trim().is_empty();
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(1.0))
-                .mt(theme_spacing(1.0))
-                .child(Textarea::new(
-                    "support-ticket-reply",
-                    &self.reply,
-                    TextareaProps::default(),
-                ))
-                .child(
-                    div().flex().child(
-                        Button::new(
-                            "support-ticket-send",
-                            if self.sending {
-                                t("settings:account.sending")
-                            } else {
-                                t("common:support.sendReply")
-                            },
-                            ButtonProps {
-                                disabled: self.sending || reply_empty,
-                                ..crate::components::button::default_props()
-                            },
-                        )
-                        .on_click(cx.listener(|page, _event, _window, cx| page.send_reply(cx))),
-                    ),
-                )
-        });
-        let thread = div()
-            .flex()
-            .flex_col()
-            .gap(theme_spacing(1.0))
-            .w_full()
-            .max_w(px(MAX_CONTENT_WIDTH))
-            .when(is_loading, |column| {
-                column.child(list_skeleton(
+                .p(px(SKELETON_PADDING))
+                .child(list_skeleton(
                     "support-ticket-skeleton",
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
+                        leading: ListRowSkeletonLeading::Avatar,
                         lines: SKELETON_LINES,
-                        ..ListRowSkeletonProps::default()
+                        action: false,
                     },
                     cx,
                 ))
-            })
-            .children(messages)
-            .children(reply_box)
-            .when(closed, |column| {
-                column.child(
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .text_color(muted)
-                        .child(t("common:support.ticketClosedHint")),
-                )
-            });
+                .into_any_element()
+        };
+        vec![header, body]
+    }
 
-        let gutter = if compact {
-            px(XS_GUTTER)
+    fn conversation(
+        &mut self,
+        detail: &SupportTicketDetail,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let ticket = &detail.ticket;
+        self.scroll.follow(detail.messages.len());
+        let opened = t_args(
+            "common:support.openedAt",
+            &[(
+                "date",
+                &format_staff_date(&ticket.created_at, OPENED_DATE_FORMAT),
+            )],
+        );
+        let header = ticket_pane_header(
+            TicketPaneHeaderProps {
+                title: ticket.subject.clone().into(),
+                subtitle: Some(
+                    format!("{} · {opened}", t(&support_category_key(&ticket.category))).into(),
+                ),
+                trailing: Some(ticket_status_chip(
+                    &ticket.status,
+                    t(&user_status_key(&ticket.status)),
+                    cx,
+                )),
+                on_back: navigate_action(&self.chat, AppRoute::SupportTickets),
+            },
+            window,
+            cx,
+        );
+        let messages = ticket_messages(
+            TicketMessagesProps {
+                id: "support-ticket-messages",
+                messages: &detail.messages,
+                viewer: TicketViewer::User,
+                rest: &self.rest,
+                scroll: &self.scroll.handle,
+            },
+            &author_name,
+            cx,
+        );
+        let footer = if ticket.is_pending() {
+            let pane = cx.weak_entity();
+            ticket_reply_box(
+                TicketReplyBoxProps {
+                    id: "support-ticket-reply",
+                    input: &self.reply,
+                    sending: self.sending,
+                    send_label: t("common:support.sendReply"),
+                    sending_label: t("settings:account.sending"),
+                    on_send: Rc::new(move |_window, cx| {
+                        let _ = pane.update(cx, |pane, cx| pane.send_reply(cx));
+                    }),
+                },
+                cx,
+            )
         } else {
-            theme_spacing(3.0)
+            self.closed_notice(cx)
+        };
+        vec![header, messages, footer]
+    }
+}
+
+impl Render for SupportTicketPane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let key = ticket_key(&self.ticket_id);
+        if query_client::state(&key, cx) == QueryState::default() {
+            self.ensure_ticket(cx);
+        }
+        let failed = query_client::state(&key, cx).is_error();
+        let detail = query_client::data::<SupportTicketDetail>(&key, cx).cloned();
+        let children = match &detail {
+            Some(detail) => self.conversation(detail, window, cx),
+            None => self.missing(failed, window, cx),
         };
         div()
             .flex()
             .flex_col()
             .size_full()
-            .overflow_hidden()
-            .child(header)
-            .child(
-                paper(
-                    PaperProps {
-                        elevation: paper::embossed(2, 0),
-                        ..paper::default_props()
-                    },
-                    cx,
-                )
-                .border_t_0()
-                .border_l_0()
-                .flex_col()
-                .items_center()
-                .gap(theme_spacing(1.0))
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .px(gutter)
-                .py(gutter)
-                .id("support-ticket-scroll")
-                .overflow_y_scroll()
-                .children(summary)
-                .child(thread),
-            )
+            .min_w_0()
+            .min_h_0()
+            .children(children)
     }
 }

@@ -391,9 +391,15 @@ impl ChatView {
 
     pub(super) fn check_idle(&mut self, cx: &mut Context<Self>) {
         let threshold_ms = cx.global::<AppStore>().idle_threshold_ms;
-        let Some(idle_state) = system_idle_state(threshold_ms) else {
-            return;
-        };
+        let reading = cx.background_spawn(async move { system_idle_state(threshold_ms) });
+        cx.spawn(async move |chat, cx| {
+            let idle_state = reading.await;
+            let _ = chat.update(cx, |chat, cx| chat.apply_idle_state(idle_state, cx));
+        })
+        .detach();
+    }
+
+    fn apply_idle_state(&mut self, idle_state: IdleState, cx: &mut Context<Self>) {
         let current_status = self.state.read(cx).current_status().to_owned();
         let status = match self.auto_idle.observe(idle_state, &current_status) {
             Some(IdleTransition::GoIdle) => "idle",

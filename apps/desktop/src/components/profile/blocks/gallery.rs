@@ -3,16 +3,15 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Context, Entity, Hsla, ObjectFit, SharedString, Task,
-    Window, div, ease_in_out, hsla, img, prelude::*, rgba,
+    Window, div, ease_in_out, hsla, prelude::*, rgba,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::profile::image::{
-    is_profile_image_video_url, resolve_profile_image_block_url,
-};
+use mutualzz_client::profile::image::resolve_profile_image_block_url;
 use mutualzz_protocol::ProfileGalleryImage;
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography};
 use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, parse_css_color};
 
+use super::media::ProfileMedia;
 use super::{BlockContext, BlockFrame, BlockScale, element_key, full_block};
 use crate::components::icon_button;
 
@@ -96,18 +95,22 @@ fn white(alpha: f32) -> Hsla {
     hsla(0.0, 0.0, 1.0, alpha)
 }
 
-fn media(url: &str) -> Option<gpui::Img> {
-    (!is_profile_image_video_url(url)).then(|| img(url.to_owned()).object_fit(ObjectFit::Cover))
+fn media(key: &SharedString, slot: &str, url: &str) -> ProfileMedia {
+    ProfileMedia::new(
+        SharedString::from(format!("{key}-media-{slot}")),
+        url.to_owned(),
+    )
+    .object_fit(ObjectFit::Cover)
 }
 
-fn filling_media(url: &str) -> gpui::Div {
+fn filling_media(key: &SharedString, slot: &str, url: &str) -> gpui::Div {
     div()
         .flex()
         .size_full()
         .min_h_0()
         .min_w_0()
         .overflow_hidden()
-        .children(media(url).map(|image| image.size_full()))
+        .child(media(key, slot, url).size_full())
 }
 
 fn dots(
@@ -176,6 +179,11 @@ fn arrow(
             ..icon_button::default_props(cx)
         },
     )
+    .aria_label(t(if forward {
+        "settings:profile.gallery.next"
+    } else {
+        "settings:profile.gallery.previous"
+    }))
     .on_click(move |_event, _window, cx| {
         let target = if forward {
             active + 1
@@ -271,7 +279,11 @@ pub fn gallery_block(
     let gap = scale.px(GAP);
     match layout {
         "carousel" => container
-            .child(filling_media(&urls[active]))
+            .child(filling_media(
+                &key,
+                &format!("slide-{active}"),
+                &urls[active],
+            ))
             .when(count > 1, |container| {
                 container
                     .child(arrow(&state, count, active, false, &key, scale, cx))
@@ -293,7 +305,7 @@ pub fn gallery_block(
                     div()
                         .absolute()
                         .inset_0()
-                        .child(filling_media(&urls[index]))
+                        .child(filling_media(&key, &format!("slide-{index}"), &urls[index]))
                         .with_animation(
                             SharedString::from(format!("{key}-fade-out-{transition}")),
                             Animation::new(SLIDESHOW_FADE).with_easing(ease_in_out),
@@ -305,13 +317,21 @@ pub fn gallery_block(
                     div()
                         .absolute()
                         .inset_0()
-                        .child(filling_media(&urls[active]))
+                        .child(filling_media(
+                            &key,
+                            &format!("slide-{active}"),
+                            &urls[active],
+                        ))
                         .into_any_element()
                 } else {
                     div()
                         .absolute()
                         .inset_0()
-                        .child(filling_media(&urls[active]))
+                        .child(filling_media(
+                            &key,
+                            &format!("slide-{active}"),
+                            &urls[active],
+                        ))
                         .with_animation(
                             SharedString::from(format!("{key}-fade-in-{transition}")),
                             Animation::new(SLIDESHOW_FADE).with_easing(ease_in_out),
@@ -334,7 +354,11 @@ pub fn gallery_block(
                     .flex_basis(gpui::relative(0.0))
                     .min_w_0()
                     .h_full()
-                    .child(filling_media(&urls[active])),
+                    .child(filling_media(
+                        &key,
+                        &format!("slide-{active}"),
+                        &urls[active],
+                    )),
             )
             .when(count > 1, |container| {
                 container.child(
@@ -364,7 +388,7 @@ pub fn gallery_block(
                                 } else {
                                     INACTIVE_THUMBNAIL_OPACITY
                                 })
-                                .children(media(url).map(|image| image.size_full()))
+                                .child(media(&key, &format!("thumbnail-{index}"), url).size_full())
                                 .on_click(move |_event, _window, cx| {
                                     state.update(cx, |state, cx| {
                                         state.go_to(index, count);
@@ -388,15 +412,19 @@ pub fn gallery_block(
                         .gap(gap)
                         .size_full()
                         .overflow_y_scroll()
-                        .children(urls.chunks(per_column).map(|column| {
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .children(column.iter().filter_map(|url| {
-                                    media(url)
-                                        .map(|image| div().w_full().mb(gap).child(image.w_full()))
-                                }))
-                        })),
+                        .children(urls.chunks(per_column).enumerate().map(
+                            |(column_index, column)| {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .children(column.iter().enumerate().map(|(row_index, url)| {
+                                        let index = column_index * per_column + row_index;
+                                        div().w_full().mb(gap).child(
+                                            media(&key, &format!("masonry-{index}"), url).w_full(),
+                                        )
+                                    }))
+                            },
+                        )),
                 )
                 .into_any_element()
         }
@@ -409,8 +437,11 @@ pub fn gallery_block(
                     .gap(gap)
                     .size_full()
                     .overflow_x_scroll()
-                    .children(urls.iter().filter_map(|url| {
-                        media(url).map(|image| div().flex_none().h_full().child(image.h_full()))
+                    .children(urls.iter().enumerate().map(|(index, url)| {
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .child(media(&key, &format!("filmstrip-{index}"), url).h_full())
                     })),
             )
             .into_any_element(),
@@ -434,12 +465,10 @@ pub fn gallery_block(
                         .min_h_0()
                         .children((0..columns).map(|column| {
                             let index = row * columns + column;
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_w_0()
-                                .min_h_0()
-                                .children(urls.get(index).map(|url| filling_media(url)))
+                            div().flex().flex_1().min_w_0().min_h_0().children(
+                                urls.get(index)
+                                    .map(|url| filling_media(&key, &format!("grid-{index}"), url)),
+                            )
                         }))
                 }))
                 .into_any_element()

@@ -46,6 +46,11 @@ pub fn quick_reaction_button(
     };
     let button = div()
         .id(id.clone())
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(mutualzz_i18n::t_args(
+            "chat:actions.reactWith",
+            &[("emoji", &item.title)],
+        ))
         .transition_properties(
             &[gpui::TransitionProperty::Background],
             std::time::Duration::from_millis(120),

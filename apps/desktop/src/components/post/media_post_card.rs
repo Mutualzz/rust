@@ -1,4 +1,4 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -116,8 +116,8 @@ fn video_slide(attachment: &Attachment, volume: f32) -> AnyElement {
         .size_full()
         .child(
             canvas(
-                |_bounds, _window, _cx| {},
-                move |bounds, _state, window, cx| {
+                |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                move |bounds, hitbox, window, cx| {
                     let clip = window.content_mask().bounds;
                     let visible = !bounds.intersect(&clip).is_empty();
                     web_embed_store::place_html(
@@ -128,6 +128,8 @@ fn video_slide(attachment: &Attachment, volume: f32) -> AnyElement {
                             clip,
                             radius: MEDIA_RADIUS,
                         },
+                        &hitbox,
+                        window,
                         cx,
                     );
                     web_embed_store::set_control(&key, video_state_script(visible, volume), cx);
@@ -347,6 +349,11 @@ pub fn media_post_card(
                                 "post-media-dot-{}",
                                 attachment.id
                             )))
+                            .role(gpui::accesskit::Role::Button)
+                            .aria_label(t_args(
+                                "chat:feed.media.goToMediaA11y",
+                                &[("index", &(index + 1).to_string())],
+                            ))
                             .size(px(DOT_SIZE))
                             .rounded_full()
                             .cursor_pointer()

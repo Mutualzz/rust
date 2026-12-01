@@ -42,6 +42,21 @@ impl MessagePane {
             .filter_map(|user_id| users.get(user_id).cloned())
             .collect();
         let segments = typing_segments(typists.len())?;
+        let member_styles: Vec<Option<mutualzz_protocol::DisplayNameStyle>> = {
+            let state = self.client_state.read(cx);
+            let space_id = state
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.space_id.clone());
+            typists
+                .iter()
+                .map(|user| {
+                    space_id.as_deref().and_then(|space_id| {
+                        state.known_member_name_style(space_id, &user.id).cloned()
+                    })
+                })
+                .collect()
+        };
         let secondary = cx.theme().typography.colors.secondary;
         let mut text_parts = Vec::new();
         for segment in segments {
@@ -61,7 +76,10 @@ impl MessagePane {
                             )),
                             text: user.display_name(),
                             user_id: Some(&user.id),
-                            style: user.display_name_style.as_ref(),
+                            style: member_styles
+                                .get(index)
+                                .and_then(Option::as_ref)
+                                .or(user.display_name_style.as_ref()),
                             fallback_color: None,
                         },
                         div,

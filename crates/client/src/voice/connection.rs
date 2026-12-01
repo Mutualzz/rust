@@ -68,6 +68,8 @@ pub struct VoiceConnection {
     pub mic_test_isolation: Option<(bool, bool)>,
     pub video: super::VoiceVideo,
     pub camera_enabled: bool,
+    pub camera_live: bool,
+    pub screen_live: bool,
     pub screen_share_enabled: bool,
     pub screen_share_starting: bool,
     pub screen_share_audio_enabled: bool,
@@ -192,6 +194,9 @@ impl VoiceConnection {
             return None;
         }
         let teardown_previous = self.target.is_some() && !same;
+        if teardown_previous {
+            self.channel_switch_in_progress = false;
+        }
         self.pending = None;
         self.prime(target, preferences);
         Some(teardown_previous)
@@ -199,6 +204,9 @@ impl VoiceConnection {
 
     pub fn prime_join(&mut self, target: VoiceTarget, preferences: VoicePreferences) -> bool {
         let teardown_previous = self.target.is_some() && !self.is_same_target(&target);
+        if teardown_previous {
+            self.channel_switch_in_progress = false;
+        }
         self.prime(target, preferences);
         teardown_previous
     }
@@ -216,6 +224,8 @@ impl VoiceConnection {
             "channelId": self.current_channel_id(),
             "selfMute": self.space_mute || self.self_mute,
             "selfDeaf": self.space_deaf || self.self_deaf,
+            "selfVideo": self.camera_live,
+            "selfStream": self.screen_live,
             "client": VOICE_CLIENT_DESKTOP,
         });
         if refresh_rtc && let Some(object) = payload.as_object_mut() {
@@ -227,12 +237,21 @@ impl VoiceConnection {
     pub fn should_accept_server_update(
         &self,
         payload: &VoiceServerUpdatePayload,
+        gateway_session_id: Option<&str>,
         own_state: Option<&VoiceState>,
         call_exists: impl Fn(&str) -> bool,
     ) -> bool {
         let space_id = payload.space_id.as_deref();
         if let Some(target) = &self.target {
-            return target.matches(space_id, &payload.channel_id);
+            if target.matches(space_id, &payload.channel_id) {
+                return true;
+            }
+            return self.session_id.as_deref() == Some(payload.session_id.as_str())
+                && (self.status == VoiceConnectionStatus::Connected
+                    || self.channel_switch_in_progress);
+        }
+        if gateway_session_id != Some(payload.session_id.as_str()) {
+            return false;
         }
         if let Some(own_state) = own_state
             && let Some(own_channel_id) = own_state.channel_id.as_deref()
@@ -438,6 +457,8 @@ mod tests {
                 "channelId": "voice",
                 "selfMute": true,
                 "selfDeaf": false,
+                "selfVideo": false,
+                "selfStream": false,
                 "client": "desktop",
                 "refreshRtc": true,
             })
@@ -453,36 +474,88 @@ mod tests {
         let no_calls = |_channel_id: &str| false;
         assert!(!connection.should_accept_server_update(
             &server_update(Some("space"), "voice", ""),
+            Some("session"),
             None,
             no_calls
         ));
         assert!(connection.should_accept_server_update(
             &server_update(Some("space"), "voice", ""),
+            Some("session"),
             Some(&own_state(Some("space"), Some("voice"))),
             no_calls
         ));
         assert!(!connection.should_accept_server_update(
             &server_update(None, "dm", ""),
+            Some("session"),
             Some(&own_state(None, Some("dm"))),
             no_calls
         ));
         connection.prime_join(target(None, "dm"), VoicePreferences::default());
         assert!(connection.should_accept_server_update(
             &server_update(None, "dm", ""),
+            Some("session"),
             None,
             no_calls
         ));
         assert!(!connection.should_accept_server_update(
             &server_update(None, "other", ""),
+            Some("session"),
             None,
             no_calls
         ));
         connection.target = None;
         assert!(connection.should_accept_server_update(
             &server_update(None, "dm", ""),
+            Some("session"),
             None,
             |_channel_id| true
         ));
+    }
+
+    #[test]
+    fn moves_are_accepted_only_for_the_voice_session_while_connected_or_switching() {
+        let mut connection = VoiceConnection::default();
+        let accepts = |connection: &VoiceConnection, channel_id: &str| {
+            connection.should_accept_server_update(
+                &server_update(Some("space"), channel_id, "ws://voice"),
+                Some("reconnected-gateway"),
+                None,
+                |_channel_id| false,
+            )
+        };
+        connection.join(target(Some("space"), "voice"), VoicePreferences::default());
+        assert!(!accepts(&connection, "moved"));
+        connection.accept_server_update(&server_update(Some("space"), "voice", "ws://voice"));
+        connection.mark_connected();
+        assert!(accepts(&connection, "moved"));
+        connection.accept_server_update(&server_update(Some("space"), "moved", "ws://voice"));
+        assert!(accepts(&connection, "moved-again"));
+        connection.join(
+            target(Some("space"), "clicked"),
+            VoicePreferences::default(),
+        );
+        assert!(!accepts(&connection, "moved-again"));
+        assert!(accepts(&connection, "clicked"));
+        connection.mark_connected();
+        connection.session_id = Some("other-session".to_owned());
+        assert!(!accepts(&connection, "moved"));
+    }
+
+    #[test]
+    fn idle_clients_ignore_updates_for_another_gateway_session() {
+        let connection = VoiceConnection::default();
+        let own = own_state(Some("space"), Some("voice"));
+        let accepts = |gateway_session_id: Option<&str>| {
+            connection.should_accept_server_update(
+                &server_update(Some("space"), "voice", "ws://voice"),
+                gateway_session_id,
+                Some(&own),
+                |_channel_id| false,
+            )
+        };
+        assert!(accepts(Some("session")));
+        assert!(!accepts(Some("other-session")));
+        assert!(!accepts(None));
     }
 
     #[test]

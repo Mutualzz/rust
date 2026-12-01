@@ -145,6 +145,17 @@ impl VoiceVideo {
         closed
     }
 
+    pub fn on_producer_released(&mut self, producer_id: &str) {
+        let Some(user_id) = self.producer_users.get(producer_id) else {
+            return;
+        };
+        for by_user in [&mut self.screen_by_user, &mut self.screen_audio_by_user] {
+            if by_user.get(user_id).map(String::as_str) == Some(producer_id) {
+                by_user.remove(user_id);
+            }
+        }
+    }
+
     pub fn mark_watching(&mut self, user_id: &str, producer_id: &str) {
         self.watched_screen_shares.insert(user_id.to_owned());
         self.screen_by_user
@@ -215,6 +226,18 @@ mod tests {
         assert_eq!(video.camera_producer("2"), None);
         assert_eq!(video.camera_orientation("2"), None);
         assert_eq!(video.stop_watching("2"), ["screen-1".to_owned()]);
+    }
+
+    #[test]
+    fn releasing_a_producer_keeps_the_share_available() {
+        let mut video = VoiceVideo::default();
+        video.on_screen_share_available("2", "screen-1", VideoKind::Screen);
+        video.on_video_consumed("2", "screen-1", VideoKind::Screen);
+        video.on_producer_released("other");
+        assert_eq!(video.screen_producer("2"), Some("screen-1"));
+        video.on_producer_released("screen-1");
+        assert_eq!(video.screen_producer("2"), None);
+        assert!(video.is_remote_screen_sharing("2"));
     }
 
     #[test]

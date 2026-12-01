@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, FontWeight, ObjectFit, SharedString, Window, div, hsla, img, prelude::*, px,
+    AnyElement, App, FontWeight, ImageSource, ObjectFit, SharedString, Window, div, hsla, img,
+    prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
@@ -18,7 +19,7 @@ use crate::components::paper::{self, paper};
 use crate::components::skeletons::post_skeleton::post_embed_skeleton;
 use crate::components::user::user_avatar::user_avatar;
 use crate::components::views::text_channel_view::message::header_time;
-use crate::stores::{post_store, query_client};
+use crate::stores::{post_store, query_client, video_thumbnail_store};
 use mutualzz_client::posts::Post;
 
 const PREVIEW_WIDTH: f32 = 320.0;
@@ -98,9 +99,16 @@ pub fn post_embed_preview(
         .into_any_element()
 }
 
-fn attachment_thumb(attachment: &Attachment, overlay_count: Option<usize>) -> impl IntoElement {
+fn attachment_thumb(
+    attachment: &Attachment,
+    overlay_count: Option<usize>,
+    cx: &mut App,
+) -> AnyElement {
     let is_image = attachment.content_type.starts_with("image/");
     let is_video = attachment.content_type.starts_with("video/");
+    let video_frame = is_video
+        .then(|| video_thumbnail_store::get(&attachment.url, cx))
+        .flatten();
     let white = hsla(0.0, 0.0, 1.0, 1.0);
     let scrim = |alpha: f32| {
         div()
@@ -122,6 +130,14 @@ fn attachment_thumb(attachment: &Attachment, overlay_count: Option<usize>) -> im
         .when(is_image, |thumb| {
             thumb.child(
                 img(attachment.url.clone())
+                    .rounded(px(THUMB_RADIUS))
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+        })
+        .when_some(video_frame, |thumb, frame| {
+            thumb.child(
+                img(ImageSource::Render(frame))
                     .rounded(px(THUMB_RADIUS))
                     .size_full()
                     .object_fit(ObjectFit::Cover),
@@ -157,6 +173,7 @@ fn attachment_thumb(attachment: &Attachment, overlay_count: Option<usize>) -> im
                 ),
             )
         })
+        .into_any_element()
 }
 
 fn loaded_preview(
@@ -219,7 +236,7 @@ fn loaded_preview(
                     |(position, attachment)| {
                         let overlay = (position + 1 == visible_count && hidden_count > 0)
                             .then_some(hidden_count);
-                        attachment_thumb(attachment, overlay)
+                        attachment_thumb(attachment, overlay, cx)
                     },
                 ))
                 .into_any_element()

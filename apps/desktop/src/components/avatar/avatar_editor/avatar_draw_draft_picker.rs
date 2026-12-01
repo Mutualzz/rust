@@ -140,6 +140,7 @@ pub fn avatar_draw_draft_picker(
                                 ..icon_button::default_props(cx)
                             },
                         )
+                        .aria_label(t("settings:profile.avatar.draw.deleteDraft"))
                         .on_click(delete),
                     ),
                 )

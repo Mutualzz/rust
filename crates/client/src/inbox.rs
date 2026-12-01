@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use mutualzz_i18n::t_args;
 use mutualzz_protocol::{
     InboxNotification, MessageReminder, ScheduledMessage, ScheduledMessageStatus,
 };
@@ -245,7 +246,7 @@ fn mention_token_length(rest: &str) -> Option<usize> {
     Some(prefix_length + digit_count + 1)
 }
 
-pub fn inbox_preview_text(content: &str) -> Option<String> {
+pub fn inbox_preview_text(content: &str, state: &crate::ClientState) -> Option<String> {
     let mut stripped = String::with_capacity(content.len());
     let mut index = 0;
     while index < content.len() {
@@ -265,7 +266,8 @@ pub fn inbox_preview_text(content: &str) -> Option<String> {
         stripped.push(character);
         index += character.len_utf8();
     }
-    let trimmed = stripped.trim();
+    let plain = crate::message_preview::plain_message_preview(&stripped, state);
+    let trimmed = plain.trim();
     if trimmed.is_empty() {
         return None;
     }
@@ -296,6 +298,35 @@ pub fn format_inbox_time(
     crate::date_format::format_date("MMM D", &time)
 }
 
+pub fn space_notification_text(notification: &InboxNotification) -> String {
+    let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
+    let space = field("spaceName");
+    let flag = field("flag");
+    let code = field("code");
+    match notification.notification_type.as_str() {
+        "space_flag_granted" => t_args(
+            "common:notifications.spaceFlagGranted",
+            &[("space", &space), ("flag", &flag)],
+        ),
+        "space_flag_revoked" => t_args(
+            "common:notifications.spaceFlagRevoked",
+            &[("space", &space), ("flag", &flag)],
+        ),
+        "space_partner_rejected" => t_args(
+            "common:notifications.spacePartnerRejected",
+            &[("space", &space)],
+        ),
+        _ if code.is_empty() => t_args(
+            "common:notifications.spaceVanityRemoved",
+            &[("space", &space)],
+        ),
+        _ => t_args(
+            "common:notifications.spaceVanityChanged",
+            &[("space", &space), ("code", &code)],
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
@@ -303,17 +334,23 @@ mod tests {
     #[test]
     fn preview_text_strips_mentions_like_the_inbox() {
         assert_eq!(
-            super::inbox_preview_text("<@123> hey <@&456> @everyone there @here"),
+            super::inbox_preview_text(
+                "<@123> hey <@&456> @everyone there @here",
+                &crate::ClientState::default()
+            ),
             Some("hey   there".to_owned())
         );
-        assert_eq!(super::inbox_preview_text("<@!99>  "), None);
         assert_eq!(
-            super::inbox_preview_text("<@abc> ok"),
+            super::inbox_preview_text("<@!99>  ", &crate::ClientState::default()),
+            None
+        );
+        assert_eq!(
+            super::inbox_preview_text("<@abc> ok", &crate::ClientState::default()),
             Some("<@abc> ok".to_owned())
         );
         let long = "a".repeat(300);
         assert_eq!(
-            super::inbox_preview_text(&long),
+            super::inbox_preview_text(&long, &crate::ClientState::default()),
             Some(format!("{}…", "a".repeat(280)))
         );
     }

@@ -2,151 +2,51 @@ mod bans;
 mod expressions;
 mod invites;
 pub mod minecraft_bridge;
+mod partner;
 mod profile;
 pub mod role_add_members;
 mod role_edit;
+pub mod role_members;
+mod role_preview;
+mod role_row;
 mod roles;
+pub mod space_settings_categories;
 mod theme;
+mod vanity;
 
 use mutualzz_i18n::t;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use std::collections::HashSet;
+
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, Pixels, Point, ScrollHandle,
-    SharedString, Subscription, Task, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, EventEmitter, Pixels, Point, Subscription, Task,
+    Window, div, prelude::*,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::permissions::{
-    PERMISSION_BAN_MEMBERS, PERMISSION_CREATE_EXPRESSIONS, PERMISSION_MANAGE_EXPRESSIONS,
-    PERMISSION_MANAGE_ROLES, PERMISSION_MANAGE_SPACE, has_any_permission,
-};
+use mutualzz_client::staff::VANITY_MAX_LENGTH;
 use mutualzz_client::{ClientState, RestClient};
-use mutualzz_protocol::{Space, SpaceBan};
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, DividerColor, DividerProps, IconButton, IconButtonProps,
-    InputState, InputStateEvent, PaperProps, StyledTypography,
-};
-use mutualzz_ui_core::{
-    Color, OverlaySurfaceRole, Size, SizeValue, SurfaceRole, TypographyColor, TypographyLevel,
-    Variant, theme_spacing,
-};
+use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, Space, SpaceBan};
+use mutualzz_ui::{Button, ButtonProps, HorizontalAlign, InputState, InputStateEvent};
+use mutualzz_ui_core::{Color, Variant};
 
-use crate::components::icon_button;
+use crate::components::button;
 use crate::components::image_cropper::ImageCropperState;
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
-use crate::components::paper::{self, paper};
+use crate::components::settings::SettingsAction;
+use crate::components::settings::settings_identity_card::{
+    SettingsIdentityCardProps, settings_identity_card,
+};
+use crate::components::settings::settings_modal_frame::{
+    SettingsModalFrameProps, settings_modal_frame,
+};
+use crate::components::settings::state::{SettingsState, begin_frame, navigate};
+use crate::components::settings::types::{SettingsLocation, resolve_settings_location};
+use crate::components::space::space_icon::space_icon;
 use crate::components::user_settings::pages::user::expressions::user_expressions_settings::ExpressionsPageState;
+use space_settings_categories::space_settings_categories;
 
-const MODAL_WIDTH_FRACTION: f32 = 0.6;
-const MODAL_HEIGHT_FRACTION: f32 = 0.75;
-const MODAL_RADIUS: f32 = 24.0;
-pub(super) const SIDEBAR_WIDTH: f32 = 175.0;
-const SPACE_NAME_MAX_WIDTH: f32 = 150.0;
-const HEADER_CLOSE_MARGIN: f32 = 8.0;
-const SIDEBAR_BUTTON_PADDING: f32 = 5.0;
-const SIDEBAR_BUTTON_GAP: f32 = 5.0;
-const CATEGORY_DIVIDER_OPACITY: f32 = 0.25;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SpaceSettingsPage {
-    Profile,
-    Theme,
-    MinecraftBridge,
-    Roles,
-    Invites,
-    Expressions,
-    Bans,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SpaceSettingsCategory {
-    General,
-    Integrations,
-    People,
-    Moderation,
-}
-
-impl SpaceSettingsPage {
-    pub fn title(self) -> String {
-        match self {
-            SpaceSettingsPage::Profile => t("space:nav.pages.profile"),
-            SpaceSettingsPage::Theme => t("space:nav.pages.theme"),
-            SpaceSettingsPage::MinecraftBridge => t("space:nav.pages.minecraftBridge"),
-            SpaceSettingsPage::Roles => t("space:nav.pages.roles"),
-            SpaceSettingsPage::Invites => t("space:nav.pages.invites"),
-            SpaceSettingsPage::Expressions => t("space:nav.pages.expressions"),
-            SpaceSettingsPage::Bans => t("space:nav.pages.bans"),
-        }
-    }
-
-    pub fn icon(self) -> IconName {
-        match self {
-            SpaceSettingsPage::Profile => IconName::PaintBrush,
-            SpaceSettingsPage::Theme => IconName::Palette,
-            SpaceSettingsPage::MinecraftBridge => IconName::Cube,
-            SpaceSettingsPage::Roles => IconName::TreeStructure,
-            SpaceSettingsPage::Invites => IconName::PaperPlaneTilt,
-            SpaceSettingsPage::Expressions => IconName::Smiley,
-            SpaceSettingsPage::Bans => IconName::Gavel,
-        }
-    }
-
-    fn permissions(self) -> &'static [u64] {
-        match self {
-            SpaceSettingsPage::Profile
-            | SpaceSettingsPage::Theme
-            | SpaceSettingsPage::MinecraftBridge
-            | SpaceSettingsPage::Invites => &[PERMISSION_MANAGE_SPACE],
-            SpaceSettingsPage::Roles => &[PERMISSION_MANAGE_ROLES],
-            SpaceSettingsPage::Expressions => {
-                &[PERMISSION_MANAGE_EXPRESSIONS, PERMISSION_CREATE_EXPRESSIONS]
-            }
-            SpaceSettingsPage::Bans => &[PERMISSION_BAN_MEMBERS],
-        }
-    }
-
-    pub fn visible(self, bits: u64) -> bool {
-        has_any_permission(bits, self.permissions())
-    }
-}
-
-impl SpaceSettingsCategory {
-    pub const ALL: [SpaceSettingsCategory; 4] = [
-        SpaceSettingsCategory::General,
-        SpaceSettingsCategory::Integrations,
-        SpaceSettingsCategory::People,
-        SpaceSettingsCategory::Moderation,
-    ];
-
-    pub fn title(self) -> String {
-        match self {
-            SpaceSettingsCategory::General => t("space:nav.categories.general"),
-            SpaceSettingsCategory::Integrations => t("space:nav.categories.integrations"),
-            SpaceSettingsCategory::People => t("space:nav.categories.people"),
-            SpaceSettingsCategory::Moderation => t("space:nav.categories.moderation"),
-        }
-    }
-
-    pub fn pages(self) -> &'static [SpaceSettingsPage] {
-        match self {
-            SpaceSettingsCategory::General => {
-                &[SpaceSettingsPage::Profile, SpaceSettingsPage::Theme]
-            }
-            SpaceSettingsCategory::Integrations => &[SpaceSettingsPage::MinecraftBridge],
-            SpaceSettingsCategory::People => &[
-                SpaceSettingsPage::Roles,
-                SpaceSettingsPage::Invites,
-                SpaceSettingsPage::Expressions,
-            ],
-            SpaceSettingsCategory::Moderation => &[SpaceSettingsPage::Bans],
-        }
-    }
-
-    pub fn visible(self, bits: u64) -> bool {
-        self.pages().iter().any(|page| page.visible(bits))
-    }
-}
+const IDENTITY_ICON_SIZE: f32 = 44.0;
 
 pub enum SpaceSettingsEvent {
     Close,
@@ -171,7 +71,8 @@ pub struct SpaceSettingsModal {
     rest: RestClient,
     client_state: Entity<ClientState>,
     space_id: String,
-    page: SpaceSettingsPage,
+    settings: Entity<SettingsState>,
+    opened_address: String,
     name: Entity<InputState>,
     description: Entity<InputState>,
     description_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
@@ -183,6 +84,13 @@ pub struct SpaceSettingsModal {
     copied_invite: Option<String>,
     hovered_invite: Option<String>,
     deleting_all_invites: bool,
+    vanity_input: Entity<InputState>,
+    vanity_base: Option<String>,
+    vanity_error: Option<String>,
+    saving_vanity: bool,
+    partner_pitch: Entity<InputState>,
+    partner_error: Option<String>,
+    submitting_application: bool,
     ban_search: Entity<InputState>,
     hovered_ban: Option<String>,
     bans_requested: bool,
@@ -194,7 +102,11 @@ pub struct SpaceSettingsModal {
     role_name: Entity<InputState>,
     role_permission_search: Entity<InputState>,
     role_member_search: Entity<InputState>,
-    role_scroll: ScrollHandle,
+    role_member_query: String,
+    role_member_search_task: Option<Task<()>>,
+    loading_more_role_members: bool,
+    removing_role_members: HashSet<String>,
+    received_role_members: Option<(std::time::Instant, usize)>,
     role_group_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     role_group_jump: Option<gpui::Task<()>>,
     creating_role: bool,
@@ -216,7 +128,7 @@ impl SpaceSettingsModal {
         rest: RestClient,
         client_state: Entity<ClientState>,
         space_id: String,
-        redirect_to: Option<SpaceSettingsPage>,
+        redirect_to: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -267,11 +179,15 @@ impl SpaceSettingsModal {
                 cx,
             )
         });
+        let vanity_input = cx.new(|cx| InputState::new(cx).with_max_length(VANITY_MAX_LENGTH));
+        let partner_pitch = partner::pitch_input(cx);
         let ban_search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:bans.searchPlaceholder")));
         let cropper = cx.new(|_cx| ImageCropperState::new());
         let expressions_state = cx.new(|_cx| ExpressionsPageState::default());
+        let settings = cx.new(|cx| SettingsState::new(redirect_to.unwrap_or_default(), &[], cx));
         let minecraft_bridge = {
+            let settings = settings.clone();
             let space_id = space_id.clone();
             let rest = rest.clone();
             let client_state = client_state.clone();
@@ -280,6 +196,7 @@ impl SpaceSettingsModal {
                     space_id,
                     rest,
                     client_state,
+                    settings,
                     window,
                     cx,
                 )
@@ -302,6 +219,20 @@ impl SpaceSettingsModal {
             cx.subscribe(
                 &description,
                 |_modal, _input, _event: &InputStateEvent, cx| cx.notify(),
+            ),
+            cx.subscribe(
+                &vanity_input,
+                |modal, _input, _event: &InputStateEvent, cx| {
+                    modal.vanity_error = None;
+                    cx.notify();
+                },
+            ),
+            cx.subscribe(
+                &partner_pitch,
+                |modal, _input, _event: &InputStateEvent, cx| {
+                    modal.partner_error = None;
+                    cx.notify();
+                },
             ),
             cx.subscribe(
                 &ban_search,
@@ -334,8 +265,9 @@ impl SpaceSettingsModal {
             ),
             cx.subscribe(
                 &role_member_search,
-                |_modal, _input, _event: &InputStateEvent, cx| cx.notify(),
+                |modal, _input, _event: &InputStateEvent, cx| modal.debounce_role_member_search(cx),
             ),
+            cx.observe(&settings, |_modal, _settings, cx| cx.notify()),
             cx.observe(&client_state, |_modal, _state, cx| cx.notify()),
         ];
         let invite_ticker = cx.spawn(async move |modal, cx| {
@@ -344,7 +276,7 @@ impl SpaceSettingsModal {
                     .timer(crate::components::invite_table::INVITE_TICK)
                     .await;
                 let Ok(()) = modal.update(cx, |modal, cx| {
-                    if modal.page == SpaceSettingsPage::Invites {
+                    if modal.opened_address == "invites" {
                         cx.notify();
                     }
                 }) else {
@@ -352,11 +284,12 @@ impl SpaceSettingsModal {
                 };
             }
         });
-        let mut modal = Self {
+        Self {
             rest,
             client_state,
             space_id,
-            page: SpaceSettingsPage::Profile,
+            settings,
+            opened_address: String::new(),
             name,
             description,
             description_emojis,
@@ -368,6 +301,13 @@ impl SpaceSettingsModal {
             copied_invite: None,
             hovered_invite: None,
             deleting_all_invites: false,
+            vanity_input,
+            vanity_base: None,
+            vanity_error: None,
+            saving_vanity: false,
+            partner_pitch,
+            partner_error: None,
+            submitting_application: false,
             ban_search,
             hovered_ban: None,
             bans_requested: false,
@@ -379,7 +319,11 @@ impl SpaceSettingsModal {
             role_name,
             role_permission_search,
             role_member_search,
-            role_scroll: ScrollHandle::new(),
+            role_member_query: String::new(),
+            role_member_search_task: None,
+            loading_more_role_members: false,
+            removing_role_members: HashSet::new(),
+            received_role_members: None,
             role_group_jump: None,
             role_group_bounds: Rc::new(RefCell::new(Vec::new())),
             creating_role: false,
@@ -392,11 +336,11 @@ impl SpaceSettingsModal {
             setting_space_theme: false,
             _invite_ticker: invite_ticker,
             _subscriptions: subscriptions,
-        };
-        if let Some(page) = redirect_to {
-            modal.select_page(page, cx);
         }
-        modal
+    }
+
+    pub fn settings(&self) -> &Entity<SettingsState> {
+        &self.settings
     }
 
     fn space<'state>(&self, cx: &'state App) -> Option<&'state Space> {
@@ -407,283 +351,170 @@ impl SpaceSettingsModal {
             .find(|space| space.id == self.space_id)
     }
 
-    fn select_page(&mut self, page: SpaceSettingsPage, cx: &mut Context<Self>) {
-        self.page = page;
-        match page {
-            SpaceSettingsPage::Invites => crate::components::invite_table::ensure_space_invites(
-                &self.rest,
-                &self.client_state,
-                &self.space_id,
-                cx,
-            ),
-            SpaceSettingsPage::Bans => self.ensure_bans(cx),
-            SpaceSettingsPage::Theme => self.ensure_space_themes(cx),
-            SpaceSettingsPage::Profile
-            | SpaceSettingsPage::MinecraftBridge
-            | SpaceSettingsPage::Roles
-            | SpaceSettingsPage::Expressions => {}
+    fn open_page(
+        &mut self,
+        location: &SettingsLocation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match location.page.id {
+            "profile" => {
+                self.reset_profile(window, cx);
+                self.partner_error = None;
+                self.partner_pitch
+                    .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+                self.ensure_vanity_info(cx);
+            }
+            "theme" => {
+                self.space_themes_requested = false;
+                self.ensure_space_themes(cx);
+            }
+            "roles" => {
+                self.role_search
+                    .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+                self.select_role(None, window, cx);
+            }
+            "invites" => {
+                crate::components::invite_table::ensure_space_invites(
+                    &self.rest,
+                    &self.client_state,
+                    &self.space_id,
+                    cx,
+                );
+                self.reset_vanity(window, cx);
+                self.ensure_vanity_info(cx);
+            }
+            "bans" => {
+                self.ban_search
+                    .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+                self.ensure_bans(cx);
+            }
+            _ => {}
         }
-        cx.notify();
     }
 
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let accent = cx.theme().typography.colors.accent;
-        let muted = cx.theme().typography.colors.muted;
-        let (space_name, bits, is_owner) = {
-            let state = self.client_state.read(cx);
-            let space = state.spaces.iter().find(|space| space.id == self.space_id);
-            let current_user_id = state.current_user.as_ref().map(|user| user.id.as_str());
-            (
-                space.map(|space| space.name.clone()).unwrap_or_default(),
-                state.own_space_permissions(&self.space_id),
-                space.is_some_and(|space| {
-                    space.owner_id.is_some() && space.owner_id.as_deref() == current_user_id
-                }),
-            )
-        };
-        let category_count = SpaceSettingsCategory::ALL.len();
-        let mut column: Vec<AnyElement> = Vec::new();
-        for (index, category) in SpaceSettingsCategory::ALL.into_iter().enumerate() {
-            if category.visible(bits) {
-                let header = if category == SpaceSettingsCategory::General {
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .text_color(accent)
-                        .mb(theme_spacing(2.5))
-                        .font_family(MONOSPACE_FONT)
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .max_w(px(SPACE_NAME_MAX_WIDTH))
-                        .child(space_name.clone())
-                } else {
-                    div()
-                        .typography(TypographyLevel::BodyXs)
-                        .text_color(muted)
-                        .mb(theme_spacing(1.5))
-                        .child(category.title())
-                };
-                let buttons: Vec<AnyElement> = category
-                    .pages()
-                    .iter()
-                    .copied()
-                    .filter(|page| page.visible(bits))
-                    .map(|page| {
-                        let active = self.page == page;
-                        Button::new(
-                            SharedString::from(format!("space-settings-page-{}", page.title())),
-                            page.title(),
-                            ButtonProps {
-                                variant: if active {
-                                    Variant::Soft
-                                } else {
-                                    Variant::Plain
-                                },
-                                disabled: active,
-                                horizontal_align: mutualzz_ui::HorizontalAlign::Left,
-                                padding: Some(px(SIDEBAR_BUTTON_PADDING)),
-                                ..crate::components::button::default_props()
-                            },
-                        )
-                        .start_decorator_rotated(
-                            Icon::new(page.icon()).weight(Weight::Fill),
-                            if page == SpaceSettingsPage::Roles {
-                                0.25
-                            } else {
-                                0.0
-                            },
-                        )
-                        .on_click(cx.listener(move |modal, _event, _window, cx| {
-                            modal.select_page(page, cx)
-                        }))
-                        .into_any_element()
-                    })
-                    .collect();
-                column.push(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(header)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(SIDEBAR_BUTTON_GAP))
-                                .children(buttons),
-                        )
-                        .into_any_element(),
-                );
+    fn render_page(
+        &mut self,
+        location: &SettingsLocation,
+        is_owner: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match location.address().as_str() {
+            "theme" => self.theme_page(window, cx),
+            "expressions/emojis" => self.expressions_page(EXPRESSION_TYPE_EMOJI, window, cx),
+            "expressions/stickers" => self.expressions_page(EXPRESSION_TYPE_STICKER, window, cx),
+            "roles" => self.roles_page(window, cx),
+            "invites" => self.invites_page(window, cx),
+            "bans" => self.bans_page(window, cx),
+            "minecraft-bridge/servers" | "minecraft-bridge/players" => {
+                self.minecraft_bridge.clone().into_any_element()
             }
-            if index + 1 < category_count {
-                column.push(
-                    mutualzz_ui::divider(
-                        DividerProps {
-                            line_color: DividerColor::Typography(TypographyColor::Muted),
-                            ..DividerProps::default()
-                        },
-                        cx,
-                    )
-                    .opacity(CATEGORY_DIVIDER_OPACITY)
-                    .into_any_element(),
-                );
-            }
+            _ => self.profile_page(is_owner, window, cx),
         }
-        let delete_space = is_owner.then(|| {
-            Button::new(
-                "space-settings-delete-space",
-                t("space:actions.deleteSpace"),
-                ButtonProps {
-                    color: Color::Danger.into(),
-                    variant: Variant::Plain,
-                    horizontal_align: mutualzz_ui::HorizontalAlign::Left,
-                    ..crate::components::button::default_props()
-                },
-            )
-            .end_decorator(Icon::new(IconName::Trash).weight(Weight::Fill))
-            .on_click(
-                cx.listener(|_modal, _event, _window, cx| cx.emit(SpaceSettingsEvent::DeleteSpace)),
-            )
+    }
+
+    fn identity(&self, space: &Space, can_open_profile: bool, cx: &mut App) -> AnyElement {
+        let icon = space_icon(
+            "space-settings-identity-icon",
+            &space.name,
+            self.rest.space_icon_url(space),
+            false,
+            IDENTITY_ICON_SIZE,
+            cx,
+        )
+        .into_any_element();
+        let on_click: Option<SettingsAction> = can_open_profile.then(|| {
+            let settings = self.settings.clone();
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                navigate(&settings, "profile", window, cx)
+            }) as SettingsAction
         });
-        paper(
-            PaperProps {
-                elevation: paper::embossed(5, 0),
-                ..paper::default_props()
+        settings_identity_card(
+            SettingsIdentityCardProps {
+                icon,
+                title: div().child(space.name.clone()).into_any_element(),
+                subtitle: None,
+                accent_color: None,
+                on_click,
             },
             cx,
         )
-        .border_t_0()
-        .border_l_0()
-        .border_b_0()
-        .flex_col()
-        .flex_none()
-        .justify_between()
-        .w(px(SIDEBAR_WIDTH))
-        .h_full()
-        .py(theme_spacing(5.0))
-        .px(theme_spacing(2.5))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.5))
-                .children(column),
-        )
-        .children(delete_space)
-        .into_any_element()
     }
 }
 
 impl Render for SpaceSettingsModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
-        if self.space(cx).is_none() {
+        let Some(space) = self.space(cx).cloned() else {
             cx.emit(SpaceSettingsEvent::Close);
-        }
-        let sidebar = self.sidebar(cx);
-        let page = self.page;
-        let editing_role = page == SpaceSettingsPage::Roles && self.current_role.is_some();
-        let body = match page {
-            SpaceSettingsPage::Profile => self.profile_page(window, cx),
-            SpaceSettingsPage::Theme => self.theme_page(window, cx),
-            SpaceSettingsPage::MinecraftBridge => self.minecraft_bridge.clone().into_any_element(),
-            SpaceSettingsPage::Roles => self.roles_page(window, cx),
-            SpaceSettingsPage::Invites => self.invites_page(window, cx),
-            SpaceSettingsPage::Expressions => self.expressions_page(window, cx),
-            SpaceSettingsPage::Bans => self.bans_page(window, cx),
+            return div();
         };
-        paper(
-            PaperProps {
-                elevation: paper::embossed(3, 1),
-                surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Modal)),
-                ..paper::default_props()
-            },
-            cx,
-        )
-        .flex_row()
-        .w(viewport.width * MODAL_WIDTH_FRACTION)
-        .h(viewport.height * MODAL_HEIGHT_FRACTION)
-        .rounded(px(MODAL_RADIUS))
-        .overflow_hidden()
-        .child(sidebar)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .h_full()
-                .min_w_0()
-                .overflow_hidden()
-                .child(
-                    paper(
-                        PaperProps {
-                            elevation: paper::embossed(3, 1),
-                            ..paper::default_props()
-                        },
-                        cx,
-                    )
-                    .border_l_0()
-                    .border_t_0()
-                    .rounded_tr(px(MODAL_RADIUS))
-                    .flex_row()
-                    .flex_none()
-                    .justify_between()
-                    .items_center()
-                    .px(theme_spacing(3.0))
-                    .py(theme_spacing(4.0))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::H5)
-                            .font_family(MONOSPACE_FONT)
-                            .child(page.title()),
-                    )
-                    .child(
-                        div().mr(px(HEADER_CLOSE_MARGIN)).child(
-                            IconButton::new(
-                                "space-settings-close",
-                                Icon::new(IconName::X),
-                                IconButtonProps {
-                                    variant: Variant::Plain,
-                                    size: SizeValue::Size(Size::Sm),
-                                    ..icon_button::default_props(cx)
-                                },
-                            )
-                            .on_click(cx.listener(
-                                |_modal, _event, _window, cx| cx.emit(SpaceSettingsEvent::Close),
-                            )),
-                        ),
-                    ),
+        let (permissions, is_owner) = {
+            let state = self.client_state.read(cx);
+            (
+                state.own_space_permissions(&self.space_id),
+                state.owns_space(&self.space_id),
+            )
+        };
+        let categories = space_settings_categories(permissions);
+        let can_open_profile = resolve_settings_location(&categories, "profile", &[])
+            .is_some_and(|location| location.page.id == "profile");
+        let location = begin_frame(&self.settings, categories, window, cx);
+        let address = location
+            .as_ref()
+            .map(SettingsLocation::address)
+            .unwrap_or_default();
+        if self.opened_address != address {
+            self.opened_address = address;
+            if let Some(location) = &location {
+                self.open_page(location, window, cx);
+            }
+        }
+        let identity = self.identity(&space, can_open_profile, cx);
+        let footer = if is_owner {
+            vec![
+                Button::new(
+                    "space-settings-delete-space",
+                    t("space:actions.deleteSpace"),
+                    ButtonProps {
+                        color: Color::Danger.into(),
+                        variant: Variant::Plain,
+                        horizontal_align: HorizontalAlign::Left,
+                        ..button::default_props()
+                    },
                 )
-                .child(
-                    paper(
-                        PaperProps {
-                            elevation: paper::embossed(2, 1),
-                            ..paper::default_props()
-                        },
-                        cx,
-                    )
-                    .id("space-settings-page")
-                    .transition_properties(
-                        &[gpui::TransitionProperty::Background],
-                        mutualzz_ui::QUICK_TRANSITION,
-                        gpui::css_ease,
-                    )
-                    .border_t_0()
-                    .border_l_0()
-                    .border_b_0()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .gap(theme_spacing(1.25))
-                    .when(page != SpaceSettingsPage::Roles, |page_paper| {
-                        page_paper.px(theme_spacing(3.0)).py(theme_spacing(1.0))
-                    })
-                    .when(editing_role, |page_paper| page_paper.overflow_hidden())
-                    .when(!editing_role, |page_paper| page_paper.overflow_y_scroll())
-                    .child(body),
-                ),
-        )
-        .child(self.description_emojis.clone())
-        .child(self.description_toolbar.clone())
+                .start_decorator(Icon::new(IconName::Trash).weight(Weight::Fill))
+                .on_click(cx.listener(|_modal, _event, _window, cx| {
+                    cx.emit(SpaceSettingsEvent::DeleteSpace)
+                }))
+                .into_any_element(),
+            ]
+        } else {
+            Vec::new()
+        };
+        let sections: Vec<AnyElement> = location
+            .iter()
+            .map(|location| self.render_page(location, is_owner, window, cx))
+            .collect();
+        let close = cx.weak_entity();
+        let settings = self.settings.clone();
+        let frame = settings_modal_frame(
+            SettingsModalFrameProps {
+                location,
+                identity,
+                footer,
+                sections,
+                on_close: Rc::new(move |_window, cx| {
+                    let _ = close.update(cx, |_modal, cx| cx.emit(SpaceSettingsEvent::Close));
+                }),
+            },
+            &settings,
+            window,
+            cx,
+        );
+        div()
+            .child(frame)
+            .child(self.description_emojis.clone())
+            .child(self.description_toolbar.clone())
     }
 }

@@ -50,7 +50,12 @@ impl ChatView {
                     None => format!("#{}", name.unwrap_or_default()),
                 })
             });
-        let plain_content = desktop_notification_store::strip_mention_tokens(&notification.content);
+        let plain_content = mutualzz_client::message_preview::plain_message_preview(
+            &desktop_notification_store::strip_mention_tokens(&notification.content),
+            state,
+        )
+        .trim()
+        .to_owned();
         DesktopNotification {
             title: match location {
                 Some(location) => format!("{author_name} ({location})"),

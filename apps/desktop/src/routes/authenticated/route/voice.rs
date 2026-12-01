@@ -3,20 +3,29 @@ use super::*;
 use gpui_tokio::Tokio;
 use mutualzz_client::KnownSpaceMember;
 use mutualzz_client::voice::{
-    CallEffect, CallRecovery, CallRequest, HeldModifiers, VOICE_JOIN_TIMEOUT, VOICE_KEEP_ALIVE,
-    VoiceCredentials, VoiceEffect, VoiceInputMode, VoiceSound, VoiceTarget, key_code_for_key,
-    modifier_key_pressed,
+    CallEffect, CallRecovery, CallRequest, CallTile, CallTileKind, HeldModifiers,
+    VOICE_JOIN_TIMEOUT, VOICE_KEEP_ALIVE, VoiceCredentials, VoiceEffect, VoiceInputMode,
+    VoiceSound, VoiceTarget, key_code_for_key, modifier_key_pressed,
 };
 use mutualzz_i18n::t;
 use mutualzz_voice::libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use mutualzz_voice::mic_test::{MicTest, MicTestLevel, MicTestOptions};
-use mutualzz_voice::session::{SessionEvent, UserAudioMix, VoiceSession, VoiceSessionOptions};
+use mutualzz_voice::session::{
+    SessionError, SessionEvent, UserAudioMix, VoiceSession, VoiceSessionOptions,
+};
 use mutualzz_voice::signaling::MediaKind;
 use mutualzz_voice::video::VideoFeed;
 use mutualzz_voice::{
     AudioDevices, DeviceOption, DeviceWatcher, PlatformAudio, device_options, resolve_device_id,
 };
 
+use crate::components::call::incoming_call_card::{
+    IncomingCallCardData, SLIDE_DURATION, incoming_call_card,
+};
+use crate::components::call::player::floating_call_player::floating_call_player;
+use crate::components::call::stage::{
+    CallControlsData, CallJoin, CallScreen, CallStageData, CallTileData,
+};
 use crate::components::user_settings::pages::app::app_voice_video_settings::{
     CameraTestView, MicTestView, PageGuard, VoiceVideoAction, VoiceVideoValues,
 };
@@ -29,6 +38,7 @@ use crate::stores::voice_store::VoiceStore;
 
 const TEXT_INPUT_CONTEXT: &str = "TextInput";
 const VOICE_APPLY_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(150);
+const VIDEO_STATE_SYNC_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 const DEVICE_CHANGE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
 
 fn event_key_code(code: Option<&'static str>, keystroke: &gpui::Keystroke) -> Option<String> {
@@ -40,11 +50,16 @@ fn is_push_to_talk_key(code: Option<&str>, cx: &App) -> bool {
     code.is_some_and(|code| code == account_settings_store::local(cx).push_to_talk_key)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WatchSource {
-    VoiceChannelView,
+    CallStage(String),
     ContextMenu,
-    DmCall,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallFullscreen {
+    Entering,
+    Entered,
 }
 
 #[derive(Default)]
@@ -57,12 +72,17 @@ pub(crate) struct VoiceRuntime {
     keep_alive: Option<Task<()>>,
     voice_apply: Option<Task<()>>,
     last_voice_status: Option<mutualzz_client::voice::VoiceConnectionStatus>,
+    incoming_card: Option<IncomingCallCardData>,
+    leaving_card: Option<(IncomingCallCardData, Task<()>)>,
     device_watcher: Option<DeviceWatcher>,
     device_changes: Option<Task<()>>,
     device_refresh: Option<Task<()>>,
     applied_output_device: Option<String>,
     camera_task: Option<Task<()>>,
     local_camera_preview: Option<VideoFeed>,
+    joining_streams: HashSet<String>,
+    call_fullscreen: Option<CallFullscreen>,
+    video_state_sync: Option<Task<()>>,
     screen_picker: Option<ScreenPickerState>,
     screen_picker_task: Option<Task<()>>,
     screen_share_task: Option<Task<()>>,
@@ -163,29 +183,68 @@ impl ChatView {
         self.voice_runtime.last_voice_status = Some(status);
     }
 
-    pub(crate) fn incoming_call_modal(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn incoming_call_elements(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let current = self.incoming_call_data(cx);
+        let previous = std::mem::replace(&mut self.voice_runtime.incoming_card, current.clone());
+        let is_current = |card: &IncomingCallCardData| {
+            current
+                .as_ref()
+                .is_some_and(|current| current.channel_id == card.channel_id)
+        };
+        if let Some(previous) = previous.filter(|previous| !is_current(previous))
+            && !mutualzz_ui::reduced_motion()
+        {
+            let clear = cx.spawn(async move |chat, cx| {
+                cx.background_executor().timer(SLIDE_DURATION).await;
+                let _ = chat.update(cx, |chat, cx| {
+                    chat.voice_runtime.leaving_card = None;
+                    cx.notify();
+                });
+            });
+            self.voice_runtime.leaving_card = Some((previous, clear));
+        }
+        let leaving = self
+            .voice_runtime
+            .leaving_card
+            .as_ref()
+            .map(|(card, _clear)| card.clone())
+            .filter(|card| !is_current(card));
+        leaving
+            .map(|card| (card, true))
+            .into_iter()
+            .chain(current.map(|card| (card, false)))
+            .map(|(card, is_leaving)| incoming_call_card(card, is_leaving, window, cx))
+            .collect()
+    }
+
+    fn incoming_call_data(&self, cx: &mut Context<Self>) -> Option<IncomingCallCardData> {
         let (incoming, _outgoing) = self.ringing_channels(cx);
         let channel_id = incoming.filter(|channel_id| {
-            self.selected_channel_id.as_deref() != Some(channel_id.as_str())
+            self.state.read(cx).call_stage.open_channel_id() != Some(channel_id.as_str())
         })?;
-        Some(
-            div()
-                .child(IncomingCallModalView {
-                    chat: cx.weak_entity(),
-                    channel_id,
-                })
-                .into_any_element(),
-        )
-    }
-
-    pub(crate) fn hangup_current_dm_call(&mut self, cx: &mut Context<Self>) {
-        let now = chrono::Utc::now().timestamp_millis();
-        self.update_voice_state(cx, |state| state.voice_hangup_current_dm_call(now));
-    }
-
-    pub(crate) fn call_view_hangup(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let now = chrono::Utc::now().timestamp_millis();
-        self.update_voice_state(cx, |state| state.call_view_hangup(channel_id, now));
+        let state = self.state.read(cx);
+        let caller = state
+            .calls
+            .get(&channel_id)
+            .and_then(|call| state.users.get(&call.initiator_id))
+            .cloned();
+        let group_name = state
+            .channels
+            .get(&channel_id)
+            .filter(|channel| channel.channel_type == mutualzz_protocol::ChannelType::GroupDm)
+            .and_then(|channel| channel.name.clone())
+            .filter(|name| !name.is_empty());
+        Some(IncomingCallCardData {
+            channel_id,
+            caller,
+            group_name,
+            rest: self.rest.clone(),
+            chat: cx.weak_entity(),
+        })
     }
 
     pub(crate) fn start_dm_call(&mut self, channel_id: &str, silent: bool, cx: &mut Context<Self>) {
@@ -198,8 +257,7 @@ impl ChatView {
     }
 
     pub(crate) fn decline_call(&mut self, channel_id: &str, cx: &mut Context<Self>) {
-        let now = chrono::Utc::now().timestamp_millis();
-        self.update_voice_state(cx, |state| state.call_decline(channel_id, now));
+        self.update_voice_state(cx, |state| state.call_decline(channel_id));
     }
 
     pub(crate) fn set_user_voice_volume(
@@ -466,6 +524,9 @@ impl ChatView {
                     self.space_moderated = Some(moderation);
                     cx.notify();
                 }
+                VoiceEffect::ShowError(message) => {
+                    crate::components::toast::show_error(message, cx);
+                }
             }
         }
     }
@@ -569,7 +630,7 @@ impl ChatView {
                 can_hangup: voice.current_channel_id().is_some() || failed,
                 on_open_channel,
                 on_hangup: Rc::new(move |_window, cx| {
-                    let _ = hangup_chat.update(cx, |chat, cx| chat.hangup_current_dm_call(cx));
+                    let _ = hangup_chat.update(cx, |chat, cx| chat.leave_voice(cx));
                 }),
                 camera_enabled: voice.camera_enabled,
                 screen_share_enabled: voice.screen_share_enabled,
@@ -675,7 +736,10 @@ impl ChatView {
             alt: event.modifiers.alt,
             meta: event.modifiers.platform,
         };
-        let Some(pressed) = modifier_key_pressed(code, held) else {
+        let Some(pressed) = event
+            .key_pressed
+            .or_else(|| modifier_key_pressed(code, held))
+        else {
             return;
         };
         if cx.global::<VoiceStore>().recording_push_to_talk_key {
@@ -947,17 +1011,21 @@ impl ChatView {
             (started, preview)
         });
         self.voice_runtime.camera_task = Some(cx.spawn(async move |chat, cx| {
-            let (started, preview) = starting.await.unwrap_or((
-                Err(mutualzz_voice::session::SessionError::Camera(String::new())),
-                None,
-            ));
+            let (started, preview) = starting
+                .await
+                .unwrap_or((Err(SessionError::Camera(String::new())), None));
             let _ = chat.update(cx, |chat, cx| {
                 chat.voice_runtime.camera_task = None;
                 match started {
-                    Ok(()) => chat.voice_runtime.local_camera_preview = preview,
+                    Ok(()) => {
+                        chat.set_camera_live(preview.is_some(), cx);
+                        chat.voice_runtime.local_camera_preview = preview;
+                    }
                     Err(error) => {
                         eprintln!("camera failed: {error}");
+                        show_camera_error(&error, cx);
                         chat.voice_runtime.local_camera_preview = None;
+                        chat.set_camera_live(false, cx);
                         chat.state
                             .update(cx, |state, _cx| state.voice.camera_enabled = false);
                     }
@@ -970,6 +1038,7 @@ impl ChatView {
     fn stop_session_camera(&mut self, cx: &mut Context<Self>) {
         self.voice_runtime.camera_task = None;
         self.voice_runtime.local_camera_preview = None;
+        self.set_camera_live(false, cx);
         let Some(session) = self.current_voice_session(None) else {
             return;
         };
@@ -1175,6 +1244,7 @@ impl ChatView {
                     }
                     Ok(Err(error)) => {
                         eprintln!("screen share failed: {error}");
+                        show_video_limit_error(&error, cx);
                         chat.state.update(cx, |state, cx| {
                             state.voice.clear_screen_share();
                             cx.notify();
@@ -1242,10 +1312,6 @@ impl ChatView {
             )
             .into_any_element(),
         )
-    }
-
-    pub(crate) fn local_camera_preview(&self) -> Option<VideoFeed> {
-        self.voice_runtime.local_camera_preview.clone()
     }
 
     fn apply_session_devices(&mut self, restart_mic: bool, cx: &mut Context<Self>) {
@@ -1352,7 +1418,10 @@ impl ChatView {
         let device_id = cx.global::<VoiceStore>().current_camera_device_id.clone();
         let starting = Tokio::spawn(cx, async move {
             tokio::task::spawn_blocking(move || {
-                mutualzz_voice::camera::CameraCapture::start(device_id)
+                mutualzz_voice::camera::CameraCapture::start(
+                    device_id,
+                    mutualzz_voice::camera::TEST_RESOLUTION,
+                )
             })
             .await
         });
@@ -1594,6 +1663,9 @@ impl ChatView {
                             );
                             cx.notify();
                         });
+                        if kind == MediaKind::Screen && chat.is_own_user(&user_id, cx) {
+                            chat.set_screen_live(true, cx);
+                        }
                     }
                     SessionEvent::ScreenShareAvailable {
                         user_id,
@@ -1637,6 +1709,7 @@ impl ChatView {
                         });
                         chat.release_consumers(closed.release_producer_ids, cx);
                         if closed.own_screen_ended {
+                            chat.set_screen_live(false, cx);
                             chat.state.update(cx, |state, cx| {
                                 state.voice.clear_screen_share();
                                 cx.notify();
@@ -1661,8 +1734,26 @@ impl ChatView {
         let Some(session) = self.current_voice_session(None) else {
             return;
         };
-        Tokio::spawn(cx, async move {
-            let _ = session.consume_producer(producer_id, user_id, kind).await;
+        let consuming = Tokio::spawn(cx, {
+            let producer_id = producer_id.clone();
+            let user_id = user_id.clone();
+            async move { session.consume_producer(producer_id, user_id, kind).await }
+        });
+        cx.spawn(async move |chat, cx| {
+            let _ = consuming.await;
+            let _ = chat.update(cx, |chat, cx| {
+                let stopped = chat.state.update(cx, |state, _cx| {
+                    let video = &mut state.voice.video;
+                    let stopped = !video.is_watching(&user_id);
+                    if stopped {
+                        video.on_producer_released(&producer_id);
+                    }
+                    stopped
+                });
+                if stopped {
+                    chat.release_consumers(vec![producer_id], cx);
+                }
+            });
         })
         .detach();
     }
@@ -1730,33 +1821,391 @@ impl ChatView {
             }
         });
         let user_id = user_id.to_owned();
+        self.voice_runtime.joining_streams.insert(user_id.clone());
+        cx.notify();
         cx.spawn(async move |chat, cx| {
             let succeeded = matches!(watching.await, Ok(Ok(())));
             let _ = chat.update(cx, |chat, cx| {
-                if succeeded {
-                    chat.state.update(cx, |state, cx| {
-                        state.voice.video.mark_watching(&user_id, &producer_id);
-                        cx.notify();
-                    });
-                    if source == WatchSource::VoiceChannelView {
-                        chat.voice_selected_tile = Some((
-                            user_id,
-                            crate::components::views::voice_channel_view::VoiceTileKind::Screen,
-                        ));
+                chat.voice_runtime.joining_streams.remove(&user_id);
+                let watching = chat.state.update(cx, |state, cx| {
+                    let video = &mut state.voice.video;
+                    let watching = succeeded
+                        && video.available_screen_share(&user_id) == Some(producer_id.as_str());
+                    if watching {
+                        video.mark_watching(&user_id, &producer_id);
+                    } else {
+                        video.on_producer_released(&producer_id);
+                        if let Some(audio_producer_id) = &audio_producer_id {
+                            video.on_producer_released(audio_producer_id);
+                        }
                     }
+                    if watching && let WatchSource::CallStage(channel_id) = &source {
+                        state
+                            .call_stage
+                            .focus(channel_id, CallTile::new(&user_id, CallTileKind::Screen));
+                    }
+                    cx.notify();
+                    watching
+                });
+                if watching {
                     return;
                 }
-                if source != WatchSource::DmCall {
-                    chat.toast_host.update(cx, |host, cx| {
-                        host.show_error(t("chat:voice.errors.watchStreamFailed"), cx)
-                    });
-                }
+                chat.toast_host.update(cx, |host, cx| {
+                    host.show_error(t("chat:voice.errors.watchStreamFailed"), cx)
+                });
                 let mut released = vec![producer_id];
                 released.extend(audio_producer_id);
                 chat.release_consumers(released, cx);
             });
         })
         .detach();
+    }
+
+    fn is_own_user(&self, user_id: &str, cx: &App) -> bool {
+        self.state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .is_some_and(|user| user.id == user_id)
+    }
+
+    fn set_camera_live(&mut self, live: bool, cx: &mut Context<Self>) {
+        if self
+            .state
+            .update(cx, |state, _cx| state.voice_set_camera_live(live))
+        {
+            self.schedule_video_state_sync(cx);
+        }
+    }
+
+    fn set_screen_live(&mut self, live: bool, cx: &mut Context<Self>) {
+        if self
+            .state
+            .update(cx, |state, _cx| state.voice_set_screen_live(live))
+        {
+            self.schedule_video_state_sync(cx);
+        }
+    }
+
+    fn schedule_video_state_sync(&mut self, cx: &mut Context<Self>) {
+        self.voice_runtime.video_state_sync = Some(cx.spawn(async move |chat, cx| {
+            cx.background_executor().timer(VIDEO_STATE_SYNC_DELAY).await;
+            let _ = chat.update(cx, |chat, cx| {
+                chat.update_voice_state(cx, |state| state.voice_sync_video_state());
+            });
+        }));
+    }
+
+    fn update_call_stage(
+        &mut self,
+        cx: &mut Context<Self>,
+        update: impl FnOnce(&mut mutualzz_client::voice::CallStage),
+    ) {
+        self.state.update(cx, |state, cx| {
+            update(&mut state.call_stage);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn notify_call_stage(&mut self, cx: &mut Context<Self>) {
+        self.update_call_stage(cx, |_stage| {});
+    }
+
+    pub(crate) fn toggle_call_focus(
+        &mut self,
+        channel_id: &str,
+        tile: CallTile,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.read(cx).focused_call_tile(channel_id) == Some(&tile) {
+            self.clear_call_focus(cx);
+        } else {
+            self.update_call_stage(cx, |stage| stage.focus(channel_id, tile));
+        }
+    }
+
+    pub(crate) fn clear_call_focus(&mut self, cx: &mut Context<Self>) {
+        self.update_call_stage(cx, |stage| stage.clear_focus());
+    }
+
+    pub(crate) fn toggle_call_strip(&mut self, cx: &mut Context<Self>) {
+        self.update_call_stage(cx, |stage| stage.strip_visible = !stage.strip_visible);
+    }
+
+    pub(crate) fn hide_call_player(&mut self, cx: &mut Context<Self>) {
+        self.update_call_stage(cx, |stage| stage.hide_player());
+    }
+
+    pub(crate) fn toggle_call_fullscreen(
+        &mut self,
+        channel_id: &str,
+        tile: CallTile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.exit_call_fullscreen(window, cx) {
+            return;
+        }
+        self.update_call_stage(cx, |stage| {
+            stage.focus(channel_id, tile);
+            stage.fullscreen = true;
+        });
+        self.voice_runtime.call_fullscreen = Some(CallFullscreen::Entering);
+        if !window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+    }
+
+    pub(crate) fn exit_call_fullscreen(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.state.read(cx).call_stage.fullscreen {
+            return false;
+        }
+        self.update_call_stage(cx, |stage| stage.fullscreen = false);
+        self.leave_window_fullscreen(window);
+        true
+    }
+
+    fn leave_window_fullscreen(&mut self, window: &mut Window) {
+        if self.voice_runtime.call_fullscreen.take().is_some() && window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+    }
+
+    pub(super) fn sync_call_stage(
+        &mut self,
+        page_visible: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open_channel_id = self
+            .selected_channel_id
+            .clone()
+            .filter(|_channel_id| page_visible);
+        let window_fullscreen = window.is_fullscreen();
+        match self.voice_runtime.call_fullscreen {
+            Some(CallFullscreen::Entering) if window_fullscreen => {
+                self.voice_runtime.call_fullscreen = Some(CallFullscreen::Entered);
+            }
+            Some(CallFullscreen::Entered) if !window_fullscreen => {
+                self.voice_runtime.call_fullscreen = None;
+                self.state
+                    .update(cx, |state, _cx| state.call_stage.fullscreen = false);
+            }
+            _ => {}
+        }
+        let changed = self.state.update(cx, |state, _cx| {
+            let before = state.call_stage.clone();
+            state.sync_call_stage(open_channel_id.as_deref());
+            state.call_stage != before
+        });
+        if !self.state.read(cx).call_stage.fullscreen {
+            self.leave_window_fullscreen(window);
+        }
+        if changed {
+            cx.on_next_frame(window, |chat, _window, cx| chat.notify_call_stage(cx));
+        }
+    }
+
+    pub(super) fn call_player_element(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (channel_id, tile) = {
+            let (channel_id, tile) = self.state.read(cx).call_player()?;
+            (channel_id.to_owned(), tile.clone())
+        };
+        let chat = cx.weak_entity();
+        let mut data = self.call_stage_data(&channel_id, chat, cx);
+        let tile = data
+            .tiles
+            .iter()
+            .find(|candidate| candidate.tile == tile)
+            .cloned()?;
+        data.controls = None;
+        data.focused = None;
+        Some(floating_call_player(data, tile, window, cx))
+    }
+
+    pub(crate) fn call_stage_data(
+        &self,
+        channel_id: &str,
+        chat: gpui::WeakEntity<Self>,
+        cx: &App,
+    ) -> CallStageData {
+        let state = self.state.read(cx);
+        let voice = &state.voice;
+        let self_id = state
+            .current_user
+            .as_ref()
+            .map(|user| user.id.clone())
+            .unwrap_or_default();
+        let space_id = state
+            .channels
+            .get(channel_id)
+            .and_then(|channel| channel.space_id.clone());
+        let members = match space_id.as_deref() {
+            Some(space_id) => {
+                let known_members = state.known_space_members(space_id);
+                self.voice_channel_members(space_id, channel_id, &known_members, cx)
+            }
+            None => Vec::new(),
+        };
+        let in_call = state.is_in_call(channel_id);
+        let tiles: Vec<CallTileData> = state
+            .call_tiles(channel_id)
+            .into_iter()
+            .map(|tile| {
+                let member = members
+                    .iter()
+                    .find(|member| member.state.user_id == tile.user_id);
+                self.call_tile_data(tile, member, &self_id, cx)
+            })
+            .collect();
+        let own_state = state.voice_states.get(&self_id);
+        let own_here =
+            own_state.filter(|own_state| own_state.channel_id.as_deref() == Some(channel_id));
+        let on_minecraft = own_here.is_some_and(|own_state| own_state.is_minecraft());
+        let controls = in_call.then(|| CallControlsData {
+            status: voice.status,
+            joined_at: own_here.and_then(|own_state| own_state.joined_at),
+            muted: voice.effective_self_mute(),
+            space_muted: voice.space_mute,
+            deafened: voice.effective_self_deaf(),
+            space_deafened: voice.space_deaf,
+            camera_on: voice.camera_enabled,
+            sharing: voice.screen_share_enabled,
+            stream_supports_audio: voice.screen_share_supports_audio,
+            stream_audio_on: voice.screen_share_audio_enabled,
+        });
+        let join = if state.calls.is_ringing_for_me(channel_id, &self_id) {
+            Some(CallJoin::Answer)
+        } else if space_id.is_none() {
+            Some(CallJoin::JoinCall)
+        } else if on_minecraft {
+            None
+        } else {
+            Some(CallJoin::JoinVoice)
+        };
+        CallStageData {
+            channel_id: channel_id.to_owned(),
+            space_id,
+            tiles,
+            focused: state.focused_call_tile(channel_id).cloned(),
+            has_video: state.has_call_video(channel_id),
+            strip_visible: state.call_stage.strip_visible,
+            fullscreen: in_call && state.call_stage.fullscreen,
+            controls,
+            join,
+            rest: self.rest.clone(),
+            chat,
+        }
+    }
+
+    fn call_tile_data(
+        &self,
+        tile: CallTile,
+        member: Option<&VoiceChannelMember>,
+        self_id: &str,
+        cx: &App,
+    ) -> CallTileData {
+        let state = self.state.read(cx);
+        let voice = &state.voice;
+        let user_id = tile.user_id.as_str();
+        let is_self = user_id == self_id;
+        let is_participant = tile.kind == CallTileKind::Participant;
+        let user = member
+            .and_then(|member| member.user.clone())
+            .or_else(|| state.users.get(user_id).cloned())
+            .or_else(|| state.current_user.clone().filter(|_user| is_self));
+        let voice_state = state
+            .voice_states
+            .get(user_id)
+            .filter(|_voice_state| is_participant);
+        let space_muted = voice_state.is_some_and(|voice_state| voice_state.space_mute);
+        let space_deafened = voice_state.is_some_and(|voice_state| voice_state.space_deaf);
+        let screen = (tile.kind == CallTileKind::Screen).then(|| {
+            let feed = (is_self || voice.video.is_watching(user_id))
+                .then(|| voice.video.screen_producer(user_id))
+                .flatten()
+                .and_then(|producer_id| self.video_feed(producer_id));
+            match feed {
+                Some(feed) => CallScreen::Showing(feed),
+                None if is_self => CallScreen::Starting,
+                None => CallScreen::Available {
+                    joining: self.voice_runtime.joining_streams.contains(user_id),
+                },
+            }
+        });
+        let camera_feed = if !is_participant {
+            None
+        } else if is_self {
+            self.voice_runtime.local_camera_preview.clone()
+        } else {
+            voice
+                .video
+                .camera_producer(user_id)
+                .and_then(|producer_id| self.video_feed(producer_id))
+        };
+        CallTileData {
+            display_name: member
+                .map(|member| member.display_name.clone())
+                .or_else(|| user.as_ref().map(|user| user.display_name().to_owned()))
+                .unwrap_or_else(|| t("chat:deletedUser")),
+            name_style: member
+                .and_then(|member| member.name_style.clone())
+                .or_else(|| {
+                    user.as_ref()
+                        .and_then(|user| user.display_name_style.clone())
+                }),
+            accent: user
+                .as_ref()
+                .and_then(|user| user.accent_color.as_deref())
+                .and_then(mutualzz_ui_core::parse_color),
+            speaking: is_participant
+                && voice.is_user_speaking(user_id)
+                && !(is_self && voice.effective_self_mute()),
+            connecting: is_participant
+                && is_self
+                && voice.status == mutualzz_client::voice::VoiceConnectionStatus::Connecting,
+            muted: is_participant
+                && if is_self {
+                    voice.effective_self_mute()
+                } else {
+                    space_muted || voice_state.is_some_and(|voice_state| voice_state.self_mute)
+                },
+            space_muted,
+            deafened: is_participant
+                && if is_self {
+                    voice.effective_self_deaf()
+                } else {
+                    space_deafened || voice_state.is_some_and(|voice_state| voice_state.self_deaf)
+                },
+            space_deafened,
+            minecraft: voice_state.is_some_and(|voice_state| voice_state.is_minecraft()),
+            mobile_client: voice_state
+                .is_some_and(|voice_state| voice_state.client.as_deref() == Some("mobile")),
+            live: tile.kind == CallTileKind::Screen
+                || voice_state.is_some_and(|voice_state| voice_state.self_stream)
+                    && !state.is_user_screen_sharing(user_id),
+            has_stream_audio: voice.video.available_screen_audio_share(user_id).is_some(),
+            camera_orientation: voice.video.camera_orientation(user_id),
+            menu_target: user.clone().map(|user| UserMenuTarget {
+                user,
+                inside_dms: false,
+                space_member: member.and_then(|member| member.menu_member.clone()),
+            }),
+            is_self,
+            camera_feed,
+            screen,
+            user,
+            tile,
+        }
     }
 
     pub(crate) fn stop_watching_screen_share(&mut self, user_id: &str, cx: &mut Context<Self>) {
@@ -1944,168 +2393,50 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        use crate::components::views::voice_channel_view::{
-            ScreenTileState, VoiceTile, VoiceViewActions, VoiceViewData, voice_channel_view,
-        };
+        use crate::components::views::voice_channel_view::{VoiceViewData, voice_channel_view};
+
         let (space_id, channel_id) = self.selected_voice_channel(cx)?;
-        let known_members = self.state.read(cx).known_space_members(&space_id);
-        let members = self.voice_channel_members(&space_id, &channel_id, &known_members, cx);
         let state = self.state.read(cx);
-        let self_id = state.current_user.as_ref().map(|user| user.id.clone());
         let channel = state.channels.get(&channel_id)?;
         let channel_name = channel.name.clone().unwrap_or_default();
         let channel_type = channel.channel_type;
-        let voice = &state.voice;
-        let tiles: Vec<VoiceTile> = members
-            .into_iter()
-            .map(|member| {
-                let user_id = member.state.user_id.clone();
-                let is_self = self_id.as_deref() == Some(user_id.as_str());
-                let camera_feed = if is_self {
-                    self.voice_runtime.local_camera_preview.clone()
-                } else {
-                    voice
-                        .video
-                        .camera_producer(&user_id)
-                        .and_then(|producer_id| self.video_feed(producer_id))
-                };
-                let screen = if is_self {
-                    voice.screen_share_enabled.then(|| {
-                        match voice
-                            .video
-                            .screen_producer(&user_id)
-                            .and_then(|producer_id| self.video_feed(producer_id))
-                        {
-                            Some(feed) => ScreenTileState::Showing(Some(feed)),
-                            None => ScreenTileState::Starting,
-                        }
-                    })
-                } else if voice.video.is_remote_screen_sharing(&user_id) {
-                    Some(if voice.video.is_watching(&user_id) {
-                        ScreenTileState::Showing(
-                            voice
-                                .video
-                                .screen_producer(&user_id)
-                                .and_then(|producer_id| self.video_feed(producer_id)),
-                        )
-                    } else {
-                        ScreenTileState::Available
-                    })
-                } else {
-                    None
-                };
-                VoiceTile {
-                    accent: member
-                        .user
-                        .as_ref()
-                        .and_then(|user| user.accent_color.as_deref())
-                        .and_then(mutualzz_ui_core::parse_color),
-                    minecraft: member.state.client.as_deref() == Some("minecraft"),
-                    mobile_client: member.state.client.as_deref() == Some("mobile"),
-                    camera_orientation: voice.video.camera_orientation(&user_id),
-                    speaking: member.speaking,
-                    display_name: member.display_name,
-                    user: member.user,
-                    is_self,
-                    camera_feed,
-                    screen,
-                    user_id,
-                }
-            })
-            .collect();
-        let self_state = self_id
-            .as_deref()
-            .and_then(|self_id| tiles.iter().find(|tile| tile.user_id == self_id));
-        let self_in_channel = self_state.is_some();
-        let self_on_minecraft = self_state.is_some_and(|tile| tile.minecraft);
-
+        let self_on_minecraft = state
+            .current_user
+            .as_ref()
+            .and_then(|user| state.voice_states.get(&user.id))
+            .is_some_and(|own_state| {
+                own_state.is_minecraft()
+                    && own_state.channel_id.as_deref() == Some(channel_id.as_str())
+            });
         let chat = cx.weak_entity();
+        let stage = self.call_stage_data(&channel_id, chat.clone(), cx);
         let join_chat = chat.clone();
         let join_space = space_id.clone();
         let join_channel = channel_id.clone();
-        let select_chat = chat.clone();
-        let clear_chat = chat.clone();
-        let watch_chat = chat.clone();
-        let stop_chat = chat.clone();
         let invite_chat = chat.clone();
-        let invite_space = space_id.clone();
-        let invite_channel = channel_id.clone();
-        let open_chat = chat.clone();
-        let menu_chat = chat;
-        let menu_space = space_id.clone();
-        let actions = VoiceViewActions {
-            on_join: Rc::new(move |_window, cx| {
-                let _ = join_chat.update(cx, |chat, cx| {
-                    chat.join_voice(Some(join_space.clone()), join_channel.clone(), cx)
-                });
-            }),
-            on_select: Rc::new(move |user_id, kind, cx| {
-                let _ = select_chat.update(cx, |chat, cx| {
-                    chat.voice_selected_tile = Some((user_id, kind));
-                    cx.notify();
-                });
-            }),
-            on_clear_selection: Rc::new(move |_window, cx| {
-                let _ = clear_chat.update(cx, |chat, cx| {
-                    chat.voice_selected_tile = None;
-                    cx.notify();
-                });
-            }),
-            on_watch: Rc::new(move |user_id, cx| {
-                let _ = watch_chat.update(cx, |chat, cx| {
-                    chat.watch_screen_share(&user_id, WatchSource::VoiceChannelView, cx)
-                });
-            }),
-            on_stop_watching: Rc::new(move |user_id, cx| {
-                let _ =
-                    stop_chat.update(cx, |chat, cx| chat.stop_watching_screen_share(&user_id, cx));
-            }),
-            on_invite: Rc::new(move |_window, cx| {
-                let _ = invite_chat.update(cx, |chat, cx| {
-                    chat.open_space_invite(invite_space.clone(), Some(invite_channel.clone()), cx)
-                });
-            }),
-            on_open_chat: Rc::new(move |_window, cx| {
-                let _ = open_chat.update(cx, |chat, cx| {
-                    chat.voice_chat_open = true;
-                    cx.notify();
-                });
-            }),
-            on_context_menu: Rc::new(move |user_id, position, window, cx| {
-                let target = menu_chat.upgrade().and_then(|chat| {
-                    let chat = chat.read(cx);
-                    let state = chat.state.read(cx);
-                    let user = state.users.get(&user_id).cloned()?;
-                    let member = state
-                        .known_space_members(&menu_space)
-                        .into_iter()
-                        .find(|member| member.user_id == user_id)?;
-                    Some(crate::routes::authenticated::UserMenuTarget {
-                        user,
-                        inside_dms: false,
-                        space_member: Some(MenuSpaceMember {
-                            space_id: menu_space.clone(),
-                            nickname: member.nickname.clone(),
-                            role_ids: member.role_ids.clone(),
-                        }),
-                    })
-                });
-                if let Some(target) = target {
-                    crate::routes::authenticated::open_user_menu(target, position, window, cx);
-                }
-            }),
-        };
         Some(voice_channel_view(
             VoiceViewData {
                 channel_name,
                 channel_type,
-                tiles,
-                selected: self.voice_selected_tile.clone(),
-                self_in_channel,
+                stage,
                 self_on_minecraft,
                 show_chat: self.voice_chat_open,
-                rest: self.rest.clone(),
-                actions,
+                on_join: Rc::new(move |_window, cx| {
+                    let _ = join_chat.update(cx, |chat, cx| {
+                        chat.join_voice(Some(join_space.clone()), join_channel.clone(), cx)
+                    });
+                }),
+                on_invite: Rc::new(move |_window, cx| {
+                    let _ = invite_chat.update(cx, |chat, cx| {
+                        chat.open_space_invite(space_id.clone(), Some(channel_id.clone()), cx)
+                    });
+                }),
+                on_open_chat: Rc::new(move |_window, cx| {
+                    let _ = chat.update(cx, |chat, cx| {
+                        chat.voice_chat_open = true;
+                        cx.notify();
+                    });
+                }),
             },
             window,
             cx,
@@ -2155,15 +2486,48 @@ impl ChatView {
                     role_ids: member.role_ids.clone(),
                 });
                 let is_own = own_user_id == Some(voice_state.user_id.as_str());
+                let subtle = is_own
+                    && state.voice.session_id.as_deref() != Some(voice_state.session_id.as_str());
+                let can_drag = !subtle
+                    && menu_member.as_ref().is_some_and(|space_member| {
+                        super::user_menu::member_permission(
+                            self,
+                            &voice_state.user_id,
+                            space_member,
+                            mutualzz_client::permissions::PERMISSION_MOVE_MEMBERS,
+                            cx,
+                        )
+                    });
+                let video_on = voice_state.self_video
+                    || if is_own {
+                        state.voice.camera_live
+                    } else {
+                        state
+                            .voice
+                            .video
+                            .camera_producer(&voice_state.user_id)
+                            .is_some()
+                    };
+                let screen_on =
+                    voice_state.self_stream || state.is_user_screen_sharing(&voice_state.user_id);
+                let name_style = state
+                    .known_member_name_style(space_id, &voice_state.user_id)
+                    .cloned()
+                    .or_else(|| {
+                        user.as_ref()
+                            .and_then(|user| user.display_name_style.clone())
+                    });
                 Some(VoiceChannelMember {
-                    subtle: is_own
-                        && state.voice.session_id.as_deref()
-                            != Some(voice_state.session_id.as_str()),
+                    subtle,
+                    video_on,
+                    screen_on,
+                    can_drag,
                     speaking: state.voice.is_user_speaking(&voice_state.user_id)
                         && !(is_own && state.voice.effective_self_mute()),
                     state: voice_state.clone(),
                     user,
                     display_name,
+                    name_style,
                     role_color,
                     menu_member,
                 })
@@ -2172,52 +2536,18 @@ impl ChatView {
     }
 }
 
-#[derive(IntoElement)]
-struct IncomingCallModalView {
-    chat: gpui::WeakEntity<ChatView>,
-    channel_id: String,
+fn show_video_limit_error(error: &SessionError, cx: &mut App) {
+    if error.is_video_limit() {
+        crate::components::toast::show_error(t("chat:voice.errors.tooManyVideos"), cx);
+    }
 }
 
-impl RenderOnce for IncomingCallModalView {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Some(chat) = self.chat.upgrade() else {
-            return div().into_any_element();
-        };
-        let (initiator, rest) = {
-            let chat = chat.read(cx);
-            let state = chat.state.read(cx);
-            let initiator = state
-                .calls
-                .get(&self.channel_id)
-                .and_then(|call| state.users.get(&call.initiator_id))
-                .cloned();
-            (initiator, chat.rest.clone())
-        };
-        let accept_chat = self.chat.clone();
-        let accept_channel = self.channel_id.clone();
-        let decline_chat = self.chat;
-        let decline_channel = self.channel_id;
-        crate::components::call::incoming_call_modal::incoming_call_modal(
-            crate::components::call::incoming_call_modal::IncomingCallProps {
-                initiator: initiator.as_ref(),
-                rest: &rest,
-                on_accept: Rc::new(move |window, cx| {
-                    let _ = accept_chat.update(cx, |chat, cx| {
-                        chat.open_channel_by_id(&accept_channel, window, cx);
-                        chat.accept_call(&accept_channel, cx);
-                    });
-                }),
-                on_decline: Rc::new(move |_window, cx| {
-                    let _ = decline_chat.update(cx, |chat, cx| {
-                        chat.decline_call(&decline_channel, cx);
-                    });
-                }),
-            },
-            window,
-            cx,
-        )
-        .into_any_element()
+fn show_camera_error(error: &SessionError, cx: &mut App) {
+    if error.is_video_limit() {
+        show_video_limit_error(error, cx);
+        return;
     }
+    crate::components::toast::show_error(t("chat:voice.errors.cameraFailed"), cx);
 }
 
 fn video_kind(kind: MediaKind) -> mutualzz_client::voice::VideoKind {

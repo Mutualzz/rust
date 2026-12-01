@@ -36,6 +36,12 @@ impl VideoFeed {
         self.0.lock().map(|latest| latest.generation).unwrap_or(0)
     }
 
+    pub fn dimensions(&self) -> Option<(u32, u32)> {
+        let latest = self.0.lock().ok()?;
+        let buffer = &latest.frame.as_ref()?.buffer;
+        Some((buffer.width(), buffer.height()))
+    }
+
     pub fn take_newer(&self, seen_generation: u64) -> Option<(u64, BgraFrame)> {
         let latest = self.0.lock().ok()?;
         if latest.generation == seen_generation {

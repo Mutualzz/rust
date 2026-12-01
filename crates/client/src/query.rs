@@ -10,6 +10,7 @@ const DEFAULT_GC_TIME: Duration = Duration::from_secs(5 * 60);
 const DEFAULT_RETRY: u32 = 3;
 const RETRY_BASE: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(30);
+const REMOUNT_GAP: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct QueryKey(Vec<String>);
@@ -101,6 +102,7 @@ struct QueryEntry {
     invalidated: bool,
     options: QueryOptions,
     last_used: Cell<Instant>,
+    settled_at: Option<Instant>,
     generation: u64,
 }
 
@@ -114,8 +116,32 @@ impl QueryEntry {
             invalidated: false,
             options,
             last_used: Cell::new(now),
+            settled_at: None,
             generation: 0,
         }
+    }
+
+    fn is_remount(&self, previous_use: Instant, now: Instant) -> bool {
+        let last_activity = self
+            .settled_at
+            .map_or(previous_use, |settled_at| settled_at.max(previous_use));
+        now.saturating_duration_since(last_activity) >= REMOUNT_GAP
+    }
+
+    fn needs_fetch(&self, previous_use: Instant, now: Instant) -> bool {
+        if self.invalidated {
+            return true;
+        }
+        if self.error.is_some() {
+            return self.options.refetch_after_error && self.is_remount(previous_use, now);
+        }
+        if self.updated_at.is_none() {
+            return true;
+        }
+        if !self.is_stale(now) {
+            return false;
+        }
+        !self.options.stale_time.is_zero() || self.is_remount(previous_use, now)
     }
 
     fn is_stale(&self, now: Instant) -> bool {
@@ -147,10 +173,30 @@ impl QueryCache {
             .entries
             .entry(key.clone())
             .or_insert_with(|| QueryEntry::new(options, now));
+        let previous_use = entry.last_used.get();
         entry.options = options;
         entry.last_used.set(now);
-        let blocked_by_error = entry.error.is_some() && !entry.options.refetch_after_error;
-        if entry.fetching || blocked_by_error || !entry.is_stale(now) {
+        if entry.fetching || !entry.needs_fetch(previous_use, now) {
+            return None;
+        }
+        entry.fetching = true;
+        entry.generation += 1;
+        Some(entry.generation)
+    }
+
+    pub fn cancel_refetch(&mut self, key: &QueryKey) {
+        if let Some(entry) = self.entries.get_mut(key)
+            && entry.fetching
+            && entry.data.is_some()
+        {
+            entry.fetching = false;
+            entry.generation += 1;
+        }
+    }
+
+    pub fn begin_invalidated_refetch(&mut self, key: &QueryKey) -> Option<u64> {
+        let entry = self.entries.get_mut(key)?;
+        if entry.fetching && entry.data.is_none() {
             return None;
         }
         entry.fetching = true;
@@ -183,6 +229,7 @@ impl QueryCache {
         }
         entry.data = Some(data);
         entry.updated_at = Some(now);
+        entry.settled_at = Some(now);
         entry.error = None;
         entry.fetching = false;
         entry.invalidated = false;
@@ -195,6 +242,7 @@ impl QueryCache {
         generation: u64,
         error: String,
         failed_attempts: u32,
+        now: Instant,
     ) -> FetchFailure {
         let Some(entry) = self.entries.get_mut(key) else {
             return FetchFailure::GiveUp;
@@ -207,6 +255,8 @@ impl QueryCache {
         }
         entry.error = Some(error);
         entry.fetching = false;
+        entry.invalidated = false;
+        entry.settled_at = Some(now);
         FetchFailure::GiveUp
     }
 
@@ -244,6 +294,7 @@ impl QueryCache {
             .or_insert_with(|| QueryEntry::new(options, now));
         entry.data = Some(data);
         entry.updated_at = Some(now);
+        entry.settled_at = Some(now);
         entry.error = None;
         entry.last_used.set(now);
     }
@@ -252,6 +303,7 @@ impl QueryCache {
         if let Some(entry) = self.entries.get_mut(key) {
             entry.data = Some(data);
             entry.updated_at = Some(now);
+            entry.settled_at = Some(now);
             entry.last_used.set(now);
         }
     }
@@ -313,6 +365,42 @@ mod tests {
     }
 
     #[test]
+    fn invalidating_restarts_a_refetch_and_ignores_the_old_answer() {
+        let mut cache = QueryCache::default();
+        let now = Instant::now();
+        let tickets = key(&["tickets"]);
+        let first = cache
+            .begin_fetch_if_needed(&tickets, QueryOptions::default(), now)
+            .unwrap();
+        assert_eq!(cache.begin_invalidated_refetch(&tickets), None);
+        cache.finish_success(&tickets, first, Arc::new(1u32), now);
+        let refetch = cache.begin_refetch(&tickets).unwrap();
+        let restarted = cache.begin_invalidated_refetch(&tickets).unwrap();
+        assert!(!cache.finish_success(&tickets, refetch, Arc::new(2u32), now));
+        assert!(cache.state(&tickets).is_fetching);
+        assert!(cache.finish_success(&tickets, restarted, Arc::new(3u32), now));
+        assert_eq!(cache.data_ref::<u32>(&tickets, now), Some(&3));
+    }
+
+    #[test]
+    fn a_cancelled_refetch_keeps_the_data_but_a_first_load_is_not_cancelled() {
+        let mut cache = QueryCache::default();
+        let now = Instant::now();
+        let tickets = key(&["tickets"]);
+        let first = cache
+            .begin_fetch_if_needed(&tickets, QueryOptions::default(), now)
+            .unwrap();
+        cache.cancel_refetch(&tickets);
+        assert!(cache.state(&tickets).is_loading());
+        cache.finish_success(&tickets, first, Arc::new(1u32), now);
+        let refetch = cache.begin_refetch(&tickets).unwrap();
+        cache.cancel_refetch(&tickets);
+        assert!(!cache.state(&tickets).is_fetching);
+        assert!(!cache.finish_success(&tickets, refetch, Arc::new(2u32), now));
+        assert_eq!(cache.data_ref::<u32>(&tickets, now), Some(&1));
+    }
+
+    #[test]
     fn fresh_data_is_not_refetched_until_stale() {
         let mut cache = QueryCache::default();
         let now = Instant::now();
@@ -348,15 +436,15 @@ mod tests {
         let user = key(&["user", "a"]);
         let generation = cache.begin_fetch_if_needed(&user, options, now).unwrap();
         assert_eq!(
-            cache.finish_error(&user, generation, "boom".into(), 1),
+            cache.finish_error(&user, generation, "boom".into(), 1, now),
             FetchFailure::RetryAfter(Duration::from_secs(1))
         );
         assert_eq!(
-            cache.finish_error(&user, generation, "boom".into(), 2),
+            cache.finish_error(&user, generation, "boom".into(), 2, now),
             FetchFailure::RetryAfter(Duration::from_secs(2))
         );
         assert_eq!(
-            cache.finish_error(&user, generation, "boom".into(), 3),
+            cache.finish_error(&user, generation, "boom".into(), 3, now),
             FetchFailure::GiveUp
         );
         assert!(cache.state(&user).is_error());
@@ -372,7 +460,7 @@ mod tests {
             .begin_fetch_if_needed(&expression, QueryOptions::once(), now)
             .unwrap();
         assert_eq!(
-            cache.finish_error(&expression, generation, "404".into(), 1),
+            cache.finish_error(&expression, generation, "404".into(), 1, now),
             FetchFailure::GiveUp
         );
         let much_later = now + Duration::from_secs(60 * 60 * 24);
@@ -429,12 +517,115 @@ mod tests {
             .begin_fetch_if_needed(&query, QueryOptions::default(), now)
             .unwrap();
         cache.finish_success(&query, first, Arc::new(1u8), now);
+        cache.invalidate(&["profile", "1"]);
         let second = cache
             .begin_fetch_if_needed(&query, QueryOptions::default(), now)
             .unwrap();
         assert!(!cache.finish_success(&query, first, Arc::new(9u8), now));
         assert!(cache.finish_success(&query, second, Arc::new(2u8), now));
         assert_eq!(cache.data_ref::<u8>(&query, now), Some(&2));
+    }
+
+    #[test]
+    fn default_queries_are_not_refetched_by_rerenders() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let options = QueryOptions::default();
+        let link = key(&["me", "bridges", "link"]);
+        let generation = cache.begin_fetch_if_needed(&link, options, start).unwrap();
+        cache.finish_success(&link, generation, Arc::new(()), start);
+        assert_eq!(cache.begin_fetch_if_needed(&link, options, start), None);
+        for second in [2, 4, 6, 8, 10] {
+            let rendered_at = start + Duration::from_secs(second);
+            assert_eq!(
+                cache.begin_fetch_if_needed(&link, options, rendered_at),
+                None
+            );
+        }
+        let shown_again = start + Duration::from_secs(30);
+        assert!(
+            cache
+                .begin_fetch_if_needed(&link, options, shown_again)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_slow_response_does_not_count_as_showing_the_query_again() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let options = QueryOptions::default();
+        let detail = key(&["space", "1", "bridge"]);
+        let generation = cache
+            .begin_fetch_if_needed(&detail, options, start)
+            .unwrap();
+        let answered_at = start + Duration::from_secs(20);
+        cache.finish_success(&detail, generation, Arc::new(()), answered_at);
+        assert_eq!(
+            cache.begin_fetch_if_needed(&detail, options, answered_at),
+            None
+        );
+    }
+
+    #[test]
+    fn failed_queries_wait_until_shown_again() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let options = QueryOptions {
+            retry: 0,
+            ..QueryOptions::default()
+        };
+        let sessions = key(&["me-sessions"]);
+        let generation = cache
+            .begin_fetch_if_needed(&sessions, options, start)
+            .unwrap();
+        assert_eq!(
+            cache.finish_error(&sessions, generation, "offline".into(), 1, start),
+            FetchFailure::GiveUp
+        );
+        let rendered_at = start + Duration::from_secs(1);
+        assert_eq!(
+            cache.begin_fetch_if_needed(&sessions, options, rendered_at),
+            None
+        );
+        let shown_again = start + Duration::from_secs(30);
+        assert!(
+            cache
+                .begin_fetch_if_needed(&sessions, options, shown_again)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn set_data_counts_as_fresh_for_default_queries() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let options = QueryOptions::default();
+        let link = key(&["me", "bridges", "link"]);
+        cache.set_data(&link, Arc::new(()), options, start);
+        let gateway_update = start + Duration::from_secs(60);
+        cache.set_data(&link, Arc::new(()), options, gateway_update);
+        assert_eq!(
+            cache.begin_fetch_if_needed(&link, options, gateway_update),
+            None
+        );
+    }
+
+    #[test]
+    fn queries_with_a_stale_time_still_refresh_while_shown() {
+        let mut cache = QueryCache::default();
+        let start = Instant::now();
+        let options = QueryOptions::stale_after(Duration::from_secs(30));
+        let health = key(&["connections", "health"]);
+        let generation = cache
+            .begin_fetch_if_needed(&health, options, start)
+            .unwrap();
+        cache.finish_success(&health, generation, Arc::new(()), start);
+        for second in (2..=30).step_by(2) {
+            let rendered_at = start + Duration::from_secs(second);
+            let fetched = cache.begin_fetch_if_needed(&health, options, rendered_at);
+            assert_eq!(fetched.is_some(), second == 30);
+        }
     }
 
     #[test]

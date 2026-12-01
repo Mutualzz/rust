@@ -8,14 +8,17 @@ use mutualzz_ui::{
 use mutualzz_ui_core::{SizeValue, TypographyLevel, theme_spacing};
 
 use crate::components::icon_button;
+use crate::components::space::space_badge::space_badge;
 use crate::components::trigger_bounds::{TriggerBounds, trigger_bounds};
 
 const HEADER_MAX_HEIGHT: f32 = 47.2;
 const ACTION_ICON_SIZE: f32 = 12.0;
+const BADGE_SIZE: f32 = 14.0;
 
 pub struct ChannelListHeaderProps {
     pub space_id: String,
     pub space_name: SharedString,
+    pub space_flags: u64,
     pub menu_open: bool,
     pub can_invite: bool,
     pub can_manage: bool,
@@ -30,6 +33,7 @@ pub fn channel_list_header(
     let ChannelListHeaderProps {
         space_id,
         space_name,
+        space_flags,
         menu_open,
         can_invite,
         can_manage,
@@ -42,6 +46,8 @@ pub fn channel_list_header(
         .read(cx)
         .clone();
     let bounds_cell: TriggerBounds = header_bounds.clone();
+    let key_space = space_id.clone();
+    let key_bounds = header_bounds.clone();
     let click_space = space_id.clone();
     let menu_space = space_id.clone();
     let invite_space = space_id.clone();
@@ -63,6 +69,7 @@ pub fn channel_list_header(
                     ..icon_button::default_props(cx)
                 },
             )
+            .aria_label(t("space:chrome.spaceSettings"))
             .on_click(move |_event, window, cx| {
                 cx.stop_propagation();
                 crate::routes::authenticated::open_space_settings(
@@ -91,6 +98,7 @@ pub fn channel_list_header(
                     ..icon_button::default_props(cx)
                 },
             )
+            .aria_label(t("space:chrome.createInviteA11y"))
             .on_click(move |_event, _window, cx| {
                 cx.stop_propagation();
                 crate::routes::authenticated::open_space_invite(
@@ -162,14 +170,28 @@ pub fn channel_list_header(
             })
             .child(
                 div()
-                    .typography(TypographyLevel::LabelSm)
-                    .font_weight(FontWeight::BOLD)
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .text_ellipsis()
+                    .flex()
+                    .flex_row()
+                    .items_center()
                     .flex_1()
                     .min_w_0()
-                    .child(space_name),
+                    .gap(theme_spacing(1.5))
+                    .children(space_badge(
+                        "channel-list-header-badge",
+                        space_flags,
+                        BADGE_SIZE,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .typography(TypographyLevel::LabelSm)
+                            .font_weight(FontWeight::BOLD)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .min_w_0()
+                            .child(space_name),
+                    ),
             )
             .child(
                 div()
@@ -181,19 +203,33 @@ pub fn channel_list_header(
                     .flex_none()
                     .children(settings)
                     .children(invite)
-                    .child(IconButton::new(
-                        "space-menu",
-                        Icon::new(if menu_open {
-                            IconName::CaretUp
-                        } else {
-                            IconName::CaretDown
-                        })
-                        .weight(Weight::Bold),
-                        IconButtonProps {
-                            size: SizeValue::Pixels(ACTION_ICON_SIZE),
-                            ..icon_button::default_props(cx)
-                        },
-                    )),
+                    .child(
+                        IconButton::new(
+                            "space-menu",
+                            Icon::new(if menu_open {
+                                IconName::CaretUp
+                            } else {
+                                IconName::CaretDown
+                            })
+                            .weight(Weight::Bold),
+                            IconButtonProps {
+                                size: SizeValue::Pixels(ACTION_ICON_SIZE),
+                                ..icon_button::default_props(cx)
+                            },
+                        )
+                        .aria_label(t("space:chrome.spaceMenuA11y"))
+                        .on_key_click(move |_event, window, cx| {
+                            let Some(bounds) = key_bounds.get() else {
+                                return;
+                            };
+                            crate::routes::authenticated::toggle_space_header_menu(
+                                key_space.clone(),
+                                bounds,
+                                window,
+                                cx,
+                            );
+                        }),
+                    ),
             ),
         )
 }

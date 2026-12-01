@@ -48,8 +48,8 @@ pub fn embed_block(
                 let key = element_key(context, "embed").to_string();
                 container.child(
                     canvas(
-                        |_bounds, _window, _cx| {},
-                        move |bounds, _state, window, cx| {
+                        |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                        move |bounds, hitbox, window, cx| {
                             web_embed_store::place(
                                 &key,
                                 &embed_url,
@@ -58,6 +58,8 @@ pub fn embed_block(
                                     clip: window.content_mask().bounds,
                                     radius: f32::from(radius),
                                 },
+                                &hitbox,
+                                window,
                                 cx,
                             );
                         },

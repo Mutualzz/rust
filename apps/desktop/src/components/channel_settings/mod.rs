@@ -1,75 +1,38 @@
+mod channel_settings_categories;
 mod invites;
 mod overview;
 mod permissions;
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, ScrollHandle, SharedString, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, ObjectFit, ScrollHandle, Subscription, Task,
+    Window, div, img, prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::channel_overwrites::{OverwriteDraftMap, build_overwrite_draft_map};
-use mutualzz_client::permissions::{
-    PERMISSION_CREATE_INVITES, PERMISSION_MANAGE_CHANNELS, PERMISSION_MANAGE_ROLES,
-};
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::t;
 use mutualzz_protocol::{Channel, ChannelType};
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, IconButton, IconButtonProps, InputState, InputStateEvent,
-    PaperProps, StyledTypography,
+use mutualzz_ui::{ActiveTheme, InputState, InputStateEvent, icon_slot};
+
+use crate::components::channel::channel_icon::channel_icon;
+use crate::components::permissions::permission_editor_controls::GroupBounds;
+use crate::components::settings::SettingsAction;
+use crate::components::settings::settings_identity_card::{
+    SettingsIdentityCardProps, settings_identity_card,
 };
-use mutualzz_ui_core::{
-    Color, OverlaySurfaceRole, Size, SizeValue, SurfaceRole, TypographyLevel, Variant,
-    theme_spacing,
+use crate::components::settings::settings_modal_frame::{
+    SettingsModalFrameProps, settings_modal_frame,
 };
+use crate::components::settings::state::{SettingsState, begin_frame, navigate};
+use crate::components::settings::types::{SettingsLocation, resolve_settings_location};
+use channel_settings_categories::channel_settings_categories;
 
-use crate::components::icon_button;
-use crate::components::paper::{self, paper};
-
-const MODAL_WIDTH_FRACTION: f32 = 0.6;
-const MODAL_HEIGHT_FRACTION: f32 = 0.75;
-const MODAL_RADIUS: f32 = 24.0;
-const SIDEBAR_WIDTH: f32 = 175.0;
-const HEADER_CLOSE_MARGIN: f32 = 8.0;
-const SIDEBAR_BUTTON_PADDING: f32 = 5.0;
-const UNSAVED_BAR_RADIUS: f32 = 12.0;
-const UNSAVED_BAR_MAX_WIDTH: f32 = 960.0;
-const UNSAVED_BAR_SIDE_MARGIN: f32 = 16.0;
-const UNSAVED_BUTTON_GAP: f32 = 10.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ChannelSettingsPage {
-    Overview,
-    Permissions,
-    Invites,
-}
-
-impl ChannelSettingsPage {
-    fn title(self) -> String {
-        match self {
-            ChannelSettingsPage::Overview => t("space:channels.pages.overview"),
-            ChannelSettingsPage::Permissions => t("space:channels.pages.permissions"),
-            ChannelSettingsPage::Invites => t("space:channels.pages.invites"),
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            ChannelSettingsPage::Overview => IconName::PaintBrush,
-            ChannelSettingsPage::Permissions => IconName::GearSix,
-            ChannelSettingsPage::Invites => IconName::PaperPlaneTilt,
-        }
-    }
-
-    fn permission(self) -> u64 {
-        match self {
-            ChannelSettingsPage::Overview => PERMISSION_MANAGE_CHANNELS,
-            ChannelSettingsPage::Permissions => PERMISSION_MANAGE_ROLES,
-            ChannelSettingsPage::Invites => PERMISSION_CREATE_INVITES,
-        }
-    }
-}
-
+const IDENTITY_ICON_SIZE: f32 = 44.0;
+const IDENTITY_ICON_RADIUS: f32 = 12.0;
+const IDENTITY_GLYPH_SIZE: f32 = 22.0;
+const IDENTITY_BACKGROUND_ALPHA: f32 = 0.08;
 pub enum ChannelSettingsEvent {
     Close,
 }
@@ -79,7 +42,8 @@ pub struct ChannelSettingsModal {
     client_state: Entity<ClientState>,
     space_id: String,
     channel_id: String,
-    page: ChannelSettingsPage,
+    settings: Entity<SettingsState>,
+    opened_address: String,
     name: Entity<InputState>,
     topic: Entity<InputState>,
     topic_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
@@ -93,6 +57,7 @@ pub struct ChannelSettingsModal {
     selected_key: Option<String>,
     permission_search: Entity<InputState>,
     permissions_scroll: ScrollHandle,
+    permission_group_bounds: GroupBounds,
     permission_group_jump: Option<gpui::Task<()>>,
     saving_overwrite: bool,
     add_picker_search: Option<Entity<InputState>>,
@@ -179,7 +144,8 @@ impl ChannelSettingsModal {
             .unwrap_or_default();
         let drafts = build_overwrite_draft_map(&overwrites);
         let selected_key = drafts.first().map(|(key, _draft)| key.clone());
-        let mut subscriptions = Vec::new();
+        let settings = cx.new(|cx| SettingsState::new("", &[], cx));
+        let mut subscriptions = vec![cx.observe(&settings, |_modal, _settings, cx| cx.notify())];
         for input in [&name, &topic, &permission_search] {
             subscriptions.push(
                 cx.subscribe(input, |_modal, _input, _event: &InputStateEvent, cx| {
@@ -197,7 +163,7 @@ impl ChannelSettingsModal {
                     .timer(crate::components::invite_table::INVITE_TICK)
                     .await;
                 let Ok(()) = modal.update(cx, |modal, cx| {
-                    if modal.page == ChannelSettingsPage::Invites {
+                    if modal.opened_address == "invites" {
                         cx.notify();
                     }
                 }) else {
@@ -210,7 +176,8 @@ impl ChannelSettingsModal {
             client_state,
             space_id,
             channel_id,
-            page: ChannelSettingsPage::Overview,
+            settings,
+            opened_address: String::new(),
             name,
             topic,
             topic_emojis,
@@ -224,6 +191,7 @@ impl ChannelSettingsModal {
             selected_key,
             permission_search,
             permissions_scroll: ScrollHandle::new(),
+            permission_group_bounds: GroupBounds::default(),
             permission_group_jump: None,
             saving_overwrite: false,
             add_picker_search: None,
@@ -238,321 +206,159 @@ impl ChannelSettingsModal {
         self.client_state.read(cx).channels.get(&self.channel_id)
     }
 
-    fn visible_pages_for(
-        client_state: &Entity<ClientState>,
-        channel_id: &str,
-        cx: &App,
-    ) -> Vec<ChannelSettingsPage> {
-        let state = client_state.read(cx);
-        let is_category = state
-            .channels
-            .get(channel_id)
-            .is_some_and(|channel| channel.channel_type == ChannelType::Category);
-        [
-            ChannelSettingsPage::Overview,
-            ChannelSettingsPage::Permissions,
-            ChannelSettingsPage::Invites,
-        ]
-        .into_iter()
-        .filter(|page| !(is_category && *page == ChannelSettingsPage::Invites))
-        .filter(|page| state.has_channel_permission(channel_id, page.permission()))
-        .collect()
+    pub fn settings(&self) -> &Entity<SettingsState> {
+        &self.settings
     }
 
-    fn select_page(
+    fn open_page(
         &mut self,
-        page: ChannelSettingsPage,
+        location: &SettingsLocation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.page = page;
-        if page == ChannelSettingsPage::Invites {
-            crate::components::invite_table::ensure_space_invites(
+        match location.page.id {
+            "overview" => {
+                if let Some(channel) = self.channel(cx).cloned() {
+                    self.base_name = channel.name.unwrap_or_default();
+                    self.base_topic = channel.topic.unwrap_or_default();
+                }
+                self.reset_overview(window, cx);
+            }
+            "permissions" => self.open_permissions(window, cx),
+            _ => crate::components::invite_table::ensure_space_invites(
                 &self.rest,
                 &self.client_state,
                 &self.space_id,
                 cx,
-            );
+            ),
         }
-        if page == ChannelSettingsPage::Permissions {
-            self.permission_search
-                .update(cx, |input, cx| input.set_content(String::new(), window, cx));
-        }
-        cx.notify();
     }
 
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let accent = cx.theme().typography.colors.accent;
-        let (channel_name, parent_name) = {
-            let state = self.client_state.read(cx);
-            let channel = state.channels.get(&self.channel_id);
-            let parent_name = channel
-                .and_then(|channel| channel.parent_id.as_ref())
-                .and_then(|parent_id| state.channels.get(parent_id))
-                .and_then(|parent| parent.name.clone());
-            (
-                channel
-                    .and_then(|channel| channel.name.clone())
-                    .unwrap_or_default(),
-                parent_name,
-            )
-        };
-        let buttons: Vec<AnyElement> =
-            Self::visible_pages_for(&self.client_state, &self.channel_id, cx)
-                .into_iter()
-                .map(|page| {
-                    let active = self.page == page;
-                    Button::new(
-                        SharedString::from(format!("channel-settings-page-{}", page.title())),
-                        page.title(),
-                        ButtonProps {
-                            variant: if active {
-                                Variant::Soft
-                            } else {
-                                Variant::Plain
-                            },
-                            disabled: active,
-                            horizontal_align: mutualzz_ui::HorizontalAlign::Left,
-                            padding: Some(px(SIDEBAR_BUTTON_PADDING)),
-                            ..crate::components::button::default_props()
-                        },
+    fn identity(
+        &self,
+        channel: &Channel,
+        parent_name: Option<String>,
+        can_open_overview: bool,
+        cx: &App,
+    ) -> AnyElement {
+        let primary_text = cx.theme().typography.colors.primary;
+        let icon = match self.rest.channel_icon_url(channel) {
+            Some(url) => {
+                let radius = px(if channel.has_rounded_icon() {
+                    IDENTITY_ICON_SIZE / 2.0
+                } else {
+                    0.0
+                });
+                div()
+                    .flex()
+                    .flex_none()
+                    .size(px(IDENTITY_ICON_SIZE))
+                    .child(
+                        img(url)
+                            .size_full()
+                            .rounded(radius)
+                            .object_fit(ObjectFit::Cover),
                     )
-                    .start_decorator(Icon::new(page.icon()).weight(Weight::Fill))
-                    .on_click(cx.listener(move |modal, _event, window, cx| {
-                        modal.select_page(page, window, cx)
-                    }))
                     .into_any_element()
-                })
-                .collect();
-        paper(
-            PaperProps {
-                elevation: paper::embossed(5, 0),
-                ..paper::default_props()
+            }
+            None => {
+                let glyph = if channel.channel_type == ChannelType::Category {
+                    Some(Icon::new(IconName::Folder).weight(Weight::Fill))
+                } else {
+                    channel_icon(channel.channel_type)
+                };
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(IDENTITY_ICON_SIZE))
+                    .rounded(px(IDENTITY_ICON_RADIUS))
+                    .bg(primary_text.opacity(IDENTITY_BACKGROUND_ALPHA))
+                    .children(glyph.map(|glyph| icon_slot(IDENTITY_GLYPH_SIZE, glyph)))
+                    .into_any_element()
+            }
+        };
+        let on_click: Option<SettingsAction> = can_open_overview.then(|| {
+            let settings = self.settings.clone();
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                navigate(&settings, "overview", window, cx)
+            }) as SettingsAction
+        });
+        settings_identity_card(
+            SettingsIdentityCardProps {
+                icon,
+                title: div()
+                    .child(channel.name.clone().unwrap_or_default())
+                    .into_any_element(),
+                subtitle: parent_name.map(Into::into),
+                accent_color: None,
+                on_click,
             },
             cx,
         )
-        .border_t_0()
-        .border_l_0()
-        .border_b_0()
-        .flex_col()
-        .flex_none()
-        .justify_between()
-        .w(px(SIDEBAR_WIDTH))
-        .h_full()
-        .py(theme_spacing(5.0))
-        .px(theme_spacing(2.5))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.5))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_baseline()
-                        .typography(TypographyLevel::BodySm)
-                        .child(channel_name)
-                        .children(parent_name.map(|parent| {
-                            div()
-                                .typography(TypographyLevel::BodyXs)
-                                .text_color(accent)
-                                .child(format!(" {parent}"))
-                        })),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(1.25))
-                        .children(buttons),
-                ),
-        )
-        .into_any_element()
     }
-}
-
-pub(crate) fn unsaved_changes_bar(
-    id: &'static str,
-    disabled: bool,
-    on_reset: mutualzz_ui::ModalCloseHandler,
-    on_save: mutualzz_ui::ModalCloseHandler,
-    cx: &App,
-) -> AnyElement {
-    div()
-        .mt_auto()
-        .flex()
-        .justify_center()
-        .w_full()
-        .child(
-            paper(
-                PaperProps {
-                    variant: mutualzz_ui::PaperVariant::Elevation,
-                    elevation: paper::embossed(5, 3),
-                    ..paper::default_props()
-                },
-                cx,
-            )
-            .flex_row()
-            .justify_between()
-            .items_center()
-            .py(theme_spacing(2.0))
-            .px(theme_spacing(4.0))
-            .rounded(px(UNSAVED_BAR_RADIUS))
-            .w_full()
-            .max_w(px(UNSAVED_BAR_MAX_WIDTH))
-            .mx(px(UNSAVED_BAR_SIDE_MARGIN))
-            .child(
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .child(t("space:roles.unsavedChanges")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .gap(px(UNSAVED_BUTTON_GAP))
-                    .child(
-                        Button::new(
-                            SharedString::from(format!("{id}-reset")),
-                            t("common:reset"),
-                            ButtonProps {
-                                color: Color::Danger.into(),
-                                variant: Variant::Plain,
-                                disabled,
-                                ..crate::components::button::default_props()
-                            },
-                        )
-                        .on_click(move |_event, window, cx| on_reset(window, cx)),
-                    )
-                    .child(
-                        Button::new(
-                            SharedString::from(format!("{id}-save")),
-                            t("common:saveChanges"),
-                            ButtonProps {
-                                color: Color::Success.into(),
-                                variant: Variant::Solid,
-                                disabled,
-                                ..crate::components::button::default_props()
-                            },
-                        )
-                        .on_click(move |_event, window, cx| on_save(window, cx)),
-                    ),
-            ),
-        )
-        .into_any_element()
 }
 
 impl Render for ChannelSettingsModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
-        if self.channel(cx).is_none() {
+        let Some(channel) = self.channel(cx).cloned() else {
             cx.emit(ChannelSettingsEvent::Close);
-        }
-        let sidebar = self.sidebar(cx);
-        let page = self.page;
-        let body = match page {
-            ChannelSettingsPage::Overview => self.overview_page(window, cx),
-            ChannelSettingsPage::Permissions => self.permissions_page(window, cx),
-            ChannelSettingsPage::Invites => self.invites_page(window, cx),
+            return div();
         };
-        let content_padding = page != ChannelSettingsPage::Permissions;
-        paper(
-            PaperProps {
-                elevation: paper::embossed(3, 1),
-                surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Modal)),
-                ..paper::default_props()
+        let (categories, parent_name) = {
+            let state = self.client_state.read(cx);
+            (
+                channel_settings_categories(state, &channel),
+                channel
+                    .parent_id
+                    .as_ref()
+                    .and_then(|parent_id| state.channels.get(parent_id))
+                    .and_then(|parent| parent.name.clone()),
+            )
+        };
+        let can_open_overview = resolve_settings_location(&categories, "overview", &[])
+            .is_some_and(|location| location.page.id == "overview");
+        let location = begin_frame(&self.settings, categories, window, cx);
+        let address = location
+            .as_ref()
+            .map(SettingsLocation::address)
+            .unwrap_or_default();
+        if self.opened_address != address {
+            self.opened_address = address;
+            if let Some(location) = &location {
+                self.open_page(location, window, cx);
+            }
+        }
+        let identity = self.identity(&channel, parent_name, can_open_overview, cx);
+        let sections: Vec<AnyElement> = location
+            .iter()
+            .map(|location| match location.page.id {
+                "overview" => self.overview_page(window, cx),
+                "permissions" => self.permissions_page(window, cx),
+                _ => self.invites_page(window, cx),
+            })
+            .collect();
+        let close = cx.weak_entity();
+        let settings = self.settings.clone();
+        let frame = settings_modal_frame(
+            SettingsModalFrameProps {
+                location,
+                identity,
+                footer: Vec::new(),
+                sections,
+                on_close: Rc::new(move |_window, cx| {
+                    let _ = close.update(cx, |_modal, cx| cx.emit(ChannelSettingsEvent::Close));
+                }),
             },
+            &settings,
+            window,
             cx,
-        )
-        .flex_row()
-        .w(viewport.width * MODAL_WIDTH_FRACTION)
-        .h(viewport.height * MODAL_HEIGHT_FRACTION)
-        .rounded(px(MODAL_RADIUS))
-        .overflow_hidden()
-        .child(sidebar)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .h_full()
-                .min_w_0()
-                .overflow_hidden()
-                .child(
-                    paper(
-                        PaperProps {
-                            elevation: paper::embossed(3, 1),
-                            ..paper::default_props()
-                        },
-                        cx,
-                    )
-                    .border_l_0()
-                    .border_t_0()
-                    .rounded_tr(px(MODAL_RADIUS))
-                    .flex_row()
-                    .flex_none()
-                    .justify_between()
-                    .items_center()
-                    .px(theme_spacing(3.0))
-                    .py(theme_spacing(4.0))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::H5)
-                            .font_family(
-                                crate::components::markdown::markdown_renderer::MONOSPACE_FONT,
-                            )
-                            .child(page.title()),
-                    )
-                    .child(
-                        div().mr(px(HEADER_CLOSE_MARGIN)).child(
-                            IconButton::new(
-                                "channel-settings-close",
-                                Icon::new(IconName::X),
-                                IconButtonProps {
-                                    variant: Variant::Plain,
-                                    size: SizeValue::Size(Size::Sm),
-                                    ..icon_button::default_props(cx)
-                                },
-                            )
-                            .on_click(cx.listener(
-                                |_modal, _event, _window, cx| cx.emit(ChannelSettingsEvent::Close),
-                            )),
-                        ),
-                    ),
-                )
-                .child(
-                    paper(
-                        PaperProps {
-                            elevation: paper::embossed(2, 1),
-                            ..paper::default_props()
-                        },
-                        cx,
-                    )
-                    .id("channel-settings-page")
-                    .transition_properties(
-                        &[gpui::TransitionProperty::Background],
-                        mutualzz_ui::QUICK_TRANSITION,
-                        gpui::css_ease,
-                    )
-                    .border_t_0()
-                    .border_l_0()
-                    .border_b_0()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .gap(theme_spacing(1.25))
-                    .when(content_padding, |page_paper| {
-                        page_paper.px(theme_spacing(3.0)).py(theme_spacing(1.0))
-                    })
-                    .overflow_hidden()
-                    .child(body),
-                ),
-        )
-        .children(self.add_overwrite_picker(window, cx))
-        .child(self.topic_emojis.clone())
-        .child(self.topic_toolbar.clone())
+        );
+        div()
+            .child(frame)
+            .children(self.add_overwrite_picker(window, cx))
+            .child(self.topic_emojis.clone())
+            .child(self.topic_toolbar.clone())
     }
 }

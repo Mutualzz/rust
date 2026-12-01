@@ -1,35 +1,88 @@
-use serde::Deserialize;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 use super::{BridgeRole, BridgeSummary};
 
-pub const BRIDGE_LIMIT: usize = 5;
 pub const BRIDGE_MEMBERS_PAGE_SIZE: usize = 30;
 pub const BRIDGE_SERVER_NAME_MAX: usize = 64;
+pub const DEFAULT_VOICE_ROOM: &str = "default";
+pub const BAN_COMMAND_MAX: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgeSettingsTab {
-    Bridges,
-    Discord,
-    Voice,
-    Link,
+static BAN_COMMAND_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:[a-z0-9_.-]+:)?(?:ban|tempban|pardon|unban|ipban|banip|ban-ip|tempbanip|pardon-ip|unbanip|ipunban)(?:\s|$)",
+    )
+    .expect("ban command pattern is valid")
+});
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeServerSettings {
+    pub inventory_sync: bool,
+    pub remote_moderation: bool,
+    pub remote_inventory_edit: bool,
+    pub ban_command: String,
+    pub unban_command: String,
 }
 
-impl BridgeSettingsTab {
-    pub const ALL: [BridgeSettingsTab; 4] = [
-        BridgeSettingsTab::Bridges,
-        BridgeSettingsTab::Discord,
-        BridgeSettingsTab::Voice,
-        BridgeSettingsTab::Link,
-    ];
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeServerSettingsPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inventory_sync: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_moderation: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_inventory_edit: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ban_command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unban_command: Option<String>,
+}
 
-    pub fn key(self) -> &'static str {
-        match self {
-            BridgeSettingsTab::Bridges => "bridges",
-            BridgeSettingsTab::Discord => "discord",
-            BridgeSettingsTab::Voice => "voice",
-            BridgeSettingsTab::Link => "link",
+impl BridgeServerSettingsPatch {
+    pub fn apply(&self, settings: &BridgeServerSettings) -> BridgeServerSettings {
+        BridgeServerSettings {
+            inventory_sync: self.inventory_sync.unwrap_or(settings.inventory_sync),
+            remote_moderation: self.remote_moderation.unwrap_or(settings.remote_moderation),
+            remote_inventory_edit: self
+                .remote_inventory_edit
+                .unwrap_or(settings.remote_inventory_edit),
+            ban_command: self
+                .ban_command
+                .clone()
+                .unwrap_or_else(|| settings.ban_command.clone()),
+            unban_command: self
+                .unban_command
+                .clone()
+                .unwrap_or_else(|| settings.unban_command.clone()),
         }
     }
+}
+
+pub fn ban_command_error(command: &str) -> Option<&'static str> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Some("Too small: expected string to have >=1 characters");
+    }
+    if trimmed.chars().count() > BAN_COMMAND_MAX {
+        return Some("Too big: expected string to have <=200 characters");
+    }
+    if trimmed
+        .chars()
+        .any(|character| character.is_control() || character == '§')
+    {
+        return Some("The command can't contain control characters or §");
+    }
+    if !trimmed.contains("{name}") {
+        return Some("The command must contain {name}");
+    }
+    if !BAN_COMMAND_PATTERN.is_match(trimmed) {
+        return Some("The command must start with a ban or unban command");
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -41,6 +94,10 @@ pub struct BridgeSettingsServer {
     pub display_name: Option<String>,
     #[serde(default)]
     pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub own_token: bool,
+    #[serde(default)]
+    pub settings: Option<BridgeServerSettings>,
 }
 
 impl BridgeSettingsServer {
@@ -108,16 +165,35 @@ pub struct SpaceBridgeDetail {
 }
 
 impl SpaceBridgeDetail {
-    pub fn is_member(&self) -> bool {
-        self.bridge.role == Some(BridgeRole::Member)
-    }
-
-    pub fn server_label(&self, server_id: &str) -> String {
+    pub fn server(&self, server_id: &str) -> Option<&BridgeSettingsServer> {
         self.servers
             .iter()
             .find(|server| server.server_id == server_id)
+    }
+
+    pub fn server_label(&self, server_id: &str) -> String {
+        self.server(server_id)
             .map(BridgeSettingsServer::label)
             .unwrap_or_else(|| server_id.to_owned())
+    }
+
+    pub fn is_server_online(&self, server_id: &str) -> bool {
+        self.connected_servers
+            .iter()
+            .any(|connected| connected == server_id)
+    }
+
+    pub fn discord_binding_for(&self, server_id: &str) -> Option<&BridgeDiscordBinding> {
+        self.discord_bindings
+            .iter()
+            .find(|binding| binding.server_id == server_id)
+    }
+
+    pub fn voice_bindings_for(&self, server_id: &str) -> Vec<&BridgeVoiceBinding> {
+        self.voice_bindings
+            .iter()
+            .filter(|binding| binding.server_id == server_id)
+            .collect()
     }
 
     pub fn known_server_ids(&self) -> Vec<String> {
@@ -248,10 +324,6 @@ pub fn is_discord_snowflake(value: &str) -> bool {
     digit_count_between(value, 17, 20)
 }
 
-pub fn looks_like_discord_snowflake(value: &str) -> bool {
-    digit_count_between(value, 16, 22)
-}
-
 pub fn strip_whitespace(value: &str) -> String {
     value
         .chars()
@@ -344,6 +416,10 @@ pub fn link_code_command(code: &str) -> String {
     format!("/mzlink {code}")
 }
 
+pub fn setup_code_command(code: &str) -> String {
+    format!("/mzsetup {code}")
+}
+
 pub fn sanitize_server_id(value: &str) -> String {
     value
         .to_lowercase()
@@ -373,21 +449,12 @@ pub fn plugin_config_template_yaml(server_id: &str) -> String {
     format!("hubUrl: ws://localhost:3015\ntoken: YOUR_TOKEN_HERE\nserverId: {server_id}\n")
 }
 
-pub fn select_bridge<'list>(
-    bridges: &'list [SpaceBridgeDetail],
-    selected_id: Option<&str>,
-) -> Option<&'list SpaceBridgeDetail> {
-    selected_id
-        .and_then(|selected_id| {
-            bridges
-                .iter()
-                .find(|bridge| bridge.bridge.id == selected_id)
-        })
-        .or_else(|| bridges.first())
-}
-
-pub fn owned_bridge_count(bridges: &[SpaceBridgeDetail]) -> usize {
-    bridges.iter().filter(|bridge| !bridge.is_member()).count()
+pub fn voice_room_label(name: &str, channel: &str) -> String {
+    if name == DEFAULT_VOICE_ROOM {
+        format!("#{channel}")
+    } else {
+        format!("{name} → #{channel}")
+    }
 }
 
 #[cfg(test)]
@@ -395,30 +462,36 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn detail(id: &str, role: &str) -> SpaceBridgeDetail {
+    fn detail(id: &str) -> SpaceBridgeDetail {
         serde_json::from_value(json!({
             "id": id,
             "spaceId": "space",
             "name": "Survival",
             "status": 0,
-            "role": role,
+            "role": "admin",
             "createdAt": "2026-11-24T10:00:00.000Z",
             "hubConnected": true,
             "connectedServers": ["lobby", "survival"],
             "servers": [{ "id": "1", "serverId": "survival", "displayName": " Main ", "lastSeenAt": null }],
             "discordBindings": [{ "id": "2", "serverId": "creative", "guildId": "g", "channelId": "c", "hasWebhook": true }],
-            "voiceBindings": [],
+            "voiceBindings": [
+                { "id": "4", "serverId": "survival", "name": "default", "spaceId": "s", "channelId": "v1" },
+                { "id": "5", "serverId": "lobby", "name": "pvp", "spaceId": "s", "channelId": "v2" }
+            ],
             "tokens": [{ "id": "3", "name": "default", "tokenPrefix": "abc", "lastUsedAt": null, "createdAt": "2026-11-24T10:00:00.000Z" }]
         }))
         .unwrap()
     }
 
     #[test]
+    fn setup_command_matches_the_plugin_command() {
+        assert_eq!(setup_code_command("ABC234"), "/mzsetup ABC234");
+    }
+
+    #[test]
     fn discord_snowflake_checks_match_electron() {
         assert!(is_discord_snowflake(" 123456789012345678 "));
         assert!(!is_discord_snowflake("1234567890123456"));
-        assert!(looks_like_discord_snowflake("1234567890123456"));
-        assert!(!looks_like_discord_snowflake("survival"));
         assert_eq!(strip_whitespace(" 12 34	5 "), "12345");
     }
 
@@ -429,7 +502,7 @@ mod tests {
 
     #[test]
     fn detail_parses_and_collects_known_servers_once() {
-        let bridge = detail("1", "admin");
+        let bridge = detail("1");
         assert_eq!(
             bridge.known_server_ids(),
             vec!["survival", "lobby", "creative"]
@@ -440,11 +513,22 @@ mod tests {
     }
 
     #[test]
-    fn selection_falls_back_to_the_first_bridge() {
-        let bridges = [detail("1", "admin"), detail("2", "member")];
-        assert_eq!(select_bridge(&bridges, Some("2")).unwrap().bridge.id, "2");
-        assert_eq!(select_bridge(&bridges, Some("9")).unwrap().bridge.id, "1");
-        assert_eq!(owned_bridge_count(&bridges), 1);
+    fn bindings_and_status_are_looked_up_per_server() {
+        let bridge = detail("1");
+        assert!(bridge.is_server_online("lobby"));
+        assert!(!bridge.is_server_online("creative"));
+        assert_eq!(bridge.discord_binding_for("creative").unwrap().id, "2");
+        assert!(bridge.discord_binding_for("survival").is_none());
+        let lobby_rooms = bridge.voice_bindings_for("lobby");
+        assert_eq!(lobby_rooms.len(), 1);
+        assert_eq!(lobby_rooms[0].name, "pvp");
+        assert!(bridge.server("lobby").is_none());
+    }
+
+    #[test]
+    fn voice_room_label_hides_the_default_room_name() {
+        assert_eq!(voice_room_label("default", "general"), "#general");
+        assert_eq!(voice_room_label("pvp", "arena"), "pvp → #arena");
     }
 
     #[test]
@@ -479,5 +563,66 @@ mod tests {
         assert_eq!(member.display_name(), "Steve");
         member.username = "steve".to_owned();
         assert_eq!(member.display_name(), "steve");
+    }
+
+    #[test]
+    fn ban_commands_follow_the_server_rules() {
+        assert_eq!(ban_command_error("ban {name} {reason}"), None);
+        assert_eq!(
+            ban_command_error("litebans:tempban {name} 7d {reason}"),
+            None
+        );
+        assert_eq!(ban_command_error("PARDON {name}"), None);
+        assert_eq!(
+            ban_command_error("op {name}"),
+            Some("The command must start with a ban or unban command")
+        );
+        assert_eq!(
+            ban_command_error("banana {name}"),
+            Some("The command must start with a ban or unban command")
+        );
+        assert_eq!(
+            ban_command_error("ban steve"),
+            Some("The command must contain {name}")
+        );
+        assert_eq!(
+            ban_command_error("ban {name} §c"),
+            Some("The command can't contain control characters or §")
+        );
+    }
+
+    #[test]
+    fn settings_patch_only_sends_and_overrides_what_changed() {
+        let settings = BridgeServerSettings {
+            inventory_sync: true,
+            remote_moderation: false,
+            remote_inventory_edit: false,
+            ban_command: "ban {name} {reason}".to_owned(),
+            unban_command: "pardon {name}".to_owned(),
+        };
+        let patch = BridgeServerSettingsPatch {
+            remote_moderation: Some(true),
+            ..BridgeServerSettingsPatch::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&patch).expect("patch serializes"),
+            json!({ "remoteModeration": true })
+        );
+        let applied = patch.apply(&settings);
+        assert!(applied.remote_moderation);
+        assert!(applied.inventory_sync);
+        assert_eq!(applied.ban_command, settings.ban_command);
+    }
+
+    #[test]
+    fn server_settings_decode_from_the_bridge_detail() {
+        let server: BridgeSettingsServer = serde_json::from_str(
+            r#"{"id":"1","serverId":"survival","settings":{"inventorySync":true,"remoteModeration":false,"remoteInventoryEdit":true,"banCommand":"ban {name} {reason}","unbanCommand":"pardon {name}"}}"#,
+        )
+        .expect("server decodes");
+        let settings = server.settings.expect("settings are present");
+        assert!(settings.inventory_sync);
+        assert!(settings.remote_inventory_edit);
+        assert_eq!(settings.unban_command, "pardon {name}");
     }
 }

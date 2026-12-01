@@ -1,11 +1,7 @@
-use mutualzz_i18n::{t, t_count};
 use std::time::Instant;
 
-use gpui::{
-    AnyElement, App, Context, FontWeight, MouseButton, Point, Rgba, SharedString, Window, div,
-    prelude::*, px,
-};
-use gpui_phosphor::{Icon, IconName, Weight};
+use gpui::{AnyElement, App, Context, Point, Rgba, SharedString, Window, div, prelude::*, px};
+use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
 use mutualzz_client::permissions::{
     PERMISSION_ADMINISTRATOR, PERMISSION_MANAGE_ROLES, has_permission,
@@ -14,45 +10,23 @@ use mutualzz_client::roles::{
     RoleDraft, RoleHierarchy, RoleReorder, filter_roles, position_ceiling, reorder_roles_from_drag,
     roles_by_hierarchy,
 };
+use mutualzz_i18n::t;
 use mutualzz_protocol::Role;
-use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, DividerColor, DividerProps, IconButton, IconButtonProps,
-    Input, InputProps, StyledTypography, Tooltip, TooltipProps, icon_slot,
-};
-use mutualzz_ui_core::{
-    Color, Size, SizeValue, TypographyColor, TypographyLevel, Variant, dynamic_elevation,
-    theme_spacing, with_alpha,
-};
+use mutualzz_ui::{ActiveTheme, Button, ButtonProps, Input, InputProps, StyledTypography};
+use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 
-use super::{SpaceSettingsEvent, SpaceSettingsModal};
-use crate::components::icon_button;
+use super::SpaceSettingsModal;
+use super::role_row::{RoleRowKind, RoleRowPlace};
+use crate::components::settings::settings_card::flush_settings_card;
 use crate::components::sortable::{DropAnimation, SortableAxis, SortableList, pointer_capture};
 
-const ROLE_DRAG_WIDTH: f32 = 28.0;
-const ROLE_MEMBERS_WIDTH: f32 = 128.0;
-const ROLE_ACTIONS_WIDTH: f32 = 104.0;
-const ROW_HOVER_ELEVATION: i8 = 5;
-const ROW_HOVER_ALPHA: u8 = 50;
-const LIST_DIVIDER_OPACITY: f32 = 0.25;
-const SHIELD_SIZE: f32 = 16.0;
-const MEMBER_ICON_SIZE: f32 = 14.0;
-const ACTION_PADDING: f32 = 8.0;
-const DRAG_ICON_SIZE: f32 = 18.0;
-const DRAG_OPACITY: f32 = 0.6;
-const DRAG_DISABLED_OPACITY: f32 = 0.35;
 const DRAGGING_OPACITY: f32 = 0.5;
 const DRAG_ACTIVATION_DISTANCE: f32 = 8.0;
-pub(super) const LOCK_OPACITY: f32 = 0.55;
-const LOCK_SIZE: f32 = 18.0;
-const EVERYONE_BUTTON_SIZE: f32 = 20.0;
-const EVERYONE_ICON_SIZE: f32 = 16.0;
-const EMPTY_PADDING_Y: f32 = 64.0;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RoleTab {
     Display,
     Permissions,
-    ManageMembers,
+    Members,
 }
 
 pub(super) fn role_sortable() -> SortableList {
@@ -72,30 +46,6 @@ pub(super) fn role_color(role: &Role) -> Option<gpui::Hsla> {
         .as_deref()
         .and_then(|color| Rgba::try_from(color).ok())
         .map(gpui::Hsla::from)
-}
-
-pub(super) fn lock_icon(id: SharedString, size: f32) -> AnyElement {
-    Tooltip::new(
-        id,
-        TooltipProps {
-            placement: mutualzz_ui::TooltipPlacement::Top,
-            ..crate::components::tooltip::props(t("space:roles.hierarchy.cantReorder"))
-        },
-    )
-    .child(
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .opacity(LOCK_OPACITY)
-            .child(
-                Icon::new(IconName::Lock)
-                    .weight(Weight::Fill)
-                    .size(px(size)),
-            ),
-    )
-    .into_any_element()
 }
 
 impl SpaceSettingsModal {
@@ -223,15 +173,6 @@ impl SpaceSettingsModal {
             .collect()
     }
 
-    pub(super) fn members_with_role(&self, role_id: &str, cx: &App) -> usize {
-        self.client_state
-            .read(cx)
-            .known_space_members(&self.space_id)
-            .iter()
-            .filter(|member| member.role_ids.iter().any(|id| id == role_id))
-            .count()
-    }
-
     pub(super) fn select_role(
         &mut self,
         role_id: Option<String>,
@@ -253,6 +194,12 @@ impl SpaceSettingsModal {
             };
         self.role_base = role.as_ref().map(RoleDraft::from_role);
         self.role_draft = self.role_base.clone();
+        self.role_member_query = String::new();
+        self.role_member_search_task = None;
+        self.settings
+            .read(cx)
+            .scroll()
+            .set_offset(gpui::point(px(0.0), px(0.0)));
         let name = role.map(|role| role.name).unwrap_or_default();
         self.role_name
             .update(cx, |input, cx| input.set_content(name, window, cx));
@@ -394,268 +341,10 @@ impl SpaceSettingsModal {
         .detach();
     }
 
-    fn role_columns(
-        drag_column: Option<AnyElement>,
-        name: AnyElement,
-        members: AnyElement,
-        actions: AnyElement,
-    ) -> gpui::Div {
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .w_full()
-            .gap(theme_spacing(5.0))
-            .children(drag_column.map(|column| {
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .w(px(ROLE_DRAG_WIDTH))
-                    .child(column)
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap(theme_spacing(2.5))
-                    .child(name),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_none()
-                    .items_center()
-                    .gap(theme_spacing(1.25))
-                    .w(px(ROLE_MEMBERS_WIDTH))
-                    .child(members),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_none()
-                    .justify_end()
-                    .gap(theme_spacing(2.0))
-                    .w(px(ROLE_ACTIONS_WIDTH))
-                    .child(actions),
-            )
-    }
-
-    fn role_row(
-        &self,
-        role: &Role,
-        last: bool,
-        drag: Option<bool>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let hover = with_alpha(
-            dynamic_elevation(theme.colors.surface.solid(), ROW_HOVER_ELEVATION),
-            ROW_HOVER_ALPHA,
-        );
-        let role_id = role.id.clone();
-        let members = self.members_with_role(&role.id, cx);
-        let drag_column = drag.map(|sortable| {
-            if sortable {
-                let drag_role = role.id.clone();
-                Tooltip::new(
-                    SharedString::from(format!("role-drag-tooltip-{}", role.id)),
-                    TooltipProps {
-                        placement: mutualzz_ui::TooltipPlacement::Top,
-                        ..crate::components::tooltip::props(t(
-                            "space:roles.hierarchy.dragToReorder",
-                        ))
-                    },
-                )
-                .child(
-                    div()
-                        .id(SharedString::from(format!("role-drag-{}", role.id)))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_grab()
-                        .opacity(if self.reordering_roles {
-                            DRAG_DISABLED_OPACITY
-                        } else {
-                            DRAG_OPACITY
-                        })
-                        .hover(|style| style.opacity(1.0))
-                        .on_click(|_event, _window, cx| cx.stop_propagation())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |modal, event: &gpui::MouseDownEvent, _window, cx| {
-                                cx.stop_propagation();
-                                modal.begin_role_drag(&drag_role, event.position, cx);
-                            }),
-                        )
-                        .child(icon_slot(
-                            DRAG_ICON_SIZE,
-                            Icon::new(IconName::DotsSixVertical).weight(Weight::Bold),
-                        )),
-                )
-                .into_any_element()
-            } else {
-                lock_icon(
-                    SharedString::from(format!("role-lock-{}", role.id)),
-                    LOCK_SIZE,
-                )
-            }
-        });
-        let name = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(2.5))
-            .min_w_0()
-            .w_full()
-            .child(
-                icon_slot(
-                    SHIELD_SIZE,
-                    Icon::new(IconName::Shield).weight(Weight::Fill),
-                )
-                .when_some(role_color(role), |slot, color| slot.text_color(color)),
-            )
-            .child(
-                div()
-                    .typography(TypographyLevel::LabelSm)
-                    .font_weight(FontWeight::BOLD)
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(role.name.clone()),
-            )
-            .into_any_element();
-        let member_count = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(0.5))
-            .child(
-                div()
-                    .typography(TypographyLevel::LabelSm)
-                    .child(members.to_string()),
-            )
-            .child(icon_slot(MEMBER_ICON_SIZE, Icon::new(IconName::User)))
-            .into_any_element();
-        let edit_role = role.id.clone();
-        let delete_role = role.id.clone();
-        let delete_name = role.name.clone();
-        let actions = div()
-            .flex()
-            .flex_row()
-            .gap(theme_spacing(2.0))
-            .child(
-                Tooltip::new(
-                    SharedString::from(format!("role-edit-tooltip-{}", role.id)),
-                    TooltipProps {
-                        placement: mutualzz_ui::TooltipPlacement::Top,
-                        ..crate::components::tooltip::props(t("settings:account.edit"))
-                    },
-                )
-                .child(
-                    IconButton::new(
-                        SharedString::from(format!("role-edit-{}", role.id)),
-                        Icon::new(IconName::Pencil).weight(Weight::Fill),
-                        IconButtonProps {
-                            variant: Variant::Soft,
-                            size: SizeValue::Size(Size::Sm),
-                            padding: px(ACTION_PADDING),
-                            ..icon_button::default_props(cx)
-                        },
-                    )
-                    .on_click(cx.listener(move |modal, _event, window, cx| {
-                        cx.stop_propagation();
-                        modal.select_role(Some(edit_role.clone()), window, cx)
-                    })),
-                ),
-            )
-            .child(
-                Tooltip::new(
-                    SharedString::from(format!("role-delete-tooltip-{}", role.id)),
-                    TooltipProps {
-                        placement: mutualzz_ui::TooltipPlacement::Top,
-                        ..crate::components::tooltip::props(t("settings:expressions.delete"))
-                    },
-                )
-                .child(
-                    IconButton::new(
-                        SharedString::from(format!("role-delete-{}", role.id)),
-                        Icon::new(IconName::Trash).weight(Weight::Fill),
-                        IconButtonProps {
-                            variant: Variant::Soft,
-                            color: Color::Danger.into(),
-                            size: SizeValue::Size(Size::Sm),
-                            padding: px(ACTION_PADDING),
-                            ..icon_button::default_props(cx)
-                        },
-                    )
-                    .on_click(cx.listener(
-                        move |_modal, _event, _window, cx| {
-                            cx.stop_propagation();
-                            cx.emit(SpaceSettingsEvent::DeleteRole {
-                                role_id: delete_role.clone(),
-                                role_name: delete_name.clone(),
-                            })
-                        },
-                    )),
-                ),
-            )
-            .into_any_element();
-        let open_role = role.id.clone();
-        let menu_role = role.id.clone();
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id(SharedString::from(format!("role-row-{role_id}")))
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .items_center()
-                    .gap(theme_spacing(2.0))
-                    .p(theme_spacing(2.5))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(hover))
-                    .on_click(cx.listener(move |modal, _event, window, cx| {
-                        modal.select_role(Some(open_role.clone()), window, cx)
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |_modal, event: &gpui::MouseDownEvent, _window, cx| {
-                            cx.stop_propagation();
-                            cx.emit(SpaceSettingsEvent::RoleMenu {
-                                role_id: menu_role.clone(),
-                                position: event.position,
-                            })
-                        }),
-                    )
-                    .child(Self::role_columns(drag_column, name, member_count, actions)),
-            )
-            .when(!last, |column| {
-                column.child(
-                    mutualzz_ui::divider(
-                        DividerProps {
-                            line_color: DividerColor::Typography(TypographyColor::Muted),
-                            ..DividerProps::default()
-                        },
-                        cx,
-                    )
-                    .opacity(LIST_DIVIDER_OPACITY),
-                )
-            })
-            .into_any_element()
-    }
-
     pub(super) fn roles_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        if self.current_role.is_some() {
-            return self.role_edit_page(window, cx);
+        self.ensure_member_counts(cx);
+        if let Some(page) = self.role_edit_page(window, cx) {
+            return page;
         }
         let muted = cx.theme().typography.colors.muted;
         let Some(view) = self.role_hierarchy_view(cx) else {
@@ -670,133 +359,56 @@ impl SpaceSettingsModal {
         let visible_count = visible_fixed.len() + visible_reorderable.len();
         let can_drag = view.can_reorder && !is_searching && !self.reordering_roles;
         let fixed_count = visible_fixed.len();
-        let reorderable_count = visible_reorderable.len();
+        let everyone = view.everyone.as_ref().filter(|_role| !is_searching);
+        let place = |index: usize| RoleRowPlace {
+            first: index == 0,
+            last: everyone.is_none() && index + 1 == visible_count,
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         for (index, role) in visible_fixed.into_iter().enumerate() {
-            let last = reorderable_count == 0 && index + 1 == fixed_count;
-            rows.push(self.role_row(role, last, can_drag.then_some(false), cx));
+            rows.push(self.role_row(role, place(index), RoleRowKind::Locked, cx));
         }
+        let reorderable_kind = if can_drag {
+            RoleRowKind::Sortable
+        } else {
+            RoleRowKind::Plain
+        };
         let mut reorderable_rows: Vec<AnyElement> = Vec::new();
         for (index, role) in visible_reorderable.iter().enumerate() {
-            let last = index + 1 == reorderable_count;
-            reorderable_rows.push(self.role_row(role, last, can_drag.then_some(true), cx));
+            reorderable_rows.push(self.role_row(
+                role,
+                place(fixed_count + index),
+                reorderable_kind,
+                cx,
+            ));
         }
         if can_drag {
             rows.extend(self.sortable_role_rows(&visible_reorderable, reorderable_rows));
         } else {
             rows.extend(reorderable_rows);
         }
+        if let Some(everyone) = everyone {
+            let place = RoleRowPlace {
+                first: false,
+                last: true,
+            };
+            rows.push(self.role_row(everyone, place, RoleRowKind::Plain, cx));
+        }
         let drag_layers = self.role_drag_layers(cx);
-        let everyone = view.everyone.as_ref().map(|everyone| {
-            let everyone_id = everyone.id.clone();
-            div().mx(theme_spacing(20.0)).flex().flex_col().child(
-                Button::new(
-                    "space-roles-everyone",
-                    "",
-                    ButtonProps {
-                        variant: Variant::Soft,
-                        horizontal_align: mutualzz_ui::HorizontalAlign::Left,
-                        size: SizeValue::Pixels(EVERYONE_BUTTON_SIZE),
-                        ..crate::components::button::default_props()
-                    },
-                )
-                .content(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_1()
-                        .items_center()
-                        .gap(theme_spacing(2.0))
-                        .child(icon_slot(
-                            EVERYONE_ICON_SIZE,
-                            Icon::new(IconName::UsersFour).weight(Weight::Fill),
-                        ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .items_start()
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::LabelSm)
-                                        .font_weight(FontWeight::BOLD)
-                                        .child(t("space:roles.defaultPermissions")),
-                                )
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::LabelXs)
-                                        .child(t("space:roles.everyoneSubtitle")),
-                                ),
-                        )
-                        .child(div().ml_auto().child(icon_slot(
-                            EVERYONE_ICON_SIZE,
-                            Icon::new(IconName::ArrowRight),
-                        ))),
-                )
-                .on_click(cx.listener(move |modal, _event, window, cx| {
-                    modal.select_role(Some(everyone_id.clone()), window, cx)
-                })),
-            )
-        });
-        let header = (visible_count > 0).then(|| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme_spacing(2.0))
-                .px(theme_spacing(2.5))
-                .child(Self::role_columns(
-                    can_drag.then(|| div().into_any_element()),
-                    div()
-                        .child(t_count(
-                            "space:roles.listTitle",
-                            (visible_count) as i64,
-                            &[],
-                        ))
-                        .into_any_element(),
-                    div()
-                        .child(t("space:roles.membersColumn"))
-                        .into_any_element(),
-                    div()
-                        .child(t("space:roles.actionsColumn"))
-                        .into_any_element(),
-                ))
-                .when(can_drag, |column| {
-                    column.child(
-                        div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(muted)
-                            .child(t("space:roles.hierarchyHint")),
-                    )
-                })
-                .child(
-                    mutualzz_ui::divider(
-                        DividerProps {
-                            line_color: DividerColor::Typography(TypographyColor::Muted),
-                            ..DividerProps::default()
-                        },
-                        cx,
-                    )
-                    .opacity(LIST_DIVIDER_OPACITY),
-                )
-        });
         div()
             .relative()
             .flex()
             .flex_col()
-            .px(theme_spacing(3.0))
-            .pt(theme_spacing(2.5))
-            .gap(theme_spacing(10.0))
+            .gap(theme_spacing(3.0))
             .children(drag_layers)
-            .children(everyone)
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .flex_1()
                     .items_center()
-                    .gap(theme_spacing(2.0))
+                    .gap(theme_spacing(3.0))
                     .child(
-                        div().flex_1().child(
+                        div().flex_1().min_w_0().child(
                             Input::new(
                                 "space-roles-search",
                                 &self.role_search,
@@ -809,42 +421,47 @@ impl SpaceSettingsModal {
                         ),
                     )
                     .child(
-                        Button::new(
-                            "space-roles-create",
-                            t("space:actions.createRole"),
-                            ButtonProps {
-                                color: Color::Primary.into(),
-                                disabled: self.creating_role,
-                                ..crate::components::button::default_props()
-                            },
-                        )
-                        .on_click(
-                            cx.listener(|modal, _event, window, cx| modal.create_role(window, cx)),
+                        div().flex_none().child(
+                            Button::new(
+                                "space-roles-create",
+                                t("space:actions.createRole"),
+                                ButtonProps {
+                                    color: Color::Primary.into(),
+                                    disabled: self.creating_role,
+                                    ..crate::components::button::default_props()
+                                },
+                            )
+                            .on_click(cx.listener(
+                                |modal, _event, window, cx| modal.create_role(window, cx),
+                            )),
                         ),
                     ),
             )
+            .when(view.can_reorder, |column| {
+                column.child(
+                    div()
+                        .typography(TypographyLevel::BodyXs)
+                        .text_color(muted)
+                        .child(t("space:roles.hierarchyHint")),
+                )
+            })
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .children(header)
-                    .when(visible_count == 0, |column| {
-                        column.child(
+                flush_settings_card(cx)
+                    .when(visible_count == 0, |card| {
+                        card.child(
                             div()
-                                .flex()
-                                .justify_center()
-                                .items_center()
-                                .py(px(EMPTY_PADDING_Y))
-                                .child(div().text_center().text_color(muted).child(
-                                    if is_searching {
-                                        t("space:roles.emptySearch")
-                                    } else {
-                                        t("space:roles.empty")
-                                    },
-                                )),
+                                .typography(TypographyLevel::BodySm)
+                                .text_color(muted)
+                                .text_center()
+                                .py(theme_spacing(8.0))
+                                .child(if is_searching {
+                                    t("space:roles.emptySearch")
+                                } else {
+                                    t("space:roles.empty")
+                                }),
                         )
                     })
-                    .child(div().flex().flex_col().justify_center().children(rows)),
+                    .children(rows),
             )
             .into_any_element()
     }

@@ -402,7 +402,7 @@ impl Render for AccountMenu {
                 false,
                 move |chat, window, cx| {
                     chat.navigate(
-                        mutualzz_client::navigation::AppRoute::UserProfile(username.clone()),
+                        mutualzz_client::navigation::AppRoute::UserProfile(username.clone(), None),
                         window,
                         cx,
                     );
@@ -416,7 +416,7 @@ impl Render for AccountMenu {
                 false,
                 |chat, window, cx| {
                     chat.navigate(
-                        mutualzz_client::navigation::AppRoute::ProfileEditor,
+                        mutualzz_client::navigation::AppRoute::ProfileEditor(None),
                         window,
                         cx,
                     );

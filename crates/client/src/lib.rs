@@ -1,10 +1,12 @@
 pub mod account;
+pub mod app_url;
 pub mod applications;
 pub mod auth;
 pub mod avatar;
 pub mod bridges;
 pub mod channel_order;
 pub mod channel_overwrites;
+pub mod channel_suggestions;
 pub mod chat_attachments;
 pub mod custom_status;
 pub mod date_format;
@@ -19,16 +21,19 @@ mod gateway;
 pub mod inbox;
 pub mod inbox_mentions;
 pub mod keyboard_shortcuts;
+pub mod link_resolver;
 pub mod links;
 pub mod lyrics;
 pub mod markdown;
 pub mod member_access;
 mod member_list;
 pub mod mentions;
+pub mod message_preview;
 pub mod message_search;
 mod messages;
 mod mode;
 pub mod navigation;
+pub mod onboarding;
 pub mod permission_groups;
 pub mod permissions;
 pub mod post_comments;
@@ -37,17 +42,21 @@ mod preferences;
 pub mod presence;
 pub mod profile;
 pub mod query;
+pub mod quick_switcher;
 pub mod recent_activity;
 pub mod reminders;
 mod rest;
+pub mod role_members;
 pub mod roles;
 pub mod settings;
 mod snowflake;
+pub mod space_flags;
 pub mod staff;
 mod state;
 pub mod support;
 pub mod theme_adaptation;
 pub mod theme_creator;
+pub mod timestamp_text;
 pub mod voice;
 
 pub use gateway::{ConnectionStatus, GatewayCommand, GatewayEvent, run_gateway};
@@ -61,15 +70,15 @@ pub use messages::{
 };
 pub use mode::ModeKey;
 pub use preferences::{
-    CHAT_FONT_SCALE_MAX, CHAT_FONT_SCALE_MIN, CHAT_FONT_SCALE_STEP, IDLE_THRESHOLD_OPTIONS,
-    MESSAGE_DISPLAY_OPTIONS, MessagePreferences, NotificationPreferences, PRIVACY_OPTIONS,
-    PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS, favorite_emoji_key,
-    parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
+    CHAT_FONT_SCALE_MAX, CHAT_FONT_SCALE_MIN, CHAT_FONT_SCALE_STEP, DEFAULT_IDLE_THRESHOLD_MINUTES,
+    IDLE_THRESHOLD_MINUTES, MESSAGE_DISPLAY_OPTIONS, MessagePreferences, NotificationPreferences,
+    PRIVACY_OPTIONS, PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS,
+    favorite_emoji_key, parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
 };
 pub use rest::{
     AvatarFile, Changelog, CreateChannelRequest, DefaultAvatarVersion, FriendRequestError,
-    GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, MeSession, ProfileFetch,
-    ProfileVersion, RestClient, RestError, RestFieldError, ScheduledMessageRequest,
+    GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, LoginOutcome, MeSession,
+    ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError, ScheduledMessageRequest,
     SpaceIconChange, UpdateSpaceProfileRequest, UploadProgress, UploadedFont, login, rest_error,
     rest_message,
 };

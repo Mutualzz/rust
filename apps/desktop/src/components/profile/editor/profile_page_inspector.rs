@@ -235,11 +235,11 @@ fn profile_tab(
         .as_deref()
         .filter(|banner| !banner.is_empty())
         .map(|banner| {
-            rest.profile_banner_url_sized(
+            rest.profile_banner_url(
                 owner_id,
                 banner,
                 BANNER_PREVIEW_SIZE,
-                banner.starts_with("a_"),
+                !mutualzz_ui::reduced_motion(),
             )
         });
     let banner_value = draft
@@ -247,26 +247,57 @@ fn profile_tab(
         .clone()
         .filter(|banner| !is_hash(banner))
         .unwrap_or_default();
-    let mut cards = vec![
+    let space_section =
+        crate::components::profile::editor::profile_space_fields_panel::profile_space_fields_panel(
+            state, draft, cx,
+        );
+    let in_space = state.read(cx).selected_space_id.is_some();
+    let (bio_max_length, allow_banner_url) = if in_space {
+        (
+            crate::components::profile::editor::utils::space_profile_draft::SPACE_BIO_MAX_LENGTH,
+            false,
+        )
+    } else {
+        (BIO_MAX_LENGTH, true)
+    };
+    let pronouns_input = if in_space {
+        draft_input(
+            state,
+            "page-pronouns",
+            draft.pronouns.clone(),
+            &t("settings:profile.editor.pronounsPlaceholder"),
+            |draft, text| {
+                let units: Vec<u16> = text
+                    .encode_utf16()
+                    .take(crate::components::profile::editor::utils::space_profile_draft::SPACE_PRONOUNS_MAX_LENGTH)
+                    .collect();
+                draft.pronouns = String::from_utf16_lossy(&units);
+            },
+        )
+    } else {
+        draft_input(
+            state,
+            "page-pronouns",
+            draft.pronouns.clone(),
+            &t("settings:profile.editor.pronounsPlaceholder"),
+            |draft, text| {
+                let units: Vec<u16> = text.encode_utf16().take(PRONOUNS_MAX_LENGTH).collect();
+                draft.pronouns = String::from_utf16_lossy(&units);
+            },
+        )
+    };
+    let mut cards: Vec<AnyElement> = space_section.into_iter().collect();
+    cards.extend([
         setting_card(cx)
             .child(inspector_field_label(t("settings:profile.editor.pronouns")))
-            .child(draft_input(
-                state,
-                "page-pronouns",
-                draft.pronouns.clone(),
-                &t("settings:profile.editor.pronounsPlaceholder"),
-                |draft, text| {
-                    let units: Vec<u16> = text.encode_utf16().take(PRONOUNS_MAX_LENGTH).collect();
-                    draft.pronouns = String::from_utf16_lossy(&units);
-                },
-            ))
+            .child(pronouns_input)
             .child(inspector_field_label(t("settings:profile.editor.bio")))
             .child(profile_markdown_field(
                 MarkdownFieldProps {
                     id: "page-bio".into(),
                     value: draft.bio.clone(),
                     placeholder: t("settings:profile.editor.bioPlaceholder").into(),
-                    max_length: Some(BIO_MAX_LENGTH),
+                    max_length: Some(bio_max_length),
                 },
                 &rest,
                 move |bio, _window, cx| {
@@ -292,17 +323,19 @@ fn profile_tab(
                         focus_y: (banner_focus / 100.0) as f32,
                     })
             }))
-            .child(draft_input(
-                state,
-                "page-banner-url",
-                banner_value,
-                &if draft.banner.is_some() {
-                    t("settings:profile.inspector.imageUploaded")
-                } else {
-                    t("settings:profile.inspector.pasteImageUrl")
-                },
-                |draft, text| draft.banner = (!text.is_empty()).then_some(text),
-            ))
+            .when(allow_banner_url, |card| {
+                card.child(draft_input(
+                    state,
+                    "page-banner-url",
+                    banner_value,
+                    &if draft.banner.is_some() {
+                        t("settings:profile.inspector.imageUploaded")
+                    } else {
+                        t("settings:profile.inspector.pasteImageUrl")
+                    },
+                    |draft, text| draft.banner = (!text.is_empty()).then_some(text),
+                ))
+            })
             .child(
                 div()
                     .flex()
@@ -326,7 +359,7 @@ fn profile_tab(
             )
             .child(field_hint(&t("settings:profile.inspector.bannerHint")))
             .into_any_element(),
-    ];
+    ]);
     if let Some(panel) = profile_badges_panel(state, cx) {
         cards.push(
             setting_card(cx)
@@ -356,7 +389,7 @@ fn background_tab(
         .background_image
         .as_deref()
         .filter(|image| !image.is_empty())
-        .map(|image| rest.profile_background_url(owner_id, image));
+        .map(|image| rest.profile_background_url(owner_id, image, !mutualzz_ui::reduced_motion()));
     let background_value = draft
         .background_image
         .clone()

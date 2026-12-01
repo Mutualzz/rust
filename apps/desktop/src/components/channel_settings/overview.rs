@@ -3,16 +3,18 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, Entity, FontWeight, Window, div, prelude::*};
 use gpui_tokio::Tokio;
-use mutualzz_client::RestClient;
+use mutualzz_client::{RestClient, rest_message};
 use mutualzz_protocol::ChannelType;
-use mutualzz_ui::{ActiveTheme, DividerProps, Input, InputProps, InputState, StyledTypography};
+use mutualzz_ui::{ActiveTheme, Input, InputProps, InputState, StyledTypography};
 use mutualzz_ui_core::{Breakpoint, TypographyLevel, breakpoint_for_width, theme_spacing};
 
-use super::{ChannelSettingsModal, unsaved_changes_bar};
+use super::ChannelSettingsModal;
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
-
-const DIVIDER_OPACITY: f32 = 0.5;
+use crate::components::settings::state::register_draft;
+use crate::components::settings::types::SettingsDraft;
+use crate::components::toast;
+use crate::components::user_settings::settings_field::settings_section;
 
 pub(super) fn topic_input(
     rest: &RestClient,
@@ -35,7 +37,7 @@ impl ChannelSettingsModal {
         self.name.read(cx).text() != self.base_name || self.topic.read(cx).text() != self.base_topic
     }
 
-    fn reset_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.base_name.clone();
         let topic = self.base_topic.clone();
         self.name
@@ -85,7 +87,7 @@ impl ChannelSettingsModal {
                             });
                             modal.reset_overview(window, cx);
                         }
-                        Err(error) => eprintln!("failed to update channel: {error:#}"),
+                        Err(error) => toast::show_error(rest_message(&error), cx),
                     }
                     cx.notify();
                 });
@@ -132,69 +134,48 @@ impl ChannelSettingsModal {
             div()
                 .flex()
                 .flex_col()
-                .gap(theme_spacing(5.0))
-                .child(mutualzz_ui::divider(DividerProps::default(), cx).opacity(DIVIDER_OPACITY))
+                .gap(theme_spacing(1.25))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(1.25))
-                        .child(
-                            div()
-                                .typography(label_level)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(t("space:channels.topic")),
-                        )
-                        .child(Input::new(
-                            "channel-settings-topic",
-                            &self.topic,
-                            InputProps {
-                                full_width: true,
-                                ..InputProps::default()
-                            },
-                        ))
-                        .child(
-                            div()
-                                .typography(TypographyLevel::BodyXs)
-                                .text_color(muted)
-                                .child(t("space:channels.topicHint")),
-                        ),
+                        .typography(label_level)
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(t("space:channels.topic")),
                 )
+                .child(Input::new(
+                    "channel-settings-topic",
+                    &self.topic,
+                    InputProps {
+                        full_width: true,
+                        ..InputProps::default()
+                    },
+                ))
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodyXs)
+                        .text_color(muted)
+                        .child(t("space:channels.topicHint")),
+                )
+                .into_any_element()
         });
-        let unsaved = dirty.then(|| {
+        if dirty {
             let reset = cx.weak_entity();
             let save = cx.weak_entity();
-            unsaved_changes_bar(
-                "channel-overview",
-                self.saving_overview,
-                Rc::new(move |window, cx| {
-                    let _ = reset.update(cx, |modal, cx| modal.reset_overview(window, cx));
-                }),
-                Rc::new(move |window, cx| {
-                    let _ = save.update(cx, |modal, cx| modal.save_overview(window, cx));
-                }),
+            register_draft(
+                &self.settings,
+                SettingsDraft {
+                    saving: self.saving_overview,
+                    can_save: !self.name.read(cx).text().trim().is_empty(),
+                    on_save: Rc::new(move |window, cx| {
+                        let _ = save.update(cx, |modal, cx| modal.save_overview(window, cx));
+                    }),
+                    on_reset: Rc::new(move |window, cx| {
+                        let _ = reset.update(cx, |modal, cx| modal.reset_overview(window, cx));
+                    }),
+                },
                 cx,
-            )
-        });
-        div()
-            .id("channel-settings-overview")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .gap(theme_spacing(5.0))
-            .pt(theme_spacing(2.5))
-            .overflow_y_scroll()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .gap(theme_spacing(5.0))
-                    .child(name_field)
-                    .children(topic_section),
-            )
-            .children(unsaved)
-            .into_any_element()
+            );
+        }
+        let rows = std::iter::once(name_field).chain(topic_section).collect();
+        settings_section("", rows, cx).into_any_element()
     }
 }

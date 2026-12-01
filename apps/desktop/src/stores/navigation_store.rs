@@ -26,6 +26,10 @@ impl NavigationStore {
         self.save();
     }
 
+    pub fn replace_next_record(&mut self) {
+        self.history.replace_next_record();
+    }
+
     pub fn back(&mut self) -> Option<String> {
         let href = self.history.back();
         self.save();

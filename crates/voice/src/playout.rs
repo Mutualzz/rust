@@ -22,7 +22,9 @@ pub fn set_playout_device(factory: &PeerConnectionFactory, device_id: Option<&st
     factory.set_adm_playout_enabled(enabled);
 }
 
+#[cfg(windows)]
 const PULL_SAMPLE_RATE: u32 = 48_000;
+#[cfg(windows)]
 const PULL_CHANNELS: usize = 2;
 
 pub fn map_stereo_frame(left: f32, right: f32, output: &mut [f32]) {

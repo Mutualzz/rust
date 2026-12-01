@@ -8,7 +8,9 @@ use gpui::{
     prelude::*, px, relative,
 };
 use mutualzz_client::RestClient;
+use mutualzz_client::app_url::parse_app_url;
 use mutualzz_client::markdown::{MarkdownBlock, MarkdownInline, MentionKind};
+use mutualzz_i18n::t;
 use mutualzz_protocol::User;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, hex};
@@ -19,28 +21,25 @@ use crate::components::markdown::emoji_preview::{EmojiPreview, emoji_with_previe
 use crate::components::markdown::line_clamp::{
     ClampMeasure, ClampRun, ClampState, ELLIPSIS, decide_cut,
 };
+use crate::components::markdown::link_pill::{app_link, channel_link, unknown_mention};
 use crate::components::markdown::mention::{default_mention, role_mention, user_mention};
 use crate::components::markdown::spoiler::spoiler;
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
+use crate::components::markdown::timestamp::timestamp_words;
 use crate::stores::expression_store::{self, ExpressionLookup};
+use crate::stores::{client_state_store, link_resolver_store};
 
 pub const PROFILE_MARKDOWN_LINE_HEIGHT: f32 = 1.45;
-
-pub const MONOSPACE_FONT: &str = if cfg!(target_os = "windows") {
-    "Consolas"
-} else if cfg!(target_os = "macos") {
-    "Menlo"
-} else {
-    "DejaVu Sans Mono"
-};
 
 const LIST_MARGIN_EM: f32 = 0.5;
 const LIST_INDENT_EM: f32 = 1.5;
 const LIST_ITEM_GAP_EM: f32 = 0.35;
 const LIST_MARKER_GAP_EM: f32 = 0.4;
 const ZERO_WIDTH_SPACE: &str = "\u{200b}";
+const SMALL_TEXT_EM: f32 = 0.8;
 const EMOJI_SIZE_EM: f32 = 1.2;
 const EMOJI_ONLY_SIZE_EM: f32 = 2.25;
+const PILL_BASELINE_DROP: f32 = 2.5;
 const EMOJI_BASELINE_DROP: f32 = 4.0;
 
 pub struct MarkdownContext<'a> {
@@ -75,6 +74,7 @@ struct InlineStyle {
     underline: bool,
     strikethrough: bool,
     monospace: bool,
+    small: bool,
     color: Option<Hsla>,
 }
 
@@ -112,17 +112,8 @@ fn count_characters(inlines: &[MarkdownInline]) -> usize {
     inlines
         .iter()
         .map(|inline| match inline {
-            MarkdownInline::Text(text)
-            | MarkdownInline::Strong(text)
-            | MarkdownInline::Emphasis(text)
-            | MarkdownInline::Underline(text)
-            | MarkdownInline::Strikethrough(text)
-            | MarkdownInline::Code(text) => text.chars().count(),
-            MarkdownInline::Link { children, .. }
-            | MarkdownInline::Color { children, .. }
-            | MarkdownInline::Effect { children, .. }
-            | MarkdownInline::Spoiler(children) => count_characters(children),
-            _ => 0,
+            MarkdownInline::Text(text) | MarkdownInline::Code(text) => text.chars().count(),
+            inline => count_characters(inline.children()),
         })
         .sum()
 }
@@ -237,7 +228,9 @@ impl<'a, 'b> Flow<'a, 'b> {
                 .when(style.italic, |piece| piece.italic())
                 .when(style.underline, |piece| piece.underline())
                 .when(style.strikethrough, |piece| piece.line_through())
-                .when(style.monospace, |piece| piece.font_family(MONOSPACE_FONT))
+                .when(style.monospace, |piece| {
+                    piece.font_family(crate::fonts::monospace_font())
+                })
                 .when_some(color, |piece, color| piece.text_color(color))
         };
         let element = match self.effect.as_mut() {
@@ -310,8 +303,31 @@ impl<'a, 'b> Flow<'a, 'b> {
         self.place(element, index);
     }
 
-    fn emoji_image(&self, url: String) -> AnyElement {
-        let font_size = self.context.base_font_size();
+    fn push_wrapping(&mut self, element: AnyElement) {
+        self.push_element(
+            div()
+                .flex_none()
+                .max_w_full()
+                .child(element)
+                .into_any_element(),
+        );
+    }
+
+    fn push_pill(&mut self, element: AnyElement) {
+        self.push_element(
+            div()
+                .relative()
+                .top(px(PILL_BASELINE_DROP))
+                .flex_none()
+                .max_w_full()
+                .child(element)
+                .into_any_element(),
+        );
+    }
+
+    fn emoji_image(&self, url: String, style: InlineStyle) -> AnyElement {
+        let small_scale = if style.small { SMALL_TEXT_EM } else { 1.0 };
+        let font_size = self.context.base_font_size() * small_scale;
         let emoji_only = self.context.emoji_only;
         let size = font_size
             * if emoji_only {
@@ -363,40 +379,44 @@ impl<'a, 'b> Flow<'a, 'b> {
         for inline in inlines {
             match inline {
                 MarkdownInline::Text(text) => self.push_text(text, style, link, cx),
-                MarkdownInline::Strong(text) => self.push_text(
-                    text,
+                MarkdownInline::Strong(children) => self.push_inlines(
+                    children,
                     InlineStyle {
                         bold: true,
                         ..style
                     },
                     link,
+                    window,
                     cx,
                 ),
-                MarkdownInline::Emphasis(text) => self.push_text(
-                    text,
+                MarkdownInline::Emphasis(children) => self.push_inlines(
+                    children,
                     InlineStyle {
                         italic: true,
                         ..style
                     },
                     link,
+                    window,
                     cx,
                 ),
-                MarkdownInline::Underline(text) => self.push_text(
-                    text,
+                MarkdownInline::Underline(children) => self.push_inlines(
+                    children,
                     InlineStyle {
                         underline: true,
                         ..style
                     },
                     link,
+                    window,
                     cx,
                 ),
-                MarkdownInline::Strikethrough(text) => self.push_text(
-                    text,
+                MarkdownInline::Strikethrough(children) => self.push_inlines(
+                    children,
                     InlineStyle {
                         strikethrough: true,
                         ..style
                     },
                     link,
+                    window,
                     cx,
                 ),
                 MarkdownInline::Code(text) => self.push_text(
@@ -409,10 +429,43 @@ impl<'a, 'b> Flow<'a, 'b> {
                     cx,
                 ),
                 MarkdownInline::Link { href, children } => {
+                    if let Some(app_link_target) = parse_app_url(href)
+                        .filter(|_target| MarkdownInline::plain_text(children) == *href)
+                    {
+                        let element = app_link(
+                            self.element_id("app-link"),
+                            &app_link_target,
+                            true,
+                            self.context.rest,
+                            window,
+                            cx,
+                        );
+                        self.push_pill(element);
+                        continue;
+                    }
                     self.push_inlines(children, style, Some(href), window, cx)
                 }
+                MarkdownInline::ChannelLink { id } => {
+                    let element = channel_link(
+                        self.element_id("channel-link"),
+                        id,
+                        None,
+                        false,
+                        true,
+                        window,
+                        cx,
+                    );
+                    self.push_pill(element);
+                }
+                MarkdownInline::Timestamp(timestamp) => {
+                    for word in
+                        timestamp_words(self.element_id("timestamp"), *timestamp, window, cx)
+                    {
+                        self.push_wrapping(word);
+                    }
+                }
                 MarkdownInline::Emoji { url, name, .. } => {
-                    let image = self.emoji_image(url.clone());
+                    let image = self.emoji_image(url.clone(), style);
                     let element = emoji_with_preview(
                         self.element_id("emoji"),
                         image,
@@ -434,7 +487,7 @@ impl<'a, 'b> Flow<'a, 'b> {
                     match expression_store::lookup(expression_id, self.context.rest, cx) {
                         ExpressionLookup::Found(expression) => {
                             let url = self.context.rest.expression_url(&expression);
-                            let image = self.emoji_image(url);
+                            let image = self.emoji_image(url, style);
                             let element = emoji_with_preview(
                                 self.element_id("custom-emoji"),
                                 image,
@@ -498,7 +551,13 @@ impl<'a, 'b> Flow<'a, 'b> {
                             .context
                             .users
                             .get(id)
+                            .cloned()
+                            .or_else(|| {
+                                let state = client_state_store::get(cx)?;
+                                state.read(cx).find_user(id).cloned()
+                            })
                             .map(|user| {
+                                let user = &user;
                                 let name = self
                                     .context
                                     .member_names
@@ -533,11 +592,32 @@ impl<'a, 'b> Flow<'a, 'b> {
                             .roles
                             .iter()
                             .find(|role| &role.id == id)
-                            .map(|role| role_mention(role, cx)),
+                            .cloned()
+                            .or_else(|| {
+                                let state = client_state_store::get(cx)?;
+                                state.read(cx).find_role(id).cloned()
+                            })
+                            .map(|role| role_mention(&role, cx)),
                         MentionKind::Everyone | MentionKind::Here => Some(default_mention(id, cx)),
                     };
-                    if let Some(element) = element {
-                        self.push_element(element);
+                    match element {
+                        Some(element) if *kind == MentionKind::User => self.push_pill(element),
+                        Some(element) => self.push_wrapping(element),
+                        None => {
+                            let label = if *kind == MentionKind::User {
+                                link_resolver_store::request_user(id, self.context.rest, cx);
+                                t("chat:unknownUser")
+                            } else {
+                                t("chat:mentions.unknownRole")
+                            };
+                            let element = unknown_mention(
+                                self.element_id("unknown-mention"),
+                                label,
+                                window,
+                                cx,
+                            );
+                            self.push_pill(element);
+                        }
                     }
                 }
                 MarkdownInline::Spoiler(children) => {
@@ -651,6 +731,7 @@ fn browser_heading_scale(level: u8) -> (f32, f32) {
 
 fn render_block(
     block: &MarkdownBlock,
+    path: &str,
     context: &MarkdownContext,
     clamp: Option<&ClampRun>,
     window: &mut Window,
@@ -691,10 +772,32 @@ fn render_block(
                 }
             }
         }
+        MarkdownBlock::Small(children) => {
+            let style = InlineStyle {
+                small: true,
+                ..base_style
+            };
+            div()
+                .w_full()
+                .text_size(px(body_size * SMALL_TEXT_EM))
+                .text_color(cx.theme().typography.colors.muted)
+                .child(inline_block(children, style, context, clamp, window, cx))
+                .into_any_element()
+        }
         MarkdownBlock::Blockquote(blocks) => blockquote(
             blocks
                 .iter()
-                .map(|block| render_block(block, context, clamp, window, cx))
+                .enumerate()
+                .map(|(index, block)| {
+                    render_block(
+                        block,
+                        &format!("{path}-{index}"),
+                        context,
+                        clamp,
+                        window,
+                        cx,
+                    )
+                })
                 .collect(),
             body_size,
             cx,
@@ -731,14 +834,24 @@ fn render_block(
                         )
                         .children(
                             item.iter()
-                                .map(|block| render_block(block, context, clamp, window, cx))
+                                .enumerate()
+                                .map(|(block_index, block)| {
+                                    render_block(
+                                        block,
+                                        &format!("{path}-{index}-{block_index}"),
+                                        context,
+                                        clamp,
+                                        window,
+                                        cx,
+                                    )
+                                })
                                 .collect::<Vec<_>>(),
                         )
                 }))
                 .into_any_element()
         }
         MarkdownBlock::Code { language, code } => code_block(
-            context.key,
+            &format!("{}-{path}", context.key),
             language.as_deref(),
             code,
             body_size,
@@ -781,7 +894,17 @@ pub fn markdown_renderer(
         .map(|(_lines, state)| ClampRun::new(state.read(cx)));
     let children: Vec<AnyElement> = blocks
         .iter()
-        .map(|block| render_block(block, &context, clamp_run.as_ref(), window, cx))
+        .enumerate()
+        .map(|(index, block)| {
+            render_block(
+                block,
+                &index.to_string(),
+                &context,
+                clamp_run.as_ref(),
+                window,
+                cx,
+            )
+        })
         .collect();
     let content = div()
         .flex()

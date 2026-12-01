@@ -5,6 +5,8 @@ use libwebrtc::audio_source::native::NativeAudioSource;
 use libwebrtc::media_stream_track::MediaStreamTrack;
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
+use libwebrtc::video_source::VideoResolution;
+use libwebrtc::video_source::native::NativeVideoSource;
 use serde_json::{Value, json};
 
 use super::handler::ConnectTransport;
@@ -12,6 +14,8 @@ use super::transport::{Device, ProduceRequest, TransportOptions};
 use super::types::{
     DtlsParameters, DtlsRole, MediaKind, ProducerCodecOptions, RtpCapabilities, RtpParameters,
 };
+use crate::camera::CameraResolution;
+use crate::session::camera_encodings;
 
 const ROUTER: &str = include_str!("fixtures/router_rtp_capabilities.json");
 const TRANSPORT: &str = include_str!("fixtures/transport.json");
@@ -79,6 +83,7 @@ async fn send_transport_produces_audio_with_a_dtls_client_role() {
     let producer = transport
         .produce(
             track,
+            &[],
             Some(&ProducerCodecOptions {
                 opus_stereo: Some(false),
                 opus_dtx: Some(true),
@@ -109,6 +114,70 @@ async fn send_transport_produces_audio_with_a_dtls_client_role() {
     assert_eq!(
         produced.lock().expect("produced")[0].2,
         json!({ "mediaKind": "audio" })
+    );
+    transport
+        .close_producer(&producer)
+        .await
+        .expect("close producer");
+    transport.close().await;
+}
+
+#[tokio::test]
+async fn send_transport_produces_simulcast_video() {
+    let factory = PeerConnectionFactory::default();
+    let router: RtpCapabilities = serde_json::from_str(ROUTER).expect("router fixture");
+    let device = Device::load(factory.clone(), router)
+        .await
+        .expect("device loads");
+    let (connect, _connect_calls) = recording_connect();
+    let produce: ProduceRequest = Box::new(move |_kind, _rtp_parameters, _app_data| {
+        Box::pin(async { Ok("producer-1".to_owned()) })
+    });
+    let transport = device
+        .create_send_transport(transport_options("send-transport"), connect, produce)
+        .expect("send transport");
+    let source = NativeVideoSource::new(
+        VideoResolution {
+            width: 1280,
+            height: 720,
+        },
+        false,
+    );
+    let track = MediaStreamTrack::Video(factory.create_video_track("camera", source));
+    let encodings = camera_encodings(CameraResolution {
+        width: 1280,
+        height: 720,
+    });
+    let producer = transport
+        .produce(
+            track,
+            &encodings,
+            Some(&ProducerCodecOptions {
+                video_google_start_bitrate: Some(1000),
+                ..ProducerCodecOptions::default()
+            }),
+            None,
+            json!({ "mediaKind": "camera" }),
+        )
+        .await
+        .expect("produce");
+    let sent = serde_json::to_value(&producer.rtp_parameters.encodings).expect("encodings");
+    assert_eq!(
+        sent.as_array().expect("array").len(),
+        3,
+        "one encoding per layer"
+    );
+    for (index, encoding) in sent.as_array().expect("array").iter().enumerate() {
+        assert_eq!(encoding["rid"], json!(format!("r{index}")));
+        assert_eq!(encoding["scalabilityMode"], json!("L1T3"));
+        assert!(encoding.get("ssrc").is_none());
+    }
+    assert!(
+        producer
+            .rtp_parameters
+            .header_extensions
+            .iter()
+            .any(|extension| extension.uri == "urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id")
     );
     transport
         .close_producer(&producer)

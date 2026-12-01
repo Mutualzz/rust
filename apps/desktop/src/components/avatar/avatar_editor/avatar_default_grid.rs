@@ -47,6 +47,8 @@ pub(crate) fn avatar_image(url: String) -> gpui::Div {
         )
 }
 
+const KEY_RING_RADIUS: f32 = 999.0;
+
 pub fn avatar_default_grid(
     state: &Entity<DefaultAvatarState>,
     rest: &RestClient,
@@ -71,6 +73,7 @@ pub fn avatar_default_grid(
     let tiles = DEFAULT_AVATAR_TYPES.map(|avatar_type| {
         let is_selected = selected_type == Some(avatar_type);
         let select_state = state.clone();
+        let key_state = state.clone();
         ui_paper(
             PaperProps {
                 variant: PaperVariant::Solid,
@@ -85,12 +88,20 @@ pub fn avatar_default_grid(
             mutualzz_ui::QUICK_TRANSITION,
             gpui::css_ease,
         )
+        .relative()
         .rounded_full()
         .when(is_selected, |tile| tile.shadow(selection_ring(ring_color)))
         .cursor(cursor)
         .on_click(move |_event, _window, cx| {
             select_state.update(cx, |state, cx| state.select(avatar_type, cx));
         })
+        .child(
+            mutualzz_ui::KeyTarget::new("default-avatar-key")
+                .radius(px(KEY_RING_RADIUS))
+                .on_click(move |_event, _window, cx| {
+                    key_state.update(cx, |state, cx| state.select(avatar_type, cx));
+                }),
+        )
         .child(avatar_image(rest.default_avatar_url(
             avatar_type,
             version,

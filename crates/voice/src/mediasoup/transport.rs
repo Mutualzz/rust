@@ -17,7 +17,7 @@ use super::handler::{
 use super::ortc;
 use super::types::{
     DtlsParameters, IceCandidate, IceParameters, MediaKind, ProducerCodecOptions, RtpCapabilities,
-    RtpCodecCapability, RtpParameters,
+    RtpCodecCapability, RtpEncodingParameters, RtpParameters,
 };
 
 pub const PROBATOR_TRACK_ID: &str = "probator";
@@ -64,7 +64,7 @@ pub struct TransportOptions {
 }
 
 pub type ProduceRequest = Box<
-    dyn Fn(MediaKind, RtpParameters, Value) -> BoxFuture<'static, Result<String, String>>
+    dyn Fn(MediaKind, RtpParameters, Value) -> BoxFuture<'static, HandlerResult<String>>
         + Send
         + Sync,
 >;
@@ -121,6 +121,7 @@ impl Transport {
     pub async fn produce(
         &self,
         track: MediaStreamTrack,
+        encodings: &[RtpEncodingParameters],
         codec_options: Option<&ProducerCodecOptions>,
         codec: Option<&RtpCodecCapability>,
         app_data: Value,
@@ -150,13 +151,17 @@ impl Transport {
         }
         let mut handler = self.handler.lock().await;
         let sent = handler
-            .send(track.clone(), codec_options, codec, &self.connect)
+            .send(
+                track.clone(),
+                encodings,
+                codec_options,
+                codec,
+                &self.connect,
+            )
             .await?;
         let mut rtp_parameters = sent.rtp_parameters;
         let produced = match ortc::validate_and_normalize_rtp_parameters(&mut rtp_parameters) {
-            Ok(()) => produce(kind, rtp_parameters.clone(), app_data)
-                .await
-                .map_err(HandlerError::Signaling),
+            Ok(()) => produce(kind, rtp_parameters.clone(), app_data).await,
             Err(error) => Err(HandlerError::Mediasoup(error)),
         };
         match produced {

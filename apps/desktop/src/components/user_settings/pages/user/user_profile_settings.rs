@@ -9,9 +9,8 @@ use gpui_tokio::Tokio;
 use mutualzz_client::RestClient;
 use mutualzz_protocol::User;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, DividerProps, ModalCloseHandler, PaperProps, PaperVariant,
-    StyledTypography, Surface, SurfaceLayers, divider, paper as ui_paper, resolve_paper_styles,
-    surface,
+    ActiveTheme, Button, ButtonProps, ModalCloseHandler, PaperProps, PaperVariant,
+    StyledTypography, paper as ui_paper,
 };
 use mutualzz_ui_core::{
     Breakpoint, Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, breakpoint_for_width,
@@ -24,22 +23,22 @@ use crate::components::avatar::avatar_editor::avatar_upload::{AvatarUploadProps,
 use crate::components::avatar::avatar_editor::avatars::{AvatarsProps, avatars};
 use crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved;
 use crate::components::modals::modal_form::FormDone;
-use crate::components::paper::embossed;
+
+use crate::components::settings::SettingsAction;
+use crate::components::settings::settings_card::{
+    card_heading, flush_settings_card, settings_card,
+};
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge};
-use crate::components::user_settings::user_settings_sidebar::SettingsAction;
 use mutualzz_client::avatar::AvatarEditorMethod;
 
-const PAGE_MAX_WIDTH: f32 = 520.0;
 const CARD_RADIUS: f32 = 12.0;
 const BANNER_HEIGHT: f32 = 72.0;
-const BANNER_RADIUS: f32 = 8.0;
 const AVATAR_SIZE: f32 = 88.0;
 const HEADER_OVERLAP: f32 = 5.5;
 const NAME_LINE_HEIGHT: f32 = 1.2;
 const MUTED_OPACITY: f32 = 0.75;
 const METHOD_ICON_SIZE: f32 = 22.0;
 const METHOD_ICON_RADIUS: f32 = 10.0;
-const DIVIDER_OPACITY: f32 = 0.35;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum QuickModal {
@@ -81,61 +80,6 @@ pub struct ProfileSettingsProps {
     pub on_close_settings: SettingsAction,
     pub on_previous_removed: PreviousAvatarRemoved,
     pub on_open_studio: OpenAvatarStudio,
-    pub on_customize_profile: SettingsAction,
-    pub space_profiles:
-        crate::components::user_settings::pages::user::space_profiles_settings::SpaceProfilesData,
-}
-
-fn flat_paper(props: PaperProps, cx: &App) -> Surface {
-    let styles = resolve_paper_styles(cx.theme(), &props);
-    let element = div()
-        .flex()
-        .when_some(styles.border_color, |element, border_color| {
-            element.border_1().border_color(border_color)
-        })
-        .when_some(styles.text_color, |element, text_color| {
-            element.text_color(text_color)
-        });
-    surface(
-        element,
-        SurfaceLayers {
-            shadow: None,
-            background: styles.background,
-            gradient: styles.gradient,
-            ..SurfaceLayers::default()
-        },
-    )
-}
-
-fn card_heading(title: &str, description: &str) -> gpui::Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(0.5))
-        .child(
-            div()
-                .typography(TypographyLevel::TitleSm)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(title.to_owned()),
-        )
-        .child(
-            div()
-                .typography(TypographyLevel::BodySm)
-                .opacity(MUTED_OPACITY)
-                .child(description.to_owned()),
-        )
-}
-
-fn soft_card(elevation: i8, cx: &App) -> Surface {
-    flat_paper(
-        PaperProps {
-            variant: PaperVariant::Soft,
-            elevation,
-            ..PaperProps::default()
-        },
-        cx,
-    )
-    .rounded(px(CARD_RADIUS))
 }
 
 pub fn user_profile_settings(
@@ -156,91 +100,79 @@ pub fn user_profile_settings(
         on_close_settings,
         on_previous_removed,
         on_open_studio,
-        on_customize_profile,
-        space_profiles,
     } = props;
     let snapshot = state.read(cx);
     let removing_avatar = snapshot.removing_avatar;
     let quick_modal = snapshot.quick_modal;
     let theme = cx.theme().clone();
     let breakpoint = breakpoint_for_width(f32::from(window.viewport_size().width));
-    let card_elevation = embossed(2, 0);
+
     let accent = account.accent_color.as_deref().and_then(parse_css_color);
 
-    let header = flat_paper(
-        PaperProps {
-            elevation: card_elevation,
-            ..PaperProps::default()
-        },
-        cx,
-    )
-    .flex_col()
-    .rounded(px(CARD_RADIUS))
-    .child(
-        ui_paper(
-            PaperProps {
-                variant: PaperVariant::Solid,
-                color: accent.map_or(ColorValue::Theme(Color::Neutral), ColorValue::Custom),
-                ..PaperProps::default()
-            },
-            cx,
-        )
-        .h(px(BANNER_HEIGHT))
-        .w_full()
-        .rounded_t(px(BANNER_RADIUS)),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .items_end()
-            .gap(theme_spacing(1.5))
-            .px(theme_spacing(2.0))
-            .pb(theme_spacing(2.0))
-            .mt(-theme_spacing(HEADER_OVERLAP))
-            .child(user_avatar_with_badge(
-                Some(&account),
-                &rest,
-                AVATAR_SIZE,
-                false,
-                AvatarBadge {
-                    status: &status,
-                    cut_color: theme.colors.surface.solid(),
-                    show_offline: false,
+    let header = flush_settings_card(cx)
+        .child(
+            ui_paper(
+                PaperProps {
+                    variant: PaperVariant::Solid,
+                    color: accent.map_or(ColorValue::Theme(Color::Neutral), ColorValue::Custom),
+                    ..PaperProps::default()
                 },
                 cx,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(theme_spacing(0.25))
-                    .pb(theme_spacing(0.5))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::TitleMd)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(relative(NAME_LINE_HEIGHT))
-                            .child(SharedString::from(account.display_name().to_owned())),
-                    )
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodySm)
-                            .opacity(MUTED_OPACITY)
-                            .child(format!("@{}", account.username)),
-                    ),
-            ),
-    );
+            )
+            .h(px(BANNER_HEIGHT))
+            .w_full()
+            .rounded_t(px(CARD_RADIUS)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .gap(theme_spacing(1.5))
+                .px(theme_spacing(2.0))
+                .pb(theme_spacing(2.0))
+                .mt(-theme_spacing(HEADER_OVERLAP))
+                .child(user_avatar_with_badge(
+                    Some(&account),
+                    &rest,
+                    AVATAR_SIZE,
+                    false,
+                    AvatarBadge {
+                        status: &status,
+                        cut_color: theme.colors.surface.solid(),
+                        show_offline: false,
+                    },
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(theme_spacing(0.25))
+                        .pb(theme_spacing(0.5))
+                        .child(
+                            div()
+                                .typography(TypographyLevel::TitleMd)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .line_height(relative(NAME_LINE_HEIGHT))
+                                .child(SharedString::from(account.display_name().to_owned())),
+                        )
+                        .child(
+                            div()
+                                .typography(TypographyLevel::BodySm)
+                                .opacity(MUTED_OPACITY)
+                                .child(format!("@{}", account.username)),
+                        ),
+                ),
+        );
 
-    let studio_card = soft_card(card_elevation, cx)
-        .flex_col()
-        .gap(theme_spacing(1.25))
-        .p(theme_spacing(2.0))
-        .child(card_heading(
-            &t("settings:profile.avatarStudio"),
-            &t("settings:profile.avatarStudioDescriptionDesktop"),
+    let studio_card = settings_card(cx)
+        .children(card_heading(
+            Some(t("settings:profile.avatarStudio").into()),
+            Some(t("settings:profile.avatarStudioDescriptionDesktop").into()),
+            cx,
         ))
         .child({
             let open = on_open_studio.clone();
@@ -280,7 +212,7 @@ pub fn user_profile_settings(
         .map(|(method, title, description, icon, quick)| {
             let open_state = state.clone();
             let open_studio = on_open_studio.clone();
-            soft_card(embossed(1, 0), cx)
+            settings_card(cx)
                 .id(SharedString::from(format!(
                     "profile-method-{}",
                     method.as_query()
@@ -290,7 +222,6 @@ pub fn user_profile_settings(
                 .flex_row()
                 .items_center()
                 .gap(theme_spacing(1.25))
-                .p(theme_spacing(1.5))
                 .child(
                     ui_paper(
                         PaperProps {
@@ -376,30 +307,6 @@ pub fn user_profile_settings(
         }),
     );
 
-    let profile_page_card = soft_card(card_elevation, cx)
-        .flex_col()
-        .gap(theme_spacing(1.25))
-        .p(theme_spacing(2.0))
-        .child(card_heading(
-            &t("settings:profile.profilePage"),
-            &t("settings:profile.profilePageDescription"),
-        ))
-        .child(
-            Button::new(
-                "profile-customize",
-                t("settings:profile.customizeProfile"),
-                ButtonProps::default(),
-            )
-            .start_decorator(Icon::new(IconName::Palette).weight(Weight::Fill))
-            .on_click({
-                let close_settings = on_close_settings.clone();
-                move |_event, window, cx| {
-                    close_settings(window, cx);
-                    on_customize_profile(window, cx);
-                }
-            }),
-        );
-
     let close_state = state.clone();
     let close_quick: ModalCloseHandler = Rc::new(move |_window, cx| {
         close_state.update(cx, |state, cx| {
@@ -464,7 +371,6 @@ pub fn user_profile_settings(
         .flex()
         .flex_col()
         .w_full()
-        .max_w(px(PAGE_MAX_WIDTH))
         .gap(gap)
         .child(header)
         .child(studio_card)
@@ -476,19 +382,6 @@ pub fn user_profile_settings(
                 .children(method_cards),
         )
         .child(remove_button)
-        .child(
-            div()
-                .opacity(DIVIDER_OPACITY)
-                .child(divider(DividerProps::default(), cx)),
-        )
-        .child(profile_page_card)
-        .child(
-            crate::components::user_settings::pages::user::space_profiles_settings::space_profiles_settings(
-                space_profiles,
-                window,
-                cx,
-            ),
-        )
         .children(quick)
         .into_any_element()
 }

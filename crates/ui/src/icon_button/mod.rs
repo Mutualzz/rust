@@ -1,9 +1,11 @@
 mod helpers;
 mod types;
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, Pixels, Window, div, prelude::*, px,
-    relative,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, Pixels, SharedString, Window, div,
+    prelude::*, px, relative,
 };
 use gpui_phosphor::Icon;
 use mutualzz_ui_core::{ColorValue, Size, SizeValue, Variant, resolve_shape_value, resolve_size};
@@ -11,6 +13,7 @@ use mutualzz_ui_core::{ColorValue, Size, SizeValue, Variant, resolve_shape_value
 pub use helpers::{IconButtonContainerStyles, resolve_icon_button_container_styles};
 pub use types::IconButtonProps;
 
+use crate::focus_target::FocusTarget;
 use crate::use_theme::ActiveTheme;
 
 const SMALL_ICON_SIZE: f32 = 16.0;
@@ -32,8 +35,10 @@ pub struct IconButton {
     content: IconButtonContent,
     props: IconButtonProps,
     on_click: Option<ClickHandler>,
+    on_key_click: Option<ClickHandler>,
     fixed_size: Option<(Pixels, Pixels)>,
     grow: bool,
+    aria_label: Option<SharedString>,
 }
 
 impl IconButton {
@@ -43,8 +48,10 @@ impl IconButton {
             content: IconButtonContent::Icon(icon),
             props,
             on_click: None,
+            on_key_click: None,
             fixed_size: None,
             grow: false,
+            aria_label: None,
         }
     }
 
@@ -58,9 +65,16 @@ impl IconButton {
             content: IconButtonContent::Element(content.into_any_element()),
             props,
             on_click: None,
+            on_key_click: None,
             fixed_size: None,
             grow: false,
+            aria_label: None,
         }
+    }
+
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
+        self
     }
 
     pub fn on_click(
@@ -68,6 +82,14 @@ impl IconButton {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn on_key_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_key_click = Some(Box::new(handler));
         self
     }
 
@@ -88,8 +110,29 @@ impl IconButton {
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let props = self.props;
+        let on_click: Option<crate::focus_target::ClickHandler> = self
+            .on_click
+            .filter(|_handler| !props.disabled && !props.loading)
+            .map(Rc::from);
+        let key_click: Option<crate::focus_target::ClickHandler> = self
+            .on_key_click
+            .filter(|_handler| !props.disabled && !props.loading)
+            .map(Rc::from)
+            .or_else(|| on_click.clone());
+        let focus_target = key_click
+            .is_some()
+            .then(|| FocusTarget::new(&self.id, window, cx));
+        let outlines: Vec<gpui::BoxShadow> =
+            crate::accessibility::high_contrast_outline(cx.theme())
+                .into_iter()
+                .chain(
+                    focus_target
+                        .as_ref()
+                        .and_then(|target| target.button_ring(cx.theme().colors.primary)),
+                )
+                .collect();
         let styles = resolve_icon_button_container_styles(
             cx.theme(),
             props.color,
@@ -111,6 +154,9 @@ impl RenderOnce for IconButton {
 
         div()
             .id(self.id)
+            .when_some(self.aria_label, |button, label| {
+                button.role(gpui::accesskit::Role::Button).aria_label(label)
+            })
             .transition(crate::CONTROL_TRANSITION, gpui::css_ease)
             .relative()
             .flex()
@@ -123,10 +169,7 @@ impl RenderOnce for IconButton {
                 None => button.p(props.padding),
             })
             .rounded(px(radius))
-            .when_some(
-                crate::accessibility::high_contrast_outline(cx.theme()),
-                |button, outline| button.shadow(vec![outline]),
-            )
+            .when(!outlines.is_empty(), |button| button.shadow(outlines))
             .text_size(px(icon_size))
             .line_height(relative(LINE_HEIGHT))
             .text_color(styles.text_color)
@@ -167,8 +210,15 @@ impl RenderOnce for IconButton {
                         Some(background) => style.bg(background),
                         None => style,
                     })
-                    .when_some(self.on_click, |button, handler| button.on_click(handler))
+                    .when_some(on_click, |button, handler| {
+                        button.on_click(move |event, window, cx| handler(event, window, cx))
+                    })
             })
+            .children(
+                focus_target
+                    .zip(key_click)
+                    .map(|(target, handler)| target.element(handler)),
+            )
             .when(loading, |button| {
                 button.child(
                     div()

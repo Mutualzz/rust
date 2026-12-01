@@ -1,3 +1,4 @@
+use crate::auth::OauthStart;
 use anyhow::{Result, bail};
 use mutualzz_protocol::{Channel, Expression, Message, ReactionEmoji, Relationship, Space, User};
 use std::path::PathBuf;
@@ -13,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod bridges;
+mod role_members;
 mod staff;
 mod support;
 
@@ -237,15 +239,23 @@ impl RestClient {
     }
 
     pub fn space_icon_url(&self, space: &Space) -> Option<String> {
-        let icon = space.icon.as_deref()?;
+        self.space_icon_url_for(&space.id, space.icon.as_deref())
+    }
+
+    pub fn invite_space_icon_url(&self, space: &mutualzz_protocol::InviteSpace) -> Option<String> {
+        self.space_icon_url_for(&space.id, space.icon.as_deref())
+    }
+
+    fn space_icon_url_for(&self, space_id: &str, icon: Option<&str>) -> Option<String> {
+        let icon = icon?;
         let animated_query = if icon.starts_with("a_") {
             "&animated=true"
         } else {
             ""
         };
         Some(format!(
-            "{}/spaces/{}/icons/{icon}.webp?format=webp&size=128{animated_query}",
-            self.cdn_url, space.id
+            "{}/spaces/{space_id}/icons/{icon}.webp?format=webp&size=128{animated_query}",
+            self.cdn_url
         ))
     }
 
@@ -436,6 +446,24 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn update_member_voice(
+        &self,
+        space_id: &str,
+        user_id: &str,
+        patch: &serde_json::Value,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .patch(format!(
+                "{}/spaces/{space_id}/members/{user_id}/voice",
+                self.base_url
+            ))
+            .json(patch)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
     pub async fn add_member_role(
         &self,
         space_id: &str,
@@ -615,6 +643,29 @@ impl RestClient {
             .await?
             .error_for_status()?;
         Ok(())
+    }
+
+    pub async fn reopen_direct_message(&self, channel_id: &str) -> Result<Channel> {
+        let response = self
+            .http
+            .post(format!("{}/channels/@me/{channel_id}/open", self.base_url))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn resolve_links(
+        &self,
+        post_ids: &[String],
+        usernames: &[String],
+    ) -> Result<crate::link_resolver::ResolvedLinks> {
+        let response = self
+            .http
+            .post(format!("{}/links/resolve", self.base_url))
+            .json(&serde_json::json!({ "postIds": post_ids, "usernames": usernames }))
+            .send()
+            .await?;
+        read_json(response).await
     }
 
     pub async fn remove_group_recipient(&self, channel_id: &str, user_id: &str) -> Result<()> {
@@ -1102,6 +1153,108 @@ impl RestClient {
         ensure_success(response).await
     }
 
+    pub async fn own_space_profile(
+        &self,
+        space_id: &str,
+    ) -> Result<mutualzz_protocol::SpaceMemberProfile> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/@me/profile/spaces/{}",
+                self.base_url,
+                url_segment(space_id)
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn space_member(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Result<mutualzz_protocol::SpaceMember> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/spaces/{}/members/{}",
+                self.base_url,
+                url_segment(space_id),
+                url_segment(user_id)
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn member_space_profile(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Result<mutualzz_protocol::SpaceMemberProfile> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/spaces/{}/members/{}/profile",
+                self.base_url,
+                url_segment(space_id),
+                url_segment(user_id)
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn save_space_profile<Payload: Serialize + ?Sized>(
+        &self,
+        space_id: &str,
+        payload: &Payload,
+    ) -> Result<mutualzz_protocol::SpaceMemberProfileSaveResult> {
+        let response = self
+            .http
+            .put(format!(
+                "{}/@me/profile/spaces/{}",
+                self.base_url,
+                url_segment(space_id)
+            ))
+            .json(payload)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn space_profile_versions(&self, space_id: &str) -> Result<Vec<ProfileVersion>> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/@me/profile/spaces/{}/versions",
+                self.base_url,
+                url_segment(space_id)
+            ))
+            .send()
+            .await?;
+        let versions: Option<Vec<ProfileVersion>> = read_json(response).await?;
+        Ok(versions.unwrap_or_default())
+    }
+
+    pub async fn delete_space_profile_version(
+        &self,
+        space_id: &str,
+        version_id: &str,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!(
+                "{}/@me/profile/spaces/{}/versions/{}",
+                self.base_url,
+                url_segment(space_id),
+                url_segment(version_id)
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
     pub async fn user_profile(&self, user_id: &str) -> Result<ProfileFetch> {
         let response = self
             .http
@@ -1193,9 +1346,14 @@ impl RestClient {
         )
     }
 
-    pub fn profile_image_url(&self, user_id: &str, hash: &str) -> String {
+    pub fn profile_image_url(&self, user_id: &str, hash: &str, animated: bool) -> String {
+        let animated_query = if animated && hash.starts_with("a_") {
+            "&animated=true"
+        } else {
+            ""
+        };
         format!(
-            "{}/profiles/{user_id}/image/{hash}.webp?format=webp&size=128",
+            "{}/profiles/{user_id}/image/{hash}.webp?format=webp&size=128{animated_query}",
             self.cdn_url
         )
     }
@@ -1276,13 +1434,6 @@ impl RestClient {
         Ok(uploaded.hash)
     }
 
-    pub fn profile_banner_url(&self, user_id: &str, hash: &str) -> String {
-        format!(
-            "{}/profiles/{user_id}/banner/{hash}.webp?format=webp&size=512",
-            self.cdn_url
-        )
-    }
-
     pub fn profile_music_audio_url(&self, user_id: &str, hash: &str) -> String {
         format!("{}/profiles/{user_id}/music/{hash}.mp3", self.cdn_url)
     }
@@ -1346,23 +1497,32 @@ impl RestClient {
         Ok(preview.preview_url)
     }
 
-    pub fn profile_banner_url_sized(
+    pub fn profile_banner_url(
         &self,
         user_id: &str,
         hash: &str,
         size: u32,
         animated: bool,
     ) -> String {
-        let animated_query = if animated { "&animated=true" } else { "" };
+        let animated_query = if animated && hash.starts_with("a_") {
+            "&animated=true"
+        } else {
+            ""
+        };
         format!(
             "{}/profiles/{user_id}/banner/{hash}.webp?format=webp&size={size}{animated_query}",
             self.cdn_url
         )
     }
 
-    pub fn profile_background_url(&self, user_id: &str, hash: &str) -> String {
+    pub fn profile_background_url(&self, user_id: &str, hash: &str, animated: bool) -> String {
+        let animated_query = if animated && hash.starts_with("a_") {
+            "&animated=true"
+        } else {
+            ""
+        };
         format!(
-            "{}/profiles/{user_id}/background/{hash}.webp?format=webp&size=1024",
+            "{}/profiles/{user_id}/background/{hash}.webp?format=webp&size=1024{animated_query}",
             self.cdn_url
         )
     }
@@ -1423,11 +1583,7 @@ impl RestClient {
         &self,
         provider: ConnectionProvider,
         return_to: &str,
-    ) -> Result<String> {
-        #[derive(Deserialize)]
-        struct OauthUrl {
-            url: String,
-        }
+    ) -> Result<OauthStart> {
         let response = self
             .http
             .post(format!(
@@ -1435,13 +1591,13 @@ impl RestClient {
                 self.base_url,
                 provider.as_str()
             ))
-            .json(&serde_json::json!({ "returnTo": return_to }))
+            .json(&serde_json::json!({ "returnTo": return_to, "verify": true }))
             .send()
             .await?;
         if !response.status().is_success() {
             return Err(rest_failure(response).await);
         }
-        Ok(response.json::<OauthUrl>().await?.url)
+        Ok(response.json().await?)
     }
 
     pub async fn disconnect_connection(&self, provider: ConnectionProvider) -> Result<()> {
@@ -1475,37 +1631,31 @@ impl RestClient {
         ensure_success(response).await
     }
 
-    pub async fn discord_link_url(&self) -> Result<String> {
-        #[derive(Deserialize)]
-        struct LinkUrl {
-            url: String,
-        }
+    pub async fn discord_link_url(&self) -> Result<OauthStart> {
         let response = self
             .http
-            .get(format!("{}/@me/discord/link?client=desktop", self.base_url))
+            .get(format!(
+                "{}/@me/discord/link?client=desktop&verify=1",
+                self.base_url
+            ))
             .send()
             .await?;
         if !response.status().is_success() {
             return Err(rest_failure(response).await);
         }
-        Ok(response.json::<LinkUrl>().await?.url)
+        Ok(response.json().await?)
     }
 
-    pub async fn discord_import_url(&self) -> Result<String> {
-        #[derive(Deserialize)]
-        struct ImportUrl {
-            url: String,
-        }
+    pub async fn discord_import_url(&self) -> Result<OauthStart> {
         let response = self
             .http
             .get(format!(
-                "{}/@me/discord/import?client=desktop",
+                "{}/@me/discord/import?client=desktop&verify=1",
                 self.base_url
             ))
             .send()
             .await?;
-        let body: ImportUrl = read_json(response).await?;
-        Ok(body.url)
+        read_json(response).await
     }
 
     pub async fn discord_import_preview(
@@ -1973,6 +2123,31 @@ impl RestClient {
         Ok(())
     }
 
+    pub async fn reaction_users(
+        &self,
+        channel_id: &str,
+        message_id: &str,
+        emoji: &ReactionEmoji,
+        limit: u32,
+    ) -> Result<Vec<User>> {
+        let limit = limit.to_string();
+        let (emoji_type, emoji_param) = match emoji {
+            ReactionEmoji::Unicode { value } => ("unicode", ("value", value.as_str())),
+            ReactionEmoji::Expression { expression } => {
+                ("expression", ("id", expression.id.as_str()))
+            }
+        };
+        let url = reqwest::Url::parse_with_params(
+            &format!(
+                "{}/channels/{channel_id}/messages/{message_id}/reactions",
+                self.base_url
+            ),
+            [("type", emoji_type), emoji_param, ("limit", limit.as_str())],
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
     pub async fn space_message_search(
         &self,
         space_id: &str,
@@ -2288,6 +2463,40 @@ impl RestClient {
     ) -> Result<mutualzz_protocol::Space> {
         let form = reqwest::multipart::Form::new()
             .text("themeId", theme_id.unwrap_or_default().to_owned());
+        let response = self
+            .http
+            .patch(format!("{}/spaces/{space_id}", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn set_space_vanity(
+        &self,
+        space_id: &str,
+        vanity_code: &str,
+    ) -> Result<mutualzz_protocol::Space> {
+        self.patch_space_field(space_id, "vanityCode", vanity_code)
+            .await
+    }
+
+    pub async fn set_space_vanity_channel(
+        &self,
+        space_id: &str,
+        channel_id: &str,
+    ) -> Result<mutualzz_protocol::Space> {
+        self.patch_space_field(space_id, "vanityChannelId", channel_id)
+            .await
+    }
+
+    async fn patch_space_field(
+        &self,
+        space_id: &str,
+        field: &'static str,
+        value: &str,
+    ) -> Result<mutualzz_protocol::Space> {
+        let form = reqwest::multipart::Form::new().text(field, value.to_owned());
         let response = self
             .http
             .patch(format!("{}/spaces/{space_id}", self.base_url))
@@ -2627,8 +2836,17 @@ struct LoginRequest<'a> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct LoginResponse {
     token: String,
+    #[serde(default)]
+    deletion_cancelled: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoginOutcome {
+    pub token: String,
+    pub deletion_cancelled: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -2679,7 +2897,11 @@ struct ApiError {
     errors: Vec<RestFieldError>,
 }
 
-pub async fn login(base_url: &str, username_or_email: &str, password: &str) -> Result<String> {
+pub async fn login(
+    base_url: &str,
+    username_or_email: &str,
+    password: &str,
+) -> Result<LoginOutcome> {
     let is_email = crate::auth::is_email(username_or_email);
     let request = LoginRequest {
         username: (!is_email).then_some(username_or_email),
@@ -2696,7 +2918,10 @@ pub async fn login(base_url: &str, username_or_email: &str, password: &str) -> R
         .await?;
 
     let login_response: LoginResponse = read_json(response).await?;
-    Ok(login_response.token)
+    Ok(LoginOutcome {
+        token: login_response.token,
+        deletion_cancelled: login_response.deletion_cancelled,
+    })
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -2727,6 +2952,16 @@ impl ProfileVersion {
             .get("blocks")
             .and_then(|blocks| blocks.as_array())
             .map_or(0, Vec::len)
+    }
+
+    pub fn space_snapshot(&self) -> Option<mutualzz_protocol::SpaceMemberProfileSnapshot> {
+        serde_json::from_value(self.profile.clone()).ok()
+    }
+
+    pub fn uses_main_layout(&self) -> bool {
+        self.profile
+            .get("blocks")
+            .is_none_or(serde_json::Value::is_null)
     }
 
     pub fn profile_for(&self, user_id: &str) -> Option<mutualzz_protocol::UserProfile> {

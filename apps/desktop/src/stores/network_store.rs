@@ -1,5 +1,8 @@
 use gpui::{App, Global};
 
+#[cfg(not(any(windows, target_os = "macos")))]
+mod network_manager;
+
 struct NetworkState {
     online: bool,
 }
@@ -24,10 +27,42 @@ fn current_online() -> bool {
     true
 }
 
+fn set_online(online: bool, cx: &mut App) {
+    let state = cx.global_mut::<NetworkState>();
+    if state.online != online {
+        state.online = online;
+        cx.refresh_windows();
+    }
+}
+
 pub fn init(cx: &mut App) {
     cx.set_global(NetworkState {
         online: current_online(),
     });
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        network_manager::watch(sender);
+        cx.spawn(async move |cx| {
+            while let Some(online) = receiver.recv().await {
+                cx.update(|cx| set_online(online, cx));
+            }
+        })
+        .detach();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        crate::main_process::macos::watch_online(move |online| {
+            let _ = sender.send(online);
+        });
+        cx.spawn(async move |cx| {
+            while let Some(online) = receiver.recv().await {
+                cx.update(|cx| set_online(online, cx));
+            }
+        })
+        .detach();
+    }
     #[cfg(windows)]
     {
         use tokio::sync::mpsc::unbounded_channel;
@@ -45,13 +80,7 @@ pub fn init(cx: &mut App) {
         }
         cx.spawn(async move |cx| {
             while let Some(online) = receiver.recv().await {
-                cx.update(|cx| {
-                    let state = cx.global_mut::<NetworkState>();
-                    if state.online != online {
-                        state.online = online;
-                        cx.refresh_windows();
-                    }
-                });
+                cx.update(|cx| set_online(online, cx));
             }
         })
         .detach();

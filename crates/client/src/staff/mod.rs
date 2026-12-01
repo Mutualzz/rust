@@ -1,8 +1,11 @@
 mod activity;
 mod appeals;
+mod applications;
 mod changelogs;
+mod queues;
 mod reports;
 mod routes;
+mod spaces;
 mod support;
 mod user;
 
@@ -10,13 +13,18 @@ use mutualzz_protocol::User;
 
 pub use activity::*;
 pub use appeals::*;
+pub use applications::*;
 pub use changelogs::*;
+pub use queues::*;
 pub use reports::*;
 pub use routes::StaffPage;
+pub use spaces::*;
 pub use support::*;
 pub use user::*;
 
 pub const USER_SEARCH_PAGE_LIMIT: usize = 25;
+pub const USER_SEARCH_MAX_LENGTH: usize = 64;
+pub const SPACE_SEARCH_MAX_LENGTH: usize = 100;
 pub const USER_SEARCH_DEBOUNCE_MS: u64 = 400;
 pub const ANY_FLAG: &str = "any";
 pub const UNVERIFIED_FLAG: &str = "Unverified";

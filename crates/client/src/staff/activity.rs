@@ -1,6 +1,48 @@
 use mutualzz_i18n::{t, t_args};
 
-use super::StaffAction;
+use super::{StaffAction, StaffPage};
+
+pub const ANY_ACTIVITY_FILTER: &str = "any";
+
+pub const STAFF_ACTION_CATEGORIES: [(&str, &str); 5] = [
+    ("users", "staff:nav.users"),
+    ("spaces", "staff:nav.spaces"),
+    ("content", "staff:activity.contentCategory"),
+    ("reports", "staff:nav.reports"),
+    ("changelogs", "staff:nav.changelogs"),
+];
+
+pub fn staff_action_list_fields(
+    actor_id: &str,
+    category: &str,
+    before: Option<&str>,
+) -> serde_json::Value {
+    let mut fields = serde_json::Map::new();
+    if actor_id != ANY_ACTIVITY_FILTER {
+        fields.insert("actorId".to_owned(), actor_id.into());
+    }
+    if category != ANY_ACTIVITY_FILTER {
+        fields.insert("category".to_owned(), category.into());
+    }
+    if let Some(before) = before {
+        fields.insert("before".to_owned(), before.into());
+    }
+    fields.into()
+}
+
+pub fn staff_action_page(entry: &StaffAction) -> Option<StaffPage> {
+    entry
+        .space_id
+        .clone()
+        .filter(|_| entry.action != "space.delete")
+        .map(StaffPage::Space)
+        .or_else(|| {
+            entry
+                .target
+                .as_ref()
+                .map(|target| StaffPage::User(target.id.clone()))
+        })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GlobalActionKind {
@@ -23,6 +65,9 @@ pub fn global_action_kind(action: &str) -> Option<GlobalActionKind> {
         "user.restrict_lift" => Some("staff:auditActions.global.liftedRestriction"),
         "space.delete" => Some("staff:auditActions.global.shutDownSpace"),
         "space.lockdown" => Some("staff:auditActions.global.lockedDownSpace"),
+        "space.lockdown_lift" => Some("staff:auditActions.global.liftedSpaceLockdown"),
+        "space.vanity_update" => Some("staff:auditActions.global.changedSpaceVanity"),
+        "space.application_reject" => Some("staff:auditActions.global.rejectedApplication"),
         "changelog.publish" => Some("staff:auditActions.global.publishedChangelog"),
         "changelog.delete" => Some("staff:auditActions.global.deletedChangelog"),
         _ => None,
@@ -30,14 +75,26 @@ pub fn global_action_kind(action: &str) -> Option<GlobalActionKind> {
     if let Some(key) = fixed {
         return Some(GlobalActionKind::Fixed(key));
     }
-    if let Some(rest) = action.strip_prefix("user.flag.") {
+    let flag_actions = [
+        (
+            "user.flag.",
+            "staff:auditActions.global.grantedFlag",
+            "staff:auditActions.global.revokedFlag",
+        ),
+        (
+            "space.flag.",
+            "staff:auditActions.global.grantedSpaceFlag",
+            "staff:auditActions.global.revokedSpaceFlag",
+        ),
+    ];
+    for (prefix, granted_key, revoked_key) in flag_actions {
+        let Some(rest) = action.strip_prefix(prefix) else {
+            continue;
+        };
         let flag_and_key = rest
             .strip_suffix(".grant")
-            .map(|flag| (flag, "staff:auditActions.global.grantedFlag"))
-            .or_else(|| {
-                rest.strip_suffix(".revoke")
-                    .map(|flag| (flag, "staff:auditActions.global.revokedFlag"))
-            });
+            .map(|flag| (flag, granted_key))
+            .or_else(|| rest.strip_suffix(".revoke").map(|flag| (flag, revoked_key)));
         if let Some((flag, key)) = flag_and_key.filter(|(flag, _key)| !flag.is_empty()) {
             return Some(GlobalActionKind::Flag {
                 key,
@@ -112,12 +169,54 @@ mod tests {
             })
         );
         assert_eq!(
+            global_action_kind("space.flag.Partnered.grant"),
+            Some(GlobalActionKind::Flag {
+                key: "staff:auditActions.global.grantedSpaceFlag",
+                flag: "Partnered".to_owned(),
+            })
+        );
+        assert_eq!(
             global_action_kind("content.takedown.post"),
             Some(GlobalActionKind::Takedown {
                 content_type: "post".to_owned(),
             })
         );
         assert_eq!(global_action_kind("unknown.thing"), None);
+    }
+
+    #[test]
+    fn activity_filters_leave_out_any() {
+        assert_eq!(
+            staff_action_list_fields(ANY_ACTIVITY_FILTER, ANY_ACTIVITY_FILTER, None),
+            serde_json::json!({})
+        );
+        assert_eq!(
+            staff_action_list_fields("1", "spaces", Some("7")),
+            serde_json::json!({ "actorId": "1", "category": "spaces", "before": "7" })
+        );
+    }
+
+    #[test]
+    fn space_actions_open_the_space_unless_it_was_deleted() {
+        let entry = |action: &str| -> StaffAction {
+            serde_json::from_value(serde_json::json!({
+                "id": "1",
+                "action": action,
+                "spaceId": "5",
+                "createdAt": "2026-11-28T00:00:00.000Z",
+                "actor": { "id": "2", "username": "staff" },
+                "target": { "id": "3", "username": "owner" },
+            }))
+            .expect("action")
+        };
+        assert_eq!(
+            staff_action_page(&entry("space.lockdown")),
+            Some(StaffPage::Space("5".to_owned()))
+        );
+        assert_eq!(
+            staff_action_page(&entry("space.delete")),
+            Some(StaffPage::User("3".to_owned()))
+        );
     }
 
     #[test]

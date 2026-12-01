@@ -4,8 +4,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Entity, Hsla, KeyDownEvent, ObjectFit, SharedString, Window, div, img,
-    prelude::*, px,
+    AnyElement, App, Entity, Hsla, ObjectFit, SharedString, Window, div, img, prelude::*, px,
 };
 use mutualzz_client::RestClient;
 use mutualzz_client::markdown::parse_markdown;
@@ -13,10 +12,9 @@ use mutualzz_client::presence::PresenceActivity;
 use mutualzz_client::recent_activity::RecentActivity;
 use mutualzz_protocol::{ProfileConnection, User, UserProfile};
 use mutualzz_ui::{
-    ActiveTheme, Input, InputProps, InputState, PaperProps, Skeleton, SkeletonProps,
-    SkeletonVariant, StyledTypography,
+    ActiveTheme, PaperProps, Skeleton, SkeletonProps, SkeletonVariant, StyledTypography,
 };
-use mutualzz_ui_core::{TypographyLevel, Variant, parse_color, theme_spacing, with_alpha};
+use mutualzz_ui_core::{TypographyLevel, parse_color, theme_spacing, with_alpha};
 
 use crate::components::markdown::markdown_renderer::{
     MarkdownContext, PROFILE_MARKDOWN_LINE_HEIGHT, markdown_renderer,
@@ -27,11 +25,12 @@ use crate::components::presence::activities_list::{
     ActivitiesListProps, ToggleExpanded, presence_activities_list,
 };
 use crate::components::profile::display_name::profile_display_name;
+use crate::components::profile::popout_composer::PopoutComposer;
 use crate::components::profile::shared::recent_activities_section::{
     RecentActivitiesProps, recent_activities_section,
 };
 use crate::components::small_activity_status::{SmallActivityOptions, small_activity_status};
-use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
+use crate::components::user::user_avatar::{AvatarBadge, profile_avatar_with_badge_without_menu};
 use crate::components::user::user_badges::user_badges;
 
 pub const POPOUT_WIDTH: f32 = 360.0;
@@ -63,7 +62,6 @@ const CHIP_PADDING_Y: f32 = 4.0;
 const CHIP_OPACITY: f32 = 0.9;
 const RECENT_ICON_SIZE: f32 = 28.0;
 
-pub type SendMessage = Rc<dyn Fn(String, &mut Window, &mut App)>;
 pub type OpenProfilePage = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub enum PopoutProfile {
@@ -83,13 +81,14 @@ pub struct PopoutProps<'props> {
     pub opened_at: Instant,
     pub summary: Option<ActivitySummary>,
     pub is_self: bool,
-    pub deny_messaging: bool,
-    pub composer: Entity<InputState>,
+    pub composer: Option<Entity<PopoutComposer>>,
     pub expanded: bool,
     pub now_ms: i64,
     pub on_toggle_expanded: ToggleExpanded,
-    pub on_send: SendMessage,
     pub on_open_profile_page: Option<OpenProfilePage>,
+    pub avatar_hash_override: Option<String>,
+    pub pronouns_override: Option<String>,
+    pub view_switch: Option<AnyElement>,
 }
 
 fn scrim(cx: &App) -> gpui::Div {
@@ -229,14 +228,15 @@ pub fn user_profile_popout(
         });
     let background_image = profile
         .and_then(|profile| profile.background_image.as_deref())
-        .map(|hash| rest.profile_background_url(&user.id, hash));
+        .map(|hash| rest.profile_background_url(&user.id, hash, !mutualzz_ui::reduced_motion()));
     let banner_url = profile
         .and_then(|profile| profile.banner.as_deref())
-        .map(|hash| rest.profile_banner_url(&user.id, hash));
+        .map(|hash| rest.profile_banner_url(&user.id, hash, 512, !mutualzz_ui::reduced_motion()));
     let accent: Option<Hsla> = user.accent_color.as_deref().and_then(parse_color);
-    let pronouns = user
-        .pronouns
+    let pronouns = props
+        .pronouns_override
         .clone()
+        .or_else(|| user.pronouns.clone())
         .or_else(|| profile.and_then(|profile| profile.pronouns.clone()))
         .filter(|pronouns| !pronouns.trim().is_empty() && !restricted);
     let bio = profile
@@ -357,11 +357,11 @@ pub fn user_profile_popout(
                         .id(SharedString::from(format!("popout-avatar-{}", user.id)))
                         .relative()
                         .group("popout-avatar")
-                        .child(user_avatar_with_badge_without_menu(
+                        .child(profile_avatar_with_badge_without_menu(
                             Some(user),
                             rest,
                             AVATAR_SIZE,
-                            false,
+                            props.avatar_hash_override.as_deref(),
                             AvatarBadge {
                                 status: &status,
                                 cut_color: surface,
@@ -388,7 +388,14 @@ pub fn user_profile_popout(
                         )
                         .cursor_pointer()
                         .when_some(props.on_open_profile_page.clone(), |avatar, open| {
-                            avatar.on_click(move |_event, window, cx| open(window, cx))
+                            let key_open = open.clone();
+                            avatar
+                                .child(
+                                    mutualzz_ui::KeyTarget::new("popout-avatar-key")
+                                        .radius(px(AVATAR_SIZE / 2.0))
+                                        .on_click(move |_event, window, cx| key_open(window, cx)),
+                                )
+                                .on_click(move |_event, window, cx| open(window, cx))
                         }),
                 ),
         );
@@ -450,6 +457,7 @@ pub fn user_profile_popout(
                             .opacity(USERNAME_OPACITY)
                             .child(format!("@{}", user.username)),
                     )
+                    .children(props.view_switch)
                     .children(user_badges(
                         "popout",
                         user,
@@ -512,32 +520,8 @@ pub fn user_profile_popout(
         .child(list)
     });
 
-    let composer = (!props.is_self).then(|| {
-        let input = props.composer.clone();
-        let on_send = props.on_send.clone();
-        let deny = props.deny_messaging;
-        div()
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key != "enter" || event.keystroke.modifiers.shift || deny {
-                    return;
-                }
-                let text = input.read(cx).text().trim().to_owned();
-                if text.is_empty() {
-                    return;
-                }
-                cx.stop_propagation();
-                on_send(text, window, cx);
-            })
-            .child(Input::new(
-                SharedString::from(format!("popout-composer-{}", user.id)),
-                &props.composer,
-                InputProps {
-                    variant: Variant::Soft,
-                    full_width: true,
-                    disabled: deny,
-                    ..InputProps::default()
-                },
-            ))
+    let composer = props.composer.filter(|_| !props.is_self).map(|composer| {
+        mutualzz_ui::scoped_theme(cx.theme().clone(), mutualzz_ui::has_wallpaper(), composer)
     });
 
     paper(

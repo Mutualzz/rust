@@ -20,8 +20,10 @@ use crate::components::image_cropper::{
     CropShape, ImageCropperProps, image_cropper, rotate_button, sized_magnifier, zoom_slider,
 };
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::{card_heading, settings_card};
+use crate::components::settings::state::register_draft;
+use crate::components::settings::types::SettingsDraft;
 use crate::components::space::space_icon::space_icon;
 
 const CROPPER_SIZE: f32 = 128.0;
@@ -39,7 +41,6 @@ const DESCRIPTION_RADIUS: f32 = 8.0;
 const DESCRIPTION_EDITABLE_PADDING_EM: f32 = 0.25;
 const DESCRIPTION_FOCUS_OUTLINE: f32 = 2.0;
 const DESCRIPTION_DISABLED_OPACITY: f32 = 0.5;
-const SAVE_BUTTON_GAP: f32 = 5.0;
 
 pub(super) fn description_input(
     rest: &RestClient,
@@ -150,7 +151,7 @@ impl SpaceSettingsModal {
         cx.notify();
     }
 
-    fn reset_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (name, description) = self
             .space(cx)
             .map(|space| {
@@ -318,6 +319,7 @@ impl SpaceSettingsModal {
 
     pub(super) fn profile_page(
         &mut self,
+        is_owner: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -432,21 +434,36 @@ impl SpaceSettingsModal {
                     row.child(div().text_color(danger).child("*"))
                 })
         };
+        if has_changes {
+            let save = cx.weak_entity();
+            let reset = cx.weak_entity();
+            register_draft(
+                &self.settings,
+                SettingsDraft {
+                    saving,
+                    can_save: !name_empty,
+                    on_save: Rc::new(move |_window, cx| {
+                        let _ = save.update(cx, |modal, cx| modal.save_profile(cx));
+                    }),
+                    on_reset: Rc::new(move |window, cx| {
+                        let _ = reset.update(cx, |modal, cx| modal.reset_profile(window, cx));
+                    }),
+                },
+                cx,
+            );
+        }
+        let partner = is_owner.then(|| self.partner_card(cx)).flatten();
         div()
             .flex()
             .flex_col()
             .gap(theme_spacing(4.0))
-            .mt(theme_spacing(1.0))
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(2.0))
-                    .child(
-                        div()
-                            .font_family(MONOSPACE_FONT)
-                            .child(t("space:profile.spaceIcon")),
-                    )
+                settings_card(cx)
+                    .children(card_heading(
+                        Some(t("space:profile.spaceIcon").into()),
+                        None,
+                        cx,
+                    ))
                     .child(
                         div()
                             .flex()
@@ -459,81 +476,40 @@ impl SpaceSettingsModal {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(0.75))
-                    .child(field_label(&t("space:profile.name"), true))
-                    .child(Input::new(
-                        "space-settings-name",
-                        &self.name,
-                        InputProps {
-                            full_width: true,
-                            disabled: saving,
-                            ..InputProps::default()
-                        },
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(0.75))
-                    .child(field_label(&t("space:profile.description"), false))
-                    .child(description_field),
-            )
-            .children(self.profile_error.clone().map(|error| {
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .text_color(danger)
-                    .child(error)
-            }))
-            .child(
-                div().flex().flex_row().justify_end().child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(SAVE_BUTTON_GAP))
-                        .when(has_changes, |group| {
-                            group.child(
-                                Button::new(
-                                    "space-settings-profile-reset",
-                                    t("settings:profile.avatar.upload.reset"),
-                                    ButtonProps {
-                                        variant: Variant::Plain,
-                                        disabled: saving,
-                                        ..crate::components::button::default_props()
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |modal, _event, window, cx| modal.reset_profile(window, cx),
-                                )),
-                            )
-                        })
-                        .child(
-                            Button::new(
-                                "space-settings-profile-save",
-                                if saving {
-                                    t("settings:profile.saving")
-                                } else {
-                                    t("settings:profile.saveChanges")
+                settings_card(cx)
+                    .gap(theme_spacing(3.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme_spacing(0.75))
+                            .child(field_label(&t("space:profile.name"), true))
+                            .child(Input::new(
+                                "space-settings-name",
+                                &self.name,
+                                InputProps {
+                                    full_width: true,
+                                    disabled: saving,
+                                    ..InputProps::default()
                                 },
-                                ButtonProps {
-                                    variant: Variant::Solid,
-                                    color: Color::Success.into(),
-                                    disabled: !has_changes
-                                        || saving
-                                        || name_empty
-                                        || self.profile_error.is_some(),
-                                    ..crate::components::button::default_props()
-                                },
-                            )
-                            .on_click(
-                                cx.listener(|modal, _event, _window, cx| modal.save_profile(cx)),
-                            ),
-                        ),
-                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme_spacing(0.75))
+                            .child(field_label(&t("space:profile.description"), false))
+                            .child(description_field),
+                    )
+                    .children(self.profile_error.clone().map(|error| {
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .text_color(danger)
+                            .child(error)
+                    })),
             )
+            .children(partner)
             .into_any_element()
     }
 }

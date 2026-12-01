@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, Context, Entity, EventEmitter, FontWeight, PathPromptOptions, SharedString,
     Subscription, Window, div, prelude::*, px,
@@ -10,35 +12,31 @@ use mutualzz_i18n::{t, t_count};
 use mutualzz_protocol::{Channel, User};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Checkbox, CheckboxProps, IconButton, IconButtonProps, Input,
-    InputProps, InputState, InputStateEvent, PaperProps, PaperVariant, StyledTypography, Tooltip,
+    InputProps, InputState, InputStateEvent, PaperProps, StyledTypography, Tooltip,
 };
 use mutualzz_ui_core::{
     Color, OverlaySurfaceRole, Size, SizeValue, SurfaceRole, TypographyLevel, Variant,
     theme_spacing,
 };
 
+use crate::components::dm_channel::recipient_row::{
+    DIALOG_HEIGHT_FRACTION, DIALOG_MIN_WIDTH, DIALOG_WIDTH_FRACTION, clear_blank_search,
+    recipient_matches, recipient_row,
+};
 use crate::components::icon_button;
 use crate::components::image_cropper::{
     CropShape, GIF_CONTENT_TYPE, ImageCropperProps, ImageCropperState, image_cropper,
     rotate_button, sized_magnifier, zoom_slider,
 };
 use crate::components::paper::{self, paper};
-use crate::components::user::user_avatar::user_avatar;
 use crate::stores::member_search;
 
 const MAX_RECIPIENTS: usize = 9;
 const CARD_RADIUS: f32 = 12.0;
 const CARD_ELEVATION: i8 = 1;
 const CARD_ELEVATION_EMBOSSED: i8 = 5;
-const CARD_WIDTH_FRACTION: f32 = 0.25;
-const CARD_HEIGHT_FRACTION: f32 = 0.8;
-const LIST_MAX_HEIGHT_FRACTION: f32 = 0.4;
 const FOOTER_ELEVATION: i8 = 3;
 const FOOTER_ELEVATION_EMBOSSED: i8 = 5;
-const ROW_RADIUS: f32 = 10.0;
-const ROW_ELEVATION: i8 = 1;
-const ROW_ELEVATION_ACTIVE: i8 = 3;
-const ROW_AVATAR_SIZE: f32 = 36.0;
 const ICON_SIZE: f32 = 72.0;
 const ICON_RECT_RADIUS: f32 = 8.0;
 const CLEAR_OFFSET: f32 = -8.0;
@@ -61,7 +59,6 @@ pub struct DmChannelCreate {
     cropper: Entity<ImageCropperState>,
     recipients: Vec<String>,
     recipient_names: Vec<String>,
-    hovered: Option<String>,
     rounded_icon: bool,
     creating: bool,
     _subscriptions: [Subscription; 3],
@@ -79,7 +76,8 @@ impl DmChannelCreate {
         client_state: Entity<ClientState>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(InputState::new);
+        let search = cx.new(|cx| InputState::new(cx).with_placeholder(t("chat:dm.searchPeople")));
+        member_search::search_mutual(&client_state, "", cx);
         let group_name = cx.new(InputState::new);
         let cropper = cx.new(|_cx| ImageCropperState::new());
         let search_state = client_state.clone();
@@ -87,6 +85,7 @@ impl DmChannelCreate {
             cx.subscribe(
                 &search,
                 move |_modal, input, _event: &InputStateEvent, cx| {
+                    clear_blank_search(&input, cx);
                     let query = input.read(cx).text().to_owned();
                     member_search::search_mutual(&search_state, &query, cx);
                     cx.notify();
@@ -106,7 +105,6 @@ impl DmChannelCreate {
             cropper,
             recipients: Vec::new(),
             recipient_names: Vec::new(),
-            hovered: None,
             rounded_icon: false,
             creating: false,
             _subscriptions: subscriptions,
@@ -233,80 +231,19 @@ impl DmChannelCreate {
     }
 
     fn suggestion_row(&self, user: User, cx: &mut Context<Self>) -> AnyElement {
-        let secondary = cx.theme().typography.colors.secondary;
         let selected = self.recipients.contains(&user.id);
-        let active = selected || self.hovered.as_deref() == Some(user.id.as_str());
-        let hover_id = user.id.clone();
-        let avatar = user_avatar(Some(&user), &self.rest, ROW_AVATAR_SIZE, false, cx);
-        paper(
-            PaperProps {
-                variant: PaperVariant::Elevation,
-                elevation: if active {
-                    ROW_ELEVATION_ACTIVE
-                } else {
-                    ROW_ELEVATION
-                },
-                ..paper::default_props()
-            },
+        let modal = cx.weak_entity();
+        let toggled_user = user.clone();
+        recipient_row(
+            "dm-create",
+            &user,
+            selected,
+            &self.rest,
+            Rc::new(move |_window, cx| {
+                let _ = modal.update(cx, |modal, cx| modal.toggle_recipient(&toggled_user, cx));
+            }),
             cx,
         )
-        .id(SharedString::from(format!("dm-create-user-{}", user.id)))
-        .transition_properties(
-            &[gpui::TransitionProperty::Background],
-            mutualzz_ui::QUICK_TRANSITION,
-            gpui::css_ease,
-        )
-        .shadow_none()
-        .flex_row()
-        .justify_between()
-        .items_center()
-        .p(theme_spacing(2.5))
-        .rounded(px(ROW_RADIUS))
-        .cursor_pointer()
-        .on_hover(cx.listener(move |modal, hovered: &bool, _window, cx| {
-            if *hovered {
-                modal.hovered = Some(hover_id.clone());
-            } else if modal.hovered.as_deref() == Some(hover_id.as_str()) {
-                modal.hovered = None;
-            }
-            cx.notify();
-        }))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(theme_spacing(2.5))
-                .child(avatar)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(0.25))
-                        .child(
-                            div()
-                                .typography(TypographyLevel::BodyMd)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(user.display_name().to_owned()),
-                        )
-                        .child(
-                            div()
-                                .typography(TypographyLevel::BodyXs)
-                                .text_color(secondary)
-                                .child(format!("@{}", user.username)),
-                        ),
-                ),
-        )
-        .child(Checkbox::new(
-            SharedString::from(format!("dm-create-check-{}", user.id)),
-            CheckboxProps {
-                checked: selected,
-                size: SizeValue::Size(Size::Lg),
-                ..CheckboxProps::default()
-            },
-        ))
-        .on_click(cx.listener(move |modal, _event, _window, cx| modal.toggle_recipient(&user, cx)))
-        .into_any_element()
     }
 
     fn group_info(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -486,17 +423,13 @@ impl Render for DmChannelCreate {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
         let search = self.search.read(cx).text().to_owned();
-        let filter = (!search.trim().is_empty()).then_some(search);
+        let secondary = cx.theme().typography.colors.secondary;
         let suggestions: Vec<User> = self
             .client_state
             .read(cx)
             .suggested_group_dm_recipients()
             .into_iter()
-            .filter(|user| {
-                filter.as_deref().is_none_or(|search| {
-                    user.display_name().contains(search) || user.username.contains(search)
-                })
-            })
+            .filter(|user| recipient_matches(user, &search))
             .cloned()
             .collect();
         let rows: Vec<AnyElement> = suggestions
@@ -516,15 +449,16 @@ impl Render for DmChannelCreate {
         )
         .flex_col()
         .justify_between()
-        .gap(theme_spacing(2.5))
-        .w(viewport.width * CARD_WIDTH_FRACTION)
-        .h(viewport.height * CARD_HEIGHT_FRACTION)
+        .w(viewport.width * DIALOG_WIDTH_FRACTION)
+        .min_w(px(DIALOG_MIN_WIDTH))
+        .h(viewport.height * DIALOG_HEIGHT_FRACTION)
         .rounded(px(CARD_RADIUS))
         .overflow_hidden()
         .child(
             div()
                 .flex()
                 .flex_col()
+                .flex_1()
                 .p(theme_spacing(5.0))
                 .gap(theme_spacing(2.5))
                 .min_h_0()
@@ -532,7 +466,7 @@ impl Render for DmChannelCreate {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(theme_spacing(2.5))
+                        .gap(theme_spacing(0.5))
                         .child(
                             div()
                                 .typography(TypographyLevel::BodyLg)
@@ -541,36 +475,35 @@ impl Render for DmChannelCreate {
                         )
                         .child(
                             div()
-                                .typography(TypographyLevel::BodyMd)
+                                .typography(TypographyLevel::BodySm)
+                                .text_color(secondary)
                                 .child(add_friends_hint(
-                                    MAX_RECIPIENTS as i64 - recipient_count as i64,
+                                    MAX_RECIPIENTS.saturating_sub(recipient_count) as i64,
                                 )),
                         ),
                 )
                 .child(
+                    Input::new(
+                        "dm-create-search",
+                        &self.search,
+                        InputProps {
+                            full_width: true,
+                            ..InputProps::default()
+                        },
+                    )
+                    .start_decorator(Icon::new(IconName::MagnifyingGlass)),
+                )
+                .child(
                     div()
+                        .id("dm-create-suggestions")
                         .flex()
                         .flex_col()
-                        .gap(theme_spacing(2.5))
+                        .flex_1()
+                        .gap(theme_spacing(0.5))
                         .min_h_0()
-                        .child(Input::new(
-                            "dm-create-search",
-                            &self.search,
-                            InputProps {
-                                full_width: true,
-                                ..InputProps::default()
-                            },
-                        ))
-                        .child(
-                            div()
-                                .id("dm-create-suggestions")
-                                .flex()
-                                .flex_col()
-                                .gap(theme_spacing(1.25))
-                                .max_h(viewport.height * LIST_MAX_HEIGHT_FRACTION)
-                                .overflow_y_scroll()
-                                .children(rows),
-                        ),
+                        .pr(theme_spacing(1.0))
+                        .overflow_y_scroll()
+                        .children(rows),
                 ),
         )
         .child(

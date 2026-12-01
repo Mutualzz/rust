@@ -5,7 +5,7 @@ use crate::stores::app_store::AppStore;
 pub const SYSTEM_LOCALE: &str = "system";
 
 #[cfg(windows)]
-fn system_language() -> Option<String> {
+pub fn system_language() -> Option<String> {
     use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
     use windows::core::PWSTR;
 
@@ -39,7 +39,7 @@ fn system_language() -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn system_language() -> Option<String> {
+pub fn system_language() -> Option<String> {
     std::env::var("LC_ALL")
         .or_else(|_| std::env::var("LANG"))
         .ok()
@@ -61,6 +61,7 @@ pub fn preferred_locale(cx: &App) -> Option<&'static str> {
 pub fn init(cx: &mut App) {
     let locale = preferred_locale(cx).unwrap_or_else(system_locale);
     mutualzz_i18n::set_locale(locale);
+    crate::contexts::app_theme::sync_ui_labels(cx);
 }
 
 pub fn set_preferred_locale(locale: &str, cx: &mut App) {
@@ -75,5 +76,6 @@ pub fn set_preferred_locale(locale: &str, cx: &mut App) {
     let stored = (locale != SYSTEM_LOCALE).then(|| locale.to_owned());
     cx.update_global::<AppStore, _>(|store, _cx| store.set_locale(stored));
     mutualzz_i18n::set_locale(next_locale);
+    crate::contexts::app_theme::sync_ui_labels(cx);
     cx.refresh_windows();
 }

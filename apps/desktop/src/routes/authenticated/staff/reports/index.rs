@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, Context, FontWeight, HighlightStyle, IntoElement, Render, SharedString, StyledText,
     WeakEntity, Window, div, prelude::*, px,
 };
-use gpui_phosphor::IconName;
+use gpui_phosphor::{IconName, Weight};
 use mutualzz_client::RestClient;
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::staff::{
@@ -23,10 +23,13 @@ use mutualzz_ui_core::{
 use super::{ReportAction, ReportActionState, report_actions_row};
 use crate::components::paper;
 use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
-use crate::components::staff::staff_panel_header::{StaffPanelHeaderProps, staff_panel_header};
+use crate::components::staff::staff_panel_header::{
+    StaffPanelHeaderProps, staff_header_icon, staff_panel_header,
+};
 use crate::components::staff::staff_report_labels::{
     report_reason_label, report_status_badge, reported_by_line, reviewed_by_line,
 };
+use crate::components::staff::staff_requests::invalidate_queue_counts;
 use crate::components::staff::{
     load_more_button, muted_text, shadowless_paper, spawn_staff_request,
 };
@@ -68,6 +71,11 @@ fn filter_options(
         content: None,
     }))
     .collect()
+}
+
+fn refresh_reports(cx: &mut gpui::App) {
+    query_client::invalidate(&["staff-reports"], cx);
+    invalidate_queue_counts(cx);
 }
 
 pub struct StaffReports {
@@ -163,7 +171,7 @@ impl StaffReports {
                     |reports: &mut Self, result, cx| {
                         reports.actions.updating_status = false;
                         match result {
-                            Ok(()) => query_client::invalidate(&["staff-reports"], cx),
+                            Ok(()) => refresh_reports(cx),
                             Err(error) => {
                                 toast::show_error(mutualzz_client::rest_message(&error), cx)
                             }
@@ -180,7 +188,7 @@ impl StaffReports {
                         reports.actions.taking_down = false;
                         match result {
                             Ok(outcome) => {
-                                query_client::invalidate(&["staff-reports"], cx);
+                                refresh_reports(cx);
                                 toast::show_success(
                                     if outcome.content_removed {
                                         t("staff:report.toasts.actionCompletedMarked")
@@ -206,7 +214,7 @@ impl StaffReports {
                         reports.actions.locking_down = false;
                         match result {
                             Ok(()) => {
-                                query_client::invalidate(&["staff-reports"], cx);
+                                refresh_reports(cx);
                                 toast::show_success(t("staff:report.toasts.lockdownSuccess"), cx);
                             }
                             Err(error) => {
@@ -337,15 +345,12 @@ impl Render for StaffReports {
 
         let status_page = cx.weak_entity();
         let type_page = cx.weak_entity();
-        let back_chat = self.chat.clone();
         let header = staff_panel_header(
             StaffPanelHeaderProps {
                 title: t("staff:nav.reports").into(),
-                icon: IconName::Warning,
-                back_label: t("staff:title").into(),
-                on_back: Rc::new(move |window, cx| {
-                    navigate_staff(&back_chat, StaffPage::Home, window, cx);
-                }),
+                icon: Some(staff_header_icon(IconName::Warning, Weight::Fill, cx)),
+                title_decorator: None,
+                back: None,
                 trailing: None,
             },
             window,

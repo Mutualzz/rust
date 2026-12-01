@@ -1,7 +1,9 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{App, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative};
+use gpui::{
+    AnyElement, App, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+};
 use mutualzz_client::voice::{VoiceInputMode, format_key_code};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{
@@ -80,7 +82,14 @@ pub struct VoiceVideoValues {
     pub recording_push_to_talk_key: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VoiceVideoSection {
+    Voice,
+    Camera,
+}
+
 pub struct VoiceVideoProps {
+    pub section: VoiceVideoSection,
     pub values: VoiceVideoValues,
     pub on_action: VoiceVideoHandler,
 }
@@ -168,16 +177,33 @@ pub fn app_voice_video_settings(
     props: VoiceVideoProps,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
-    let values = props.values;
-    let on_action = props.on_action;
+) -> AnyElement {
+    let VoiceVideoProps {
+        section,
+        values,
+        on_action,
+    } = props;
+    match section {
+        VoiceVideoSection::Voice => voice_section(values, on_action, window, cx),
+        VoiceVideoSection::Camera => {
+            let camera = CameraSectionData {
+                test: values.camera_test,
+                cameras: values.cameras,
+                current: values.current_camera_device_id,
+            };
+            let row = camera_section(camera, on_action, window, cx).into_any_element();
+            settings_section("", vec![row], cx).into_any_element()
+        }
+    }
+}
+
+fn voice_section(
+    values: VoiceVideoValues,
+    on_action: VoiceVideoHandler,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let settings = values.settings;
-    let camera = CameraSectionData {
-        test: values.camera_test.clone(),
-        cameras: values.cameras.clone(),
-        current: values.current_camera_device_id.clone(),
-    };
-    let camera_action = on_action.clone();
     let muted = cx.theme().typography.colors.muted;
     let shown_mode = if values.has_active_voice_target {
         values.effective_input_mode
@@ -404,18 +430,7 @@ pub fn app_voice_video_settings(
     rows.extend(shortcut_row);
     rows.push(sensitivity_row.into_any_element());
 
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(settings_section(&t("settings:voice.title"), rows, cx))
-        .child(settings_section(
-            &t("settings:voice.camera"),
-            vec![camera_section(camera, camera_action, window, cx).into_any_element()],
-            cx,
-        ))
+    settings_section("", rows, cx).into_any_element()
 }
 
 const MIC_TEST_BUTTON_MIN_WIDTH: f32 = 88.0;
@@ -608,6 +623,7 @@ fn camera_section(
                         mirrored: false,
                         tagged_orientation: None,
                         mobile_client: false,
+                        radius: px(0.0),
                     },
                     window,
                     cx,

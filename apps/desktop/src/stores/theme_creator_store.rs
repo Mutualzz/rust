@@ -17,6 +17,13 @@ pub fn init(cx: &mut App) {
     cx.set_global(ThemeCreatorStore(state));
 }
 
+pub fn sync_prefers_dark(cx: &mut App) {
+    let prefers_dark = prefers_dark(cx);
+    cx.global_mut::<ThemeCreatorStore>()
+        .0
+        .set_prefers_dark(prefers_dark);
+}
+
 pub fn read(cx: &App) -> &ThemeCreatorState {
     &cx.global::<ThemeCreatorStore>().0
 }

@@ -736,8 +736,8 @@ fn video_player(
         .when(embed_supported, |area| {
             area.child(
                 canvas(
-                    |_bounds, _window, _cx| {},
-                    move |bounds, _state, window, cx| {
+                    |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                    move |bounds, hitbox, window, cx| {
                         let clip = window.content_mask().bounds;
                         web_embed_store::place_html(
                             &key,
@@ -747,6 +747,8 @@ fn video_player(
                                 clip,
                                 radius: VIDEO_RADIUS,
                             },
+                            &hitbox,
+                            window,
                             cx,
                         );
                         web_embed_store::set_control(&key, control, cx);

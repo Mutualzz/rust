@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use gpui::{App, Div, Window, div, ease_out_quint, prelude::*, px};
+use gpui::{App, Div, SharedString, Window, div, ease_out_quint, prelude::*, px};
 use mutualzz_client::RestClient;
 use mutualzz_protocol::User;
 use mutualzz_ui::ActiveTheme;
@@ -21,7 +21,7 @@ const DIM_OPACITY: f32 = 0.55;
 const DIM_BRIGHTNESS: f32 = 0.72;
 
 pub struct RingingAvatarProps<'a> {
-    pub id: &'static str,
+    pub id: SharedString,
     pub user: Option<&'a User>,
     pub size: f32,
     pub pulsing: bool,

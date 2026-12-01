@@ -11,7 +11,7 @@ use mutualzz_client::{
     CHAT_FONT_SCALE_MAX, CHAT_FONT_SCALE_MIN, CHAT_FONT_SCALE_STEP, MESSAGE_DISPLAY_OPTIONS,
     MessagePreferences, QUICK_REACTION_SLOTS, RestClient, TIMESTAMP_FORMAT_OPTIONS,
 };
-use mutualzz_protocol::MessagePreferencesPatch;
+use mutualzz_protocol::{MessagePreferencesPatch, PrivacyPreferencesPatch};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, PaperProps, PaperVariant, StyledTypography, paper,
 };
@@ -24,10 +24,14 @@ use crate::components::button;
 use crate::components::expression::emoji_picker::{
     EmojiPicker, EmojiPickerEvent, PICKER_HEIGHT, PICKER_WIDTH, PickerTab,
 };
+use crate::components::user_settings::pages::app::app_privacy_settings::{
+    PrivacyAction, PrivacyHandler,
+};
 use crate::components::user_settings::settings_field::{
-    SliderFieldProps, settings_action_row, settings_section, settings_select_field,
+    SliderFieldProps, settings_action_row, settings_section, settings_select_field_owned,
     settings_slider_field, settings_toggle_row,
 };
+use crate::stores::app_store::AppStore;
 use crate::stores::expression_store::{self, ExpressionLookup};
 use crate::utils::emojis::emoji_sprite::sprite_emoji;
 use crate::utils::emojis::{find_emoji, sheet_position};
@@ -51,10 +55,20 @@ pub enum MessagesAction {
 
 pub type MessagesHandler = Rc<dyn Fn(MessagesAction, &mut App)>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MessagesSection {
+    Display,
+    Media,
+    Composer,
+}
+
 pub struct MessagesProps {
+    pub section: MessagesSection,
     pub values: MessagePreferences,
+    pub convert_emoticons: bool,
     pub rest: RestClient,
     pub on_action: MessagesHandler,
+    pub on_privacy_action: PrivacyHandler,
 }
 
 fn patch_handler(
@@ -72,43 +86,61 @@ fn option_value(options: &[(&'static str, &'static str)], current: &str) -> &'st
         .map_or(options[0].0, |(value, _)| value)
 }
 
+fn translated_options(options: &[(&'static str, &'static str)]) -> Vec<(String, SharedString)> {
+    options
+        .iter()
+        .map(|(value, label_key)| ((*value).to_owned(), t(label_key).into()))
+        .collect()
+}
+
 fn format_font_scale(value: f32) -> String {
     format!("{}%", (value * 100.0).round())
+}
+
+fn message_toggle(
+    on_action: &MessagesHandler,
+    id: &'static str,
+    key: &str,
+    checked: bool,
+    build: fn(bool) -> MessagePreferencesPatch,
+    cx: &App,
+) -> AnyElement {
+    settings_toggle_row(
+        id,
+        &t(key),
+        Some(&t(&format!("{key}Description"))),
+        checked,
+        patch_handler(on_action, build),
+        cx,
+    )
+    .into_any_element()
 }
 
 pub fn app_messages_settings(
     props: MessagesProps,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
-    let values = props.values.clone();
-    let on_action = props.on_action.clone();
-
-    let toggle = |id: &'static str,
-                  title: &str,
-                  description: &str,
-                  checked: bool,
-                  build: fn(bool) -> MessagePreferencesPatch,
-                  cx: &App| {
-        settings_toggle_row(
-            id,
-            title,
-            Some(description),
-            checked,
-            patch_handler(&on_action, build),
-            cx,
-        )
-        .into_any_element()
+) -> AnyElement {
+    let rows = match props.section {
+        MessagesSection::Display => display_rows(&props, window, cx),
+        MessagesSection::Media => media_rows(&props, cx),
+        MessagesSection::Composer => composer_rows(&props, window, cx),
     };
+    settings_section("", rows, cx).into_any_element()
+}
+
+fn display_rows(props: &MessagesProps, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+    let values = &props.values;
+    let on_action = &props.on_action;
 
     let display_select = {
         let on_action = on_action.clone();
-        settings_select_field(
+        settings_select_field_owned(
             "message-display",
             &t("settings:textAndChat.messageDisplay"),
             Some(&t("settings:textAndChat.messageDisplayDescription")),
-            option_value(&MESSAGE_DISPLAY_OPTIONS, &values.message_display),
-            &MESSAGE_DISPLAY_OPTIONS,
+            option_value(&MESSAGE_DISPLAY_OPTIONS, &values.message_display).to_owned(),
+            translated_options(&MESSAGE_DISPLAY_OPTIONS),
             move |value, _window, cx| {
                 on_action(
                     MessagesAction::Patch(MessagePreferencesPatch {
@@ -152,12 +184,12 @@ pub fn app_messages_settings(
     };
     let timestamp_select = {
         let on_action = on_action.clone();
-        settings_select_field(
+        settings_select_field_owned(
             "timestamp-format",
             &t("settings:textAndChat.timestampFormat"),
             Some(&t("settings:textAndChat.timestampFormatDescription")),
-            option_value(&TIMESTAMP_FORMAT_OPTIONS, &values.timestamp_format),
-            &TIMESTAMP_FORMAT_OPTIONS,
+            option_value(&TIMESTAMP_FORMAT_OPTIONS, &values.timestamp_format).to_owned(),
+            translated_options(&TIMESTAMP_FORMAT_OPTIONS),
             move |value, _window, cx| {
                 on_action(
                     MessagesAction::Patch(MessagePreferencesPatch {
@@ -172,14 +204,14 @@ pub fn app_messages_settings(
         .into_any_element()
     };
 
-    let display_rows = vec![
+    vec![
         display_select,
         font_scale_slider,
         timestamp_select,
-        toggle(
+        message_toggle(
+            on_action,
             "show-role-colors",
-            &t("settings:textAndChat.showRoleColorsInMessages"),
-            &t("settings:textAndChat.showRoleColorsInMessagesDescription"),
+            "settings:textAndChat.showRoleColorsInMessages",
             values.show_role_colors_in_messages,
             |checked| MessagePreferencesPatch {
                 show_role_colors_in_messages: Some(checked),
@@ -187,10 +219,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "show-typing-indicators",
-            &t("settings:textAndChat.showTypingIndicators"),
-            &t("settings:textAndChat.showTypingIndicatorsDescription"),
+            "settings:textAndChat.showTypingIndicators",
             values.show_typing_indicators,
             |checked| MessagePreferencesPatch {
                 show_typing_indicators: Some(checked),
@@ -198,13 +230,17 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-    ];
+    ]
+}
 
-    let media_rows = vec![
-        toggle(
+fn media_rows(props: &MessagesProps, cx: &App) -> Vec<AnyElement> {
+    let values = &props.values;
+    let on_action = &props.on_action;
+    vec![
+        message_toggle(
+            on_action,
             "show-link-embeds",
-            &t("settings:textAndChat.showLinkEmbeds"),
-            &t("settings:textAndChat.showLinkEmbedsDescription"),
+            "settings:textAndChat.showLinkEmbeds",
             values.show_link_embeds,
             |checked| MessagePreferencesPatch {
                 show_link_embeds: Some(checked),
@@ -212,10 +248,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "gif-autoplay",
-            &t("settings:textAndChat.gifAutoplay"),
-            &t("settings:textAndChat.gifAutoplayDescription"),
+            "settings:textAndChat.gifAutoplay",
             values.gif_autoplay,
             |checked| MessagePreferencesPatch {
                 gif_autoplay: Some(checked),
@@ -223,10 +259,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "reveal-all-spoilers",
-            &t("settings:textAndChat.revealAllSpoilers"),
-            &t("settings:textAndChat.revealAllSpoilersDescription"),
+            "settings:textAndChat.revealAllSpoilers",
             values.reveal_all_spoilers,
             |checked| MessagePreferencesPatch {
                 reveal_all_spoilers: Some(checked),
@@ -234,8 +270,12 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-    ];
+    ]
+}
 
+fn composer_rows(props: &MessagesProps, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
+    let values = &props.values;
+    let on_action = &props.on_action;
     let quick_reactions = {
         let on_action = on_action.clone();
         div()
@@ -278,13 +318,14 @@ pub fn app_messages_settings(
         .into_any_element()
     };
 
-    let composer_rows = vec![
+    let emoticons_action = props.on_privacy_action.clone();
+    vec![
         quick_reactions,
         clear_recents,
-        toggle(
+        message_toggle(
+            on_action,
             "show-emoji-picker",
-            &t("settings:composer.showEmojiPicker"),
-            &t("settings:composer.showEmojiPickerDescription"),
+            "settings:composer.showEmojiPicker",
             values.show_emoji_picker,
             |checked| MessagePreferencesPatch {
                 show_emoji_picker: Some(checked),
@@ -292,10 +333,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "show-gif-picker",
-            &t("settings:composer.showGifPicker"),
-            &t("settings:composer.showGifPickerDescription"),
+            "settings:composer.showGifPicker",
             values.show_gif_picker,
             |checked| MessagePreferencesPatch {
                 show_gif_picker: Some(checked),
@@ -303,10 +344,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "show-sticker-picker",
-            &t("settings:composer.showStickerPicker"),
-            &t("settings:composer.showStickerPickerDescription"),
+            "settings:composer.showStickerPicker",
             values.show_sticker_picker,
             |checked| MessagePreferencesPatch {
                 show_sticker_picker: Some(checked),
@@ -314,10 +355,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "show-markdown-toolbar",
-            &t("settings:composer.showMarkdownToolbar"),
-            &t("settings:composer.showMarkdownToolbarDescription"),
+            "settings:composer.showMarkdownToolbar",
             values.show_markdown_toolbar,
             |checked| MessagePreferencesPatch {
                 show_markdown_toolbar: Some(checked),
@@ -325,10 +366,10 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-        toggle(
+        message_toggle(
+            on_action,
             "reply-with-mention",
-            &t("settings:composer.replyWithMention"),
-            &t("settings:composer.replyWithMentionDescription"),
+            "settings:composer.replyWithMention",
             values.reply_with_mention,
             |checked| MessagePreferencesPatch {
                 reply_with_mention: Some(checked),
@@ -336,31 +377,39 @@ pub fn app_messages_settings(
             },
             cx,
         ),
-    ];
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme_spacing(7.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .child(settings_section(
-            &t("settings:textAndChat.displayTitle"),
-            display_rows,
+        settings_toggle_row(
+            "convert-emoticons",
+            &t("settings:appearance.convertEmoticons"),
+            Some(&t("settings:appearance.convertEmoticonsDescription")),
+            props.convert_emoticons,
+            move |checked, _window, cx| {
+                emoticons_action(
+                    PrivacyAction::Patch(PrivacyPreferencesPatch {
+                        convert_emoticons: Some(checked),
+                        ..PrivacyPreferencesPatch::default()
+                    }),
+                    cx,
+                );
+            },
             cx,
-        ))
-        .child(settings_section(
-            &t("settings:textAndChat.mediaTitle"),
-            media_rows,
+        )
+        .into_any_element(),
+        settings_toggle_row(
+            "spellcheck",
+            &t("settings:appearance.spellcheck"),
+            Some(&t("settings:appearance.spellcheckDescription")),
+            cx.global::<AppStore>().spellcheck_enabled,
+            |_checked, _window, cx| {
+                cx.update_global::<AppStore, _>(|store, _cx| store.toggle_spellcheck_enabled());
+                let enabled = cx.global::<AppStore>().spellcheck_enabled;
+                mutualzz_ui::set_spellcheck_enabled(cx, enabled);
+                cx.refresh_windows();
+            },
             cx,
-        ))
-        .child(settings_section(
-            &t("settings:composer.title"),
-            composer_rows,
-            cx,
-        ))
+        )
+        .into_any_element(),
+    ]
 }
-
 type SlotsChange = Rc<dyn Fn(Vec<String>, &mut App)>;
 
 struct OpenSlotPicker {

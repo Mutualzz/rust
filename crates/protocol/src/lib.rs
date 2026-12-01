@@ -38,7 +38,8 @@ pub use models::{
     Post, PostComment, ReminderWithMessage, ScheduledMessage, ScheduledMessageStatus,
 };
 pub use models::{
-    DisplayNameStyle, ProfileConnection, ProfileConnections, USER_BADGE_FLAGS, USER_FLAG_SYSTEM,
+    DisplayNameStyle, ProfileConnection, ProfileConnections, SpaceMemberProfile,
+    SpaceMemberProfileSaveResult, SpaceMemberProfileSnapshot, USER_BADGE_FLAGS, USER_FLAG_SYSTEM,
     USER_FLAG_VERIFIED, UserProfile,
 };
 pub use models::{
@@ -46,6 +47,10 @@ pub use models::{
     SpaceMember,
 };
 pub use models::{InviteDetails, InviteSpace, InviteSpaceMember};
+pub use models::{
+    SPACE_FLAG_ARCHIVED, SPACE_FLAG_LOCKDOWN, SPACE_FLAG_LOCKED, SPACE_FLAG_NSFW,
+    SPACE_FLAG_OFFICIAL, SPACE_FLAG_PARTNERED, SPACE_FLAG_VERIFIED,
+};
 pub use opcode::Opcode;
 pub use payloads::{HelloPayload, IdentifyPayload, ResumePayload};
 pub use profile_blocks::{

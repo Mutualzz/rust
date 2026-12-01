@@ -64,8 +64,20 @@ fn refetch_on_window_focus(window: &mut Window) {
 }
 
 pub fn is_main_window_hidden(cx: &App) -> bool {
-    cx.try_global::<MainWindowState>()
-        .is_some_and(|state| state.hidden.get())
+    is_hidden_to_tray()
+        || cx
+            .try_global::<MainWindowState>()
+            .is_some_and(|state| state.hidden.get())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn app_id() -> Option<String> {
+    Some(crate::main_process::session_bus::APP_ID.to_owned())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub fn app_id() -> Option<String> {
+    None
 }
 
 pub fn set_quitting(quitting: bool, cx: &App) {
@@ -119,7 +131,7 @@ fn hide_window(window: &Window) {
 }
 
 #[cfg(windows)]
-pub fn show_window(window: &Window) {
+pub fn show_window(window: &mut Window) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IsIconic, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
     };
@@ -143,19 +155,69 @@ fn is_window_visible(window: &Window) -> bool {
     native_window(window).is_some_and(|hwnd| unsafe { IsWindowVisible(hwnd) } != 0)
 }
 
-#[cfg(not(windows))]
-fn hide_window(window: &Window) {
-    window.minimize_window();
+#[cfg(not(any(windows, target_os = "macos")))]
+static HIDDEN_TO_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_hidden_to_tray() -> bool {
+    HIDDEN_TO_TRAY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-#[cfg(not(windows))]
-pub fn show_window(window: &Window) {
+#[cfg(any(windows, target_os = "macos"))]
+fn is_hidden_to_tray() -> bool {
+    false
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn hide_window(window: &Window) {
+    HIDDEN_TO_TRAY.store(true, std::sync::atomic::Ordering::Relaxed);
+    window.hide_window();
+}
+
+#[cfg(target_os = "macos")]
+fn native_view(window: &Window) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::AppKit(handle) => Some(handle.ns_view),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn hide_window(window: &Window) {
+    if let Some(view) = native_view(window) {
+        crate::main_process::macos::hide_window(view);
+    }
+}
+
+pub fn show_window_with_token(activation_token: Option<String>, window: &mut Window) {
+    match activation_token {
+        Some(token) if !is_hidden_to_tray() => window.activate_window_with_token(token),
+        _ => show_window(window),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn show_window(window: &mut Window) {
+    if HIDDEN_TO_TRAY.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        refetch_on_window_focus(window);
+    }
+    window.show_window();
+}
+
+#[cfg(target_os = "macos")]
+pub fn show_window(window: &mut Window) {
     window.activate_window();
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
+fn is_window_visible(_window: &Window) -> bool {
+    !is_hidden_to_tray()
+}
+
+#[cfg(target_os = "macos")]
 fn is_window_visible(window: &Window) -> bool {
-    window.is_window_active()
+    native_view(window).is_some_and(crate::main_process::macos::is_window_visible)
 }
 
 #[cfg(windows)]

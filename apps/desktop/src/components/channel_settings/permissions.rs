@@ -2,7 +2,10 @@ use mutualzz_i18n::t;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Bounds, Context, FontWeight, Hsla, Pixels, SharedString, Window, div,
+    prelude::*, px,
+};
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
 use mutualzz_client::channel_overwrites::{
@@ -11,23 +14,32 @@ use mutualzz_client::channel_overwrites::{
     make_overwrite_key, overwrite_state, parse_overwrite_key, remove_draft, set_draft,
     sync_overwrite_drafts, toggle_overwrite_state,
 };
+use mutualzz_client::permission_groups::PermissionGroup;
+use mutualzz_client::rest_message;
 use mutualzz_protocol::{ChannelType, User};
 use mutualzz_ui::{
-    ActiveTheme, DividerProps, IconButton, IconButtonProps, Input, InputProps, InputState,
-    InputStateEvent, PaperProps, Select, SelectOption, SelectProps, StyledTypography, icon_slot,
+    ActiveTheme, IconButton, IconButtonProps, Input, InputProps, InputState, InputStateEvent,
+    PaperProps, StyledTypography, icon_slot,
 };
 use mutualzz_ui_core::{
     Color, Size, SizeValue, TypographyLevel, Variant, dynamic_elevation, parse_color,
     theme_spacing, with_alpha,
 };
 
-use super::{ChannelSettingsModal, overwrite_fingerprint, unsaved_changes_bar};
-use crate::components::icon_button;
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
+use super::{ChannelSettingsModal, overwrite_fingerprint};
 use crate::components::paper::{self, paper};
+use crate::components::permissions::permission_editor_controls::{
+    jump_to_group, permission_bar, permission_editor_controls,
+};
+use crate::components::settings::state::register_draft;
+use crate::components::settings::sticky_top::sticky_top;
+use crate::components::settings::types::SettingsDraft;
 use crate::components::user::user_avatar::user_avatar_without_menu;
+use crate::components::user_settings::settings_field::settings_section;
+use crate::components::{icon_button, toast};
 
-const TARGET_COLUMN_WIDTH: f32 = 160.0;
+const TARGET_COLUMN_WIDTH: f32 = 190.0;
+const PANEL_LINE_ALPHA: f32 = 0.12;
 const ROW_RADIUS: f32 = 6.0;
 const STATE_BUTTON_SIZE: f32 = 26.0;
 const STATE_ICON_SIZE: f32 = 13.0;
@@ -47,17 +59,13 @@ const HEADER_SHIELD_SIZE: f32 = 16.0;
 const PICKER_AVATAR_SIZE: f32 = 18.0;
 const EMPTY_SHIELD_SIZE: f32 = 40.0;
 const DIRTY_DOT_SIZE: f32 = 6.0;
-const ITEM_DIVIDER_OPACITY: f32 = 0.15;
-const GROUP_DIVIDER_OPACITY: f32 = 0.35;
-const GROUP_DIVIDER_MARGIN: f32 = 4.0;
-const CONTROLS_GAP: f32 = 10.0;
+
 const PICKER_WIDTH_FRACTION: f32 = 0.28;
 const PICKER_MAX_WIDTH: f32 = 380.0;
 const PICKER_RADIUS: f32 = 10.0;
 const PICKER_ELEVATION: i8 = 5;
 const PICKER_LIST_MAX_HEIGHT: f32 = 320.0;
 const MEMBER_PICKER_PAGE_SIZE: usize = 50;
-const GROUP_SCROLL_OFFSET: usize = 2;
 
 struct TargetEntry {
     key: String,
@@ -159,13 +167,31 @@ impl ChannelSettingsModal {
         let synced = build_overwrite_draft_map(&overwrites);
         self.drafts = sync_overwrite_drafts(&self.drafts, &self.bases, &synced);
         self.bases = synced.clone();
+        self.keep_selected_key();
+    }
+
+    fn keep_selected_key(&mut self) {
         let keep = self
             .selected_key
             .as_ref()
-            .is_some_and(|key| draft_for(&synced, key).is_some());
+            .is_some_and(|key| draft_for(&self.drafts, key).is_some());
         if !keep {
-            self.selected_key = synced.first().map(|(key, _draft)| key.clone());
+            self.selected_key = self.drafts.first().map(|(key, _draft)| key.clone());
         }
+    }
+
+    pub(super) fn open_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let overwrites = self
+            .channel(cx)
+            .and_then(|channel| channel.overwrites.clone())
+            .unwrap_or_default();
+        self.overwrite_fingerprint = overwrite_fingerprint(self.channel(cx));
+        self.bases = build_overwrite_draft_map(&overwrites);
+        self.drafts = self.bases.clone();
+        self.selected_key = self.drafts.first().map(|(key, _draft)| key.clone());
+        self.permission_search
+            .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+        cx.notify();
     }
 
     fn known_members(&self, cx: &App) -> Vec<(String, String, User)> {
@@ -239,58 +265,74 @@ impl ChannelSettingsModal {
         cx.notify();
     }
 
-    fn reset_selected_overwrite(&mut self, cx: &mut Context<Self>) {
-        let Some(key) = self.selected_key.clone() else {
-            return;
-        };
-        let base = draft_for(&self.bases, &key).copied().unwrap_or_default();
-        set_draft(&mut self.drafts, &key, base);
+    fn reset_overwrites(&mut self, cx: &mut Context<Self>) {
+        self.drafts = self.bases.clone();
+        self.keep_selected_key();
         cx.notify();
     }
 
-    fn save_selected_overwrite(&mut self, cx: &mut Context<Self>) {
-        let Some(key) = self.selected_key.clone() else {
-            return;
-        };
-        let Some(draft) = draft_for(&self.drafts, &key).copied() else {
-            return;
-        };
+    fn save_overwrites(&mut self, cx: &mut Context<Self>) {
         if self.saving_overwrite {
+            return;
+        }
+        let dirty_keys = dirty_overwrite_keys(&self.drafts, &self.bases);
+        let changed: Vec<(String, OverwriteDraft)> = self
+            .drafts
+            .iter()
+            .filter(|(key, _draft)| dirty_keys.contains(key))
+            .cloned()
+            .collect();
+        if changed.is_empty() {
             return;
         }
         self.saving_overwrite = true;
         cx.notify();
-        let (target_id, kind) = parse_overwrite_key(&key);
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
-        let request = Tokio::spawn_result(cx, async move {
-            rest.put_channel_overwrite(
-                &channel_id,
-                &target_id,
-                kind.query_value(),
-                draft.allow,
-                draft.deny,
-            )
-            .await
-        });
         cx.spawn(async move |modal, cx| {
-            let result = request.await;
+            let mut failure = None;
+            for (key, draft) in changed {
+                let (target_id, kind) = parse_overwrite_key(&key);
+                let rest = rest.clone();
+                let channel_id = channel_id.clone();
+                let request = cx.update(|cx| {
+                    Tokio::spawn_result(cx, async move {
+                        rest.put_channel_overwrite(
+                            &channel_id,
+                            &target_id,
+                            kind.query_value(),
+                            draft.allow,
+                            draft.deny,
+                        )
+                        .await
+                    })
+                });
+                match request.await {
+                    Ok(channel) => {
+                        let _ = modal.update(cx, |modal, cx| {
+                            set_draft(&mut modal.bases, &key, draft);
+                            modal.client_state.update(cx, |state, cx| {
+                                state.upsert_channel(channel);
+                                cx.notify();
+                            });
+                        });
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
             let _ = modal.update(cx, |modal, cx| {
                 modal.saving_overwrite = false;
-                if let Ok(channel) = result {
-                    modal.client_state.update(cx, |state, cx| {
-                        state.upsert_channel(channel);
-                        cx.notify();
-                    });
-                    set_draft(&mut modal.bases, &key, draft);
-                    modal.overwrite_fingerprint = overwrite_fingerprint(modal.channel(cx));
+                if let Some(error) = failure {
+                    toast::show_error(rest_message(&error), cx);
                 }
                 cx.notify();
             });
         })
         .detach();
     }
-
     fn delete_overwrite(&mut self, key: String, cx: &mut Context<Self>) {
         let saved = draft_for(&self.bases, &key).is_some();
         let (target_id, kind) = parse_overwrite_key(&key);
@@ -406,8 +448,11 @@ impl ChannelSettingsModal {
             .cursor_pointer()
             .when(selected, |row| row.bg(selected_background))
             .hover(move |style| style.bg(hover_background))
-            .on_click(cx.listener(move |modal, _event, _window, cx| {
+            .on_click(cx.listener(move |modal, _event, window, cx| {
                 modal.selected_key = Some(select_key.clone());
+                modal
+                    .permission_search
+                    .update(cx, |input, cx| input.set_content(String::new(), window, cx));
                 cx.notify();
             }))
             .child(
@@ -461,11 +506,7 @@ impl ChannelSettingsModal {
         item: &'static mutualzz_client::permission_groups::PermissionItem,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let hover = with_alpha(
-            dynamic_elevation(theme.colors.surface.solid(), ROW_HOVER_ELEVATION),
-            ROW_HOVER_ALPHA,
-        );
+        let muted = cx.theme().typography.colors.muted;
         let current = overwrite_state(&draft, item.bit);
         let buttons: Vec<AnyElement> = [
             OverwriteState::Allow,
@@ -503,26 +544,24 @@ impl ChannelSettingsModal {
             .flex_row()
             .items_center()
             .justify_between()
-            .px(theme_spacing(2.0))
-            .py(theme_spacing(1.25))
-            .rounded(px(ROW_RADIUS))
-            .hover(move |style| style.bg(hover))
+            .gap(theme_spacing(2.0))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .gap(theme_spacing(0.25))
+                    .min_w_0()
+                    .gap(theme_spacing(0.5))
                     .child(
                         div()
-                            .typography(TypographyLevel::LabelSm)
+                            .typography(TypographyLevel::BodyMd)
                             .font_weight(FontWeight::BOLD)
                             .child(item.label),
                     )
                     .child(
                         div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(theme.typography.colors.muted)
+                            .typography(TypographyLevel::BodySm)
+                            .text_color(muted)
                             .child(item.description),
                     ),
             )
@@ -537,9 +576,96 @@ impl ChannelSettingsModal {
             .into_any_element()
     }
 
+    fn jump_to_permission_group(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.permission_search
+            .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+        self.permission_group_jump = Some(jump_to_group(
+            self.permissions_scroll.clone(),
+            self.permission_group_bounds.clone(),
+            index,
+            cx,
+        ));
+        cx.notify();
+    }
+
+    fn permission_sections(
+        &mut self,
+        key: &str,
+        draft: OverwriteDraft,
+        groups: Vec<&'static PermissionGroup>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().typography.colors.muted;
+        let search = self.permission_search.read(cx).text().to_owned();
+        let visible = filter_permission_groups(&groups, &search);
+        let nothing_found = visible.is_empty();
+        let sections: Vec<AnyElement> = visible
+            .into_iter()
+            .map(|(group, items)| {
+                let rows = items
+                    .into_iter()
+                    .map(|item| self.permission_row(key, draft, item, cx))
+                    .collect();
+                settings_section(group.title, rows, cx).into_any_element()
+            })
+            .collect();
+        let group_ids: Vec<&'static str> = groups.iter().map(|group| group.id).collect();
+        let jump = cx.weak_entity();
+        let bar = permission_bar(cx)
+            .child(permission_editor_controls(
+                "channel-permission-search",
+                &self.permission_search,
+                &groups,
+                move |group_id, window, cx| {
+                    let Some(index) = group_ids.iter().position(|id| *id == group_id) else {
+                        return;
+                    };
+                    let _ = jump.update(cx, |modal, cx| {
+                        modal.jump_to_permission_group(index, window, cx)
+                    });
+                },
+            ))
+            .into_any_element();
+        let bounds_cell = self.permission_group_bounds.clone();
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(theme_spacing(2.5))
+            .on_children_prepainted(move |children: Vec<Bounds<Pixels>>, _window, _cx| {
+                *bounds_cell.borrow_mut() = children;
+            })
+            .when(nothing_found, |column| {
+                column.child(
+                    div()
+                        .text_color(muted)
+                        .text_center()
+                        .py(theme_spacing(4.0))
+                        .child(t("space:roles.permissions.emptySearch")),
+                )
+            })
+            .children(sections)
+            .into_any_element();
+        let scroll = self.permissions_scroll.clone();
+        sticky_top(
+            "channel-permission-bar",
+            &scroll,
+            theme_spacing(2.5),
+            bar,
+            content,
+            window,
+            cx,
+        )
+    }
+
     pub(super) fn permissions_page(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -576,8 +702,7 @@ impl ChannelSettingsModal {
                 .child(leading)
                 .child(
                     div()
-                        .typography(TypographyLevel::LabelSm)
-                        .font_family(MONOSPACE_FONT)
+                        .typography(TypographyLevel::TitleSm)
                         .font_weight(FontWeight::BOLD)
                         .child(entry.label.clone()),
                 )
@@ -597,156 +722,33 @@ impl ChannelSettingsModal {
             .and_then(|channel| channel_kind(channel.channel_type))
             .unwrap_or("text");
         let groups = channel_permission_groups(kind);
-        let search = self.permission_search.read(cx).text().to_owned();
-        let visible_groups = filter_permission_groups(&groups, &search);
         let selected_draft = self
             .selected_key
             .as_ref()
             .and_then(|key| draft_for(&self.drafts, key).copied());
-        let is_selected_dirty = self
-            .selected_key
-            .as_ref()
-            .is_some_and(|key| dirty_keys.contains(key));
+        if !dirty_keys.is_empty() {
+            let reset = cx.weak_entity();
+            let save = cx.weak_entity();
+            register_draft(
+                &self.settings,
+                SettingsDraft {
+                    saving: self.saving_overwrite,
+                    can_save: true,
+                    on_save: Rc::new(move |_window, cx| {
+                        let _ = save.update(cx, |modal, cx| modal.save_overwrites(cx));
+                    }),
+                    on_reset: Rc::new(move |_window, cx| {
+                        let _ = reset.update(cx, |modal, cx| modal.reset_overwrites(cx));
+                    }),
+                },
+                cx,
+            );
+        }
         let mut content: Vec<AnyElement> = Vec::new();
         match (self.selected_key.clone(), selected_draft) {
             (Some(key), Some(draft)) => {
-                content.push(selected_header.unwrap_or_else(|| div().into_any_element()));
-                let category_options: Vec<SelectOption> = groups
-                    .iter()
-                    .map(|group| SelectOption {
-                        value: group.id.into(),
-                        label: group.title.into(),
-                        variant: None,
-                        content: None,
-                    })
-                    .collect();
-                let jump = cx.weak_entity();
-                let group_ids: Vec<&'static str> = groups.iter().map(|group| group.id).collect();
-                content.push(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(CONTROLS_GAP))
-                        .child(
-                            div()
-                                .flex_1()
-                                .on_key_down({
-                                    let search = self.permission_search.clone();
-                                    move |event: &gpui::KeyDownEvent, window, cx| {
-                                        if event.keystroke.key == "escape" {
-                                            search.update(cx, |input, cx| input.clear(window, cx));
-                                        }
-                                    }
-                                })
-                                .child(
-                                    Input::new(
-                                        "channel-permission-search",
-                                        &self.permission_search,
-                                        InputProps {
-                                            full_width: true,
-                                            ..InputProps::default()
-                                        },
-                                    )
-                                    .start_decorator(Icon::new(IconName::MagnifyingGlass)),
-                                ),
-                        )
-                        .when(groups.len() > 1, |row| {
-                            row.child(
-                                Select::new(
-                                    "channel-permission-jump",
-                                    SelectProps {
-                                        size: SizeValue::Size(Size::Sm),
-                                        ..SelectProps::default()
-                                    },
-                                    category_options,
-                                    None,
-                                )
-                                .placeholder(t("space:roles.permissions.jumpToCategory"))
-                                .on_change(
-                                    move |value, window, cx| {
-                                        let Some(index) =
-                                            group_ids.iter().position(|id| *id == value.as_ref())
-                                        else {
-                                            return;
-                                        };
-                                        let _ = jump.update(cx, |modal, cx| {
-                                            modal.permission_search.update(cx, |input, cx| {
-                                                input.set_content(String::new(), window, cx)
-                                            });
-                                            modal.permission_group_jump = Some(
-                                                crate::components::smooth_scroll::smooth_scroll_into_view(
-                                                    modal.permissions_scroll.clone(),
-                                                    move |handle| {
-                                                        handle.bounds_for_item(GROUP_SCROLL_OFFSET + index)
-                                                    },
-                                                    cx,
-                                                ),
-                                            );
-                                            cx.notify();
-                                        });
-                                    },
-                                ),
-                            )
-                        })
-                        .into_any_element(),
-                );
-                if visible_groups.is_empty() {
-                    content.push(
-                        div()
-                            .text_color(muted)
-                            .text_center()
-                            .py(theme_spacing(4.0))
-                            .child(t("space:roles.permissions.emptySearch"))
-                            .into_any_element(),
-                    );
-                }
-                let group_count = visible_groups.len();
-                for (group_index, (group, items)) in visible_groups.into_iter().enumerate() {
-                    let item_count = items.len();
-                    let rows: Vec<AnyElement> = items
-                        .into_iter()
-                        .enumerate()
-                        .flat_map(|(item_index, item)| {
-                            let row = self.permission_row(&key, draft, item, cx);
-                            let divider = (item_index + 1 < item_count).then(|| {
-                                mutualzz_ui::divider(DividerProps::default(), cx)
-                                    .opacity(ITEM_DIVIDER_OPACITY)
-                                    .into_any_element()
-                            });
-                            std::iter::once(row).chain(divider)
-                        })
-                        .collect();
-                    content.push(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme_spacing(1.0))
-                            .child(
-                                div()
-                                    .typography(TypographyLevel::BodySm)
-                                    .text_color(theme.typography.colors.secondary)
-                                    .font_weight(FontWeight::BOLD)
-                                    .px(theme_spacing(2.0))
-                                    .child(group.title),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(theme_spacing(0.25))
-                                    .children(rows),
-                            )
-                            .when(group_index + 1 < group_count, |column| {
-                                column.child(
-                                    div().mt(px(GROUP_DIVIDER_MARGIN)).child(
-                                        mutualzz_ui::divider(DividerProps::default(), cx)
-                                            .opacity(GROUP_DIVIDER_OPACITY),
-                                    ),
-                                )
-                            })
-                            .into_any_element(),
-                    );
-                }
+                content.extend(selected_header);
+                content.push(self.permission_sections(&key, draft, groups, window, cx));
             }
             _ => {
                 content.push(
@@ -772,21 +774,12 @@ impl ChannelSettingsModal {
                 );
             }
         }
-        if is_selected_dirty {
-            let reset = cx.weak_entity();
-            let save = cx.weak_entity();
-            content.push(unsaved_changes_bar(
-                "channel-overwrite",
-                self.saving_overwrite,
-                Rc::new(move |_window, cx| {
-                    let _ = reset.update(cx, |modal, cx| modal.reset_selected_overwrite(cx));
-                }),
-                Rc::new(move |_window, cx| {
-                    let _ = save.update(cx, |modal, cx| modal.save_selected_overwrite(cx));
-                }),
-                cx,
-            ));
-        }
+        let line = cx
+            .theme()
+            .typography
+            .colors
+            .primary
+            .opacity(PANEL_LINE_ALPHA);
         div()
             .flex()
             .flex_row()
@@ -794,70 +787,66 @@ impl ChannelSettingsModal {
             .min_w_0()
             .min_h_0()
             .h_full()
+            .border_t_1()
+            .border_color(line)
             .child(
-                paper(
-                    PaperProps {
-                        elevation: paper::embossed(3, 1),
-                        ..paper::default_props()
-                    },
-                    cx,
-                )
-                .border_l_0()
-                .border_t_0()
-                .border_b_0()
-                .flex_col()
-                .flex_none()
-                .gap(theme_spacing(2.0))
-                .w(px(TARGET_COLUMN_WIDTH))
-                .py(theme_spacing(2.5))
-                .px(theme_spacing(1.25))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .px(theme_spacing(0.5))
-                        .child(
-                            div()
-                                .typography(TypographyLevel::BodyXs)
-                                .text_color(muted)
-                                .child(t("space:channels.overwrites")),
-                        )
-                        .child(
-                            IconButton::new(
-                                "channel-overwrite-add",
-                                Icon::new(IconName::Plus),
-                                IconButtonProps {
-                                    variant: Variant::Plain,
-                                    size: SizeValue::Size(Size::Sm),
-                                    ..icon_button::default_props(cx)
-                                },
-                            )
-                            .on_click(
-                                cx.listener(|modal, _event, _window, cx| modal.open_add_picker(cx)),
-                            ),
-                        ),
-                )
-                .child(
-                    div()
-                        .id("channel-overwrite-targets")
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(0.5))
-                        .overflow_y_scroll()
-                        .when(is_empty, |list| {
-                            list.child(
+                div()
+                    .id("channel-overwrite-targets")
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(theme_spacing(2.0))
+                    .w(px(TARGET_COLUMN_WIDTH))
+                    .py(theme_spacing(2.5))
+                    .px(theme_spacing(2.0))
+                    .border_r_1()
+                    .border_color(line)
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .px(theme_spacing(0.5))
+                            .child(
                                 div()
                                     .typography(TypographyLevel::BodyXs)
                                     .text_color(muted)
-                                    .text_center()
-                                    .py(theme_spacing(2.0))
-                                    .child(t("space:channels.permissions.noOverwritesYet")),
+                                    .child(t("space:channels.overwrites")),
                             )
-                        })
-                        .children(target_items),
-                ),
+                            .child(
+                                IconButton::new(
+                                    "channel-overwrite-add",
+                                    Icon::new(IconName::Plus),
+                                    IconButtonProps {
+                                        variant: Variant::Plain,
+                                        size: SizeValue::Size(Size::Sm),
+                                        ..icon_button::default_props(cx)
+                                    },
+                                )
+                                .on_click(cx.listener(
+                                    |modal, _event, _window, cx| modal.open_add_picker(cx),
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme_spacing(0.5))
+                            .when(is_empty, |list| {
+                                list.child(
+                                    div()
+                                        .typography(TypographyLevel::BodyXs)
+                                        .text_color(muted)
+                                        .text_center()
+                                        .py(theme_spacing(2.0))
+                                        .child(t("space:channels.permissions.noOverwritesYet")),
+                                )
+                            })
+                            .children(target_items),
+                    ),
             )
             .child(
                 div()

@@ -15,8 +15,8 @@ use mutualzz_ui_core::{
 };
 
 use crate::components::icon_button;
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
 use crate::components::user::user_avatar::user_avatar;
+use crate::fonts::monospace_font;
 
 pub const INVITE_URL_PREFIX: &str = "https://mutualzz.com/invite";
 pub const COPIED_RESET: Duration = Duration::from_secs(2);
@@ -199,6 +199,11 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
         .items_center()
         .gap(theme_spacing(2.0))
         .p(px(ROW_PADDING))
+        .when(last, |row| {
+            row.rounded_b(px(
+                crate::components::settings::settings_card::CARD_INNER_RADIUS,
+            ))
+        })
         .hover(move |style| style.bg(hover))
         .on_hover(move |hovered: &bool, window, cx| {
             on_hover(hover_code.clone(), *hovered, window, cx)
@@ -218,7 +223,7 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
                 .flex_row()
                 .flex_1()
                 .items_center()
-                .child(div().font_family(MONOSPACE_FONT).child(code.clone()))
+                .child(div().font_family(monospace_font()).child(code.clone()))
                 .child(
                     div().ml(px(COPY_MARGIN_LEFT)).child(
                         Tooltip::new(
@@ -247,7 +252,7 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
                     ),
                 ),
         )
-        .child(div().flex_1().font_family(MONOSPACE_FONT).child(uses))
+        .child(div().flex_1().font_family(monospace_font()).child(uses))
         .child(
             div()
                 .flex()
@@ -255,9 +260,9 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
                 .flex_1()
                 .justify_between()
                 .when(monospace_expiry_column, |column| {
-                    column.font_family(MONOSPACE_FONT)
+                    column.font_family(monospace_font())
                 })
-                .child(div().font_family(MONOSPACE_FONT).child(expires))
+                .child(div().font_family(monospace_font()).child(expires))
                 .when(hovered, |column| {
                     column.child(
                         IconButton::new(

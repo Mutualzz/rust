@@ -31,6 +31,8 @@ pub struct ProfileDraft {
     pub profile_music_title: Option<String>,
     pub profile_music_author_name: Option<String>,
     pub blocks: Vec<ProfileBlock>,
+    pub nickname: Option<String>,
+    pub avatar: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -183,6 +185,8 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
             .map(normalize_profile_block)
             .map(migrate_legacy_hidden_block)
             .collect(),
+        nickname: None,
+        avatar: None,
     }
 }
 
@@ -300,20 +304,31 @@ pub fn validate_draft_for_save(draft: &ProfileDraft) -> Option<String> {
     None
 }
 
-pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSavePayload {
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileMusicSaveFields {
+    pub profile_music_url: Option<String>,
+    pub profile_music_track_id: Option<String>,
+    pub profile_music_track_source: Option<String>,
+    pub profile_music_title: Option<String>,
+    pub profile_music_author_name: Option<String>,
+}
+
+impl ProfileMusicSaveFields {
+    pub fn cleared() -> Self {
+        Self {
+            profile_music_url: None,
+            profile_music_track_id: None,
+            profile_music_track_source: None,
+            profile_music_title: None,
+            profile_music_author_name: None,
+        }
+    }
+}
+
+pub fn profile_music_save_fields(draft: &ProfileDraft) -> ProfileMusicSaveFields {
     let has_track = draft.profile_music_track_id.is_some();
-    let trimmed = |value: &str| non_empty(Some(value.trim()));
-    ProfileSavePayload {
-        bio: trimmed(&draft.bio),
-        pronouns: trimmed(&draft.pronouns),
-        banner: draft.banner.clone(),
-        background_color: draft.background_color.clone(),
-        background_image: draft.background_image.clone(),
-        background_image_fit: draft.background_image_fit.clone(),
-        page_font_family: draft.page_font_family.clone(),
-        theme: draft.theme.clone(),
-        display_name_style: draft.display_name_style.clone(),
-        badge_settings: draft.badge_settings.clone(),
+    ProfileMusicSaveFields {
         profile_music_url: (!has_track)
             .then(|| draft.profile_music_url.clone())
             .flatten(),
@@ -327,6 +342,28 @@ pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSaveP
         profile_music_author_name: (!has_track)
             .then(|| draft.profile_music_author_name.clone())
             .flatten(),
+    }
+}
+
+pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSavePayload {
+    let music = profile_music_save_fields(draft);
+    let trimmed = |value: &str| non_empty(Some(value.trim()));
+    ProfileSavePayload {
+        bio: trimmed(&draft.bio),
+        pronouns: trimmed(&draft.pronouns),
+        banner: draft.banner.clone(),
+        background_color: draft.background_color.clone(),
+        background_image: draft.background_image.clone(),
+        background_image_fit: draft.background_image_fit.clone(),
+        page_font_family: draft.page_font_family.clone(),
+        theme: draft.theme.clone(),
+        display_name_style: draft.display_name_style.clone(),
+        badge_settings: draft.badge_settings.clone(),
+        profile_music_url: music.profile_music_url,
+        profile_music_track_id: music.profile_music_track_id,
+        profile_music_track_source: music.profile_music_track_source,
+        profile_music_title: music.profile_music_title,
+        profile_music_author_name: music.profile_music_author_name,
         blocks: prepare_blocks_for_save(&draft.blocks),
         mobile_blocks: profile
             .mobile_blocks
@@ -440,24 +477,43 @@ mod tests {
 #[derive(Default)]
 struct ProfilePreviewDraft {
     user_id: Option<String>,
+    space_id: Option<String>,
     draft: Option<ProfileDraft>,
 }
 
 impl gpui::Global for ProfilePreviewDraft {}
 
-pub fn set_preview_draft(user_id: &str, draft: ProfileDraft, cx: &mut gpui::App) {
+pub fn set_preview_draft(
+    user_id: &str,
+    draft: ProfileDraft,
+    space_id: Option<&str>,
+    cx: &mut gpui::App,
+) {
     cx.set_global(ProfilePreviewDraft {
         user_id: Some(user_id.to_owned()),
+        space_id: space_id.map(str::to_owned),
         draft: Some(draft),
     });
 }
 
-pub fn preview_draft(user_id: &str, cx: &gpui::App) -> Option<ProfileDraft> {
+pub fn preview_draft(
+    user_id: &str,
+    space_id: Option<&str>,
+    cx: &gpui::App,
+) -> Option<ProfileDraft> {
     let preview = cx.try_global::<ProfilePreviewDraft>()?;
-    if preview.user_id.as_deref() != Some(user_id) {
+    if preview.user_id.as_deref() != Some(user_id) || preview.space_id.as_deref() != space_id {
         return None;
     }
     preview.draft.clone()
+}
+
+pub fn preview_space_id(user_id: &str, cx: &gpui::App) -> Option<String> {
+    let preview = cx.try_global::<ProfilePreviewDraft>()?;
+    if preview.user_id.as_deref() != Some(user_id) || preview.draft.is_none() {
+        return None;
+    }
+    preview.space_id.clone()
 }
 
 pub fn clear_preview_draft(cx: &mut gpui::App) {

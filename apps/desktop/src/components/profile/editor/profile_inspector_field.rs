@@ -144,6 +144,7 @@ pub fn profile_inspector_field(
                                 ..icon_button::default_props(cx)
                             },
                         )
+                        .aria_label(reset_label.to_string())
                         .on_click(move |_event, window, cx| on_reset(window, cx)),
                     )
                 })),

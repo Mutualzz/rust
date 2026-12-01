@@ -11,7 +11,7 @@ use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, To
 use mutualzz_ui_core::{Size, SizeValue, ThemeKind, TypographyLevel, darken, with_alpha};
 
 use crate::components::icon_button;
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
+use crate::fonts::monospace_font;
 
 const COPIED_RESET: Duration = Duration::from_millis(1500);
 const MARGIN_EM: f32 = 0.4;
@@ -85,7 +85,7 @@ pub fn code_block(
                     div()
                         .typography(TypographyLevel::BodyXs)
                         .text_color(text_colors.muted)
-                        .font_family(MONOSPACE_FONT)
+                        .font_family(monospace_font())
                         .child(language.map(str::to_lowercase).unwrap_or_default()),
                 )
                 .child(
@@ -110,6 +110,11 @@ pub fn code_block(
                                 ..icon_button::default_props(cx)
                             },
                         )
+                        .aria_label(t(if copied {
+                            "chat:codeBlock.copied"
+                        } else {
+                            "chat:codeBlock.copy"
+                        }))
                         .on_click(move |_event, _window, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(code_text.clone()));
                             copied_state.update(cx, |copied, cx| {
@@ -135,7 +140,7 @@ pub fn code_block(
                 .overflow_x_scroll()
                 .py(px(font_size * CODE_PADDING_Y_EM))
                 .px(px(font_size * CODE_PADDING_X_EM))
-                .font_family(MONOSPACE_FONT)
+                .font_family(monospace_font())
                 .font_weight(FontWeight::NORMAL)
                 .text_size(px(code_size))
                 .line_height(relative(CODE_LINE_HEIGHT))

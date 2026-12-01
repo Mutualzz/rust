@@ -34,6 +34,21 @@ impl Report {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReportsPage {
+    pub reports: Vec<Report>,
+    pub has_more: bool,
+}
+
+impl ReportsPage {
+    pub fn next_before(&self) -> Option<String> {
+        self.has_more
+            .then(|| self.reports.last().map(|report| report.id.clone()))
+            .flatten()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportDetail {
     #[serde(flatten)]
     pub report: Report,

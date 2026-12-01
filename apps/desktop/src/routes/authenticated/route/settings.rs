@@ -57,7 +57,7 @@ impl ChatView {
         }
     }
 
-    pub(super) fn handle_privacy_action(&mut self, action: PrivacyAction, cx: &mut Context<Self>) {
+    pub(crate) fn handle_privacy_action(&mut self, action: PrivacyAction, cx: &mut Context<Self>) {
         match action {
             PrivacyAction::Patch(patch) => {
                 let privacy = self.state.update(cx, |state, _cx| {
@@ -100,7 +100,7 @@ impl ChatView {
         }
     }
 
-    pub(super) fn handle_notifications_action(
+    pub(crate) fn handle_notifications_action(
         &mut self,
         action: NotificationsAction,
         cx: &mut Context<Self>,
@@ -184,6 +184,12 @@ impl ChatView {
                 .filter(|theme| theme.author_id.is_some() && theme.space_id.is_none())
                 .map(crate::stores::theme_store::build_custom_theme)
                 .collect(),
+            icon_themes: state
+                .custom_themes
+                .iter()
+                .filter(|theme| theme.author_id.is_some())
+                .map(crate::stores::theme_store::build_custom_theme)
+                .collect(),
             prefer_embossed: state.prefer_embossed,
             current_icon: state.current_icon.clone(),
             default_member_list_visible: state.default_member_list_visible,
@@ -199,15 +205,18 @@ impl ChatView {
     pub(super) fn save_settings(&self, patch: serde_json::Value, cx: &mut Context<Self>) {
         let rest = self.rest.clone();
         let request = Tokio::spawn_result(cx, async move { rest.patch_settings(&patch).await });
-        cx.spawn(async move |_chat, _cx| {
+        cx.spawn(async move |chat, cx| {
             if let Err(error) = request.await {
                 eprintln!("failed to save settings: {error:#}");
+                let _ = chat.update(cx, |_chat, cx| {
+                    crate::components::toast::show_error(t("settings:syncFailed"), cx);
+                });
             }
         })
         .detach();
     }
 
-    pub(super) fn handle_appearance_action(
+    pub(crate) fn handle_appearance_action(
         &mut self,
         action: AppearanceAction,
         window: &mut Window,
@@ -221,7 +230,8 @@ impl ChatView {
             AppearanceAction::SelectIcon(icon) => {
                 self.state
                     .update(cx, |state, _cx| state.current_icon = icon.clone());
-                logo::set_current_icon(icon.clone(), cx);
+                let custom_themes = self.state.read(cx).custom_themes.clone();
+                logo::set_current_icon(icon.clone(), &custom_themes, cx);
                 self.save_settings(serde_json::json!({ "currentIcon": icon }), cx);
             }
             AppearanceAction::SetDefaultMemberListVisible(value) => {
@@ -368,12 +378,6 @@ impl ChatView {
         });
     }
 
-    pub(crate) fn handle_discord_auth_error(&mut self, cx: &mut Context<Self>) {
-        self.toast_host.update(cx, |host, cx| {
-            host.show_error(t("settings:discordAuth.error"), cx)
-        });
-    }
-
     pub(crate) fn handle_discord_linked(&mut self, cx: &mut Context<Self>) {
         let rest = self.rest.clone();
         let request = Tokio::spawn_result(cx, async move { rest.me().await });
@@ -389,8 +393,7 @@ impl ChatView {
                 });
                 crate::stores::profile_store::resolve(&user_id, &chat.rest, cx);
                 if !chat.user_settings_open {
-                    chat.user_settings_initial_page =
-                        crate::components::user_settings::UserSettingsPage::Connections;
+                    chat.user_settings_initial_address = "connections";
                     chat.user_settings_open = true;
                 }
                 chat.toast_host.update(cx, |host, cx| {
@@ -457,9 +460,13 @@ impl ChatView {
         crate::components::user_settings::pages::user::discord_import_settings::set_pending_guild(
             guild_id, cx,
         );
+        if let Some((view, _subscription)) = &self.onboarding_view {
+            view.update(cx, |view, cx| view.show_import(cx));
+            cx.notify();
+            return;
+        }
         if !self.user_settings_open {
-            self.user_settings_initial_page =
-                crate::components::user_settings::UserSettingsPage::DiscordImport;
+            self.user_settings_initial_address = "connections/discord-import";
             self.user_settings_open = true;
         }
         cx.notify();

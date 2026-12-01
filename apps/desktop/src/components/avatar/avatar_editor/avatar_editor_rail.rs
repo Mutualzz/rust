@@ -69,6 +69,7 @@ pub fn avatar_editor_rail(
         let (label, hint, icon) = rail_item(item);
         let active = method == item;
         let change = on_method_change.clone();
+        let key_change = on_method_change.clone();
         let query = item.as_query();
         mutualzz_ui::Tooltip::new(
             SharedString::from(format!("avatar-editor-rail-{query}")),
@@ -88,24 +89,28 @@ pub fn avatar_editor_rail(
                 .gap(theme_spacing(0.25))
                 .cursor_pointer()
                 .on_click(move |_event, window, cx| change(item, window, cx))
-                .child(IconButton::new(
-                    SharedString::from(format!("avatar-editor-rail-icon-{query}")),
-                    Icon::new(icon),
-                    IconButtonProps {
-                        size: SizeValue::Size(Size::Md),
-                        variant: if active {
-                            Variant::Soft
-                        } else {
-                            Variant::Plain
+                .child(
+                    IconButton::new(
+                        SharedString::from(format!("avatar-editor-rail-icon-{query}")),
+                        Icon::new(icon),
+                        IconButtonProps {
+                            size: SizeValue::Size(Size::Md),
+                            variant: if active {
+                                Variant::Soft
+                            } else {
+                                Variant::Plain
+                            },
+                            color: if active {
+                                Color::Primary.into()
+                            } else {
+                                icon_button::default_props(cx).color
+                            },
+                            ..icon_button::default_props(cx)
                         },
-                        color: if active {
-                            Color::Primary.into()
-                        } else {
-                            icon_button::default_props(cx).color
-                        },
-                        ..icon_button::default_props(cx)
-                    },
-                ))
+                    )
+                    .on_key_click(move |_event, window, cx| key_change(item, window, cx))
+                    .aria_label(label.clone()),
+                )
                 .child(
                     div()
                         .typography(TypographyLevel::BodyXs)

@@ -34,8 +34,8 @@ pub fn player_model(
             .h(px(MODEL_HEIGHT))
             .child(
                 canvas(
-                    |_bounds, _window, _cx| {},
-                    move |bounds, _state, window, cx| {
+                    |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                    move |bounds, hitbox, window, cx| {
                         web_embed_store::place_html(
                             &key,
                             PLAYER_MODEL_PAGE.clone(),
@@ -44,6 +44,8 @@ pub fn player_model(
                                 clip: window.content_mask().bounds,
                                 radius: 0.0,
                             },
+                            &hitbox,
+                            window,
                             cx,
                         );
                         let mouse = window.mouse_position();

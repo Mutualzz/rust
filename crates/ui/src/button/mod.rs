@@ -5,6 +5,8 @@ pub(crate) use helpers::resolve_button_color;
 pub use helpers::{ButtonContainerStyles, resolve_button_container_styles};
 pub use types::ButtonColor;
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, ClickEvent, CursorStyle, ElementId, Hsla, MouseButton, Pixels, SharedString,
     Window, div, prelude::*, px, relative,
@@ -15,6 +17,7 @@ use mutualzz_ui_core::{
     resolve_shape_value, resolve_size,
 };
 
+use crate::focus_target::FocusTarget;
 use crate::use_theme::ActiveTheme;
 
 const SMALL_FONT_SIZE: f32 = 12.0;
@@ -159,8 +162,24 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let props = self.props;
+        let on_click: Option<crate::focus_target::ClickHandler> = self
+            .on_click
+            .filter(|_handler| !props.disabled && !props.loading)
+            .map(Rc::from);
+        let focus_target = on_click
+            .is_some()
+            .then(|| FocusTarget::new(&self.id, window, cx));
+        let outlines: Vec<gpui::BoxShadow> =
+            crate::accessibility::high_contrast_outline(cx.theme())
+                .into_iter()
+                .chain(
+                    focus_target
+                        .as_ref()
+                        .and_then(|target| target.button_ring(cx.theme().colors.primary)),
+                )
+                .collect();
         let styles = resolve_button_container_styles(
             cx.theme(),
             props.color,
@@ -221,10 +240,7 @@ impl RenderOnce for Button {
                 self.join.filter(|join| !join.first && !join.last),
                 |button, _join| button.rounded(px(0.0)),
             )
-            .when_some(
-                crate::accessibility::high_contrast_outline(cx.theme()),
-                |button, outline| button.shadow(vec![outline]),
-            )
+            .when(!outlines.is_empty(), |button| button.shadow(outlines))
             .text_size(px(font_size))
             .line_height(relative(1.0))
             .text_color(styles.text_color)
@@ -282,10 +298,17 @@ impl RenderOnce for Button {
                     Some(background) => style.bg(background),
                     None => style,
                 })
-                .when_some(self.on_click, |button, handler| button.on_click(handler))
+                .when_some(on_click.clone(), |button, handler| {
+                    button.on_click(move |event, window, cx| handler(event, window, cx))
+                })
         };
 
         button
+            .children(
+                focus_target
+                    .zip(on_click)
+                    .map(|(target, handler)| target.element(handler)),
+            )
             .when(loading, |button| {
                 button.child(
                     div()

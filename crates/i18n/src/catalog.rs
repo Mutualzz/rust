@@ -1,9 +1,31 @@
 pub const SUPPORTED_LOCALES: [&str; 17] = [
-    "en", "es", "pt-BR", "fr", "de", "ja", "ko", "it", "nl", "pl", "ru", "zh-CN", "zh-TW", "ar",
-    "tr", "sv", "uk",
+    "en",
+    "es",
+    "pt-BR",
+    "fr",
+    "de",
+    "ja",
+    "ko",
+    "it",
+    "nl",
+    "pl",
+    "ru",
+    "zh-CN",
+    "zh-TW",
+    "ar",
+    "tr",
+    "sv",
+    "uk",
 ];
 
-pub const NAMESPACES: [&str; 6] = ["auth", "chat", "common", "settings", "space", "staff"];
+pub const NAMESPACES: [&str; 6] = [
+    "auth",
+    "chat",
+    "common",
+    "settings",
+    "space",
+    "staff",
+];
 
 pub const LOCALE_NATIVE_NAMES: [(&str, &str); 17] = [
     ("en", "English"),

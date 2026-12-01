@@ -12,6 +12,9 @@ pub const PERMISSION_VIEW_CHANNEL: u64 = 1 << 17;
 pub const PERMISSION_MANAGE_ROLES: u64 = 1 << 3;
 pub const PERMISSION_KICK_MEMBERS: u64 = 1 << 9;
 pub const PERMISSION_BAN_MEMBERS: u64 = 1 << 10;
+pub const PERMISSION_MUTE_MEMBERS: u64 = 1 << 12;
+pub const PERMISSION_DEAFEN_MEMBERS: u64 = 1 << 13;
+pub const PERMISSION_MOVE_MEMBERS: u64 = 1 << 14;
 pub const PERMISSION_SEND_MESSAGES: u64 = 1 << 18;
 pub const PERMISSION_READ_MESSAGE_HISTORY: u64 = 1 << 19;
 pub const PERMISSION_MANAGE_MESSAGES: u64 = 1 << 20;
@@ -157,6 +160,8 @@ mod tests {
             members: None,
             expressions: None,
             flags: None,
+            vanity_code: None,
+            vanity_channel_id: None,
         }
     }
 

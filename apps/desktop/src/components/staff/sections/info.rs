@@ -325,6 +325,18 @@ impl Render for StaffUserInfoSection {
                             cx,
                         ),
                     )
+                    .child(
+                        self.detail_row(
+                            t("staff:user.info.lastSeen"),
+                            body_sm(
+                                user.last_seen_at
+                                    .as_deref()
+                                    .map(|date| format_staff_date(date, DATE_TIME_FORMAT))
+                                    .unwrap_or_else(|| t("staff:user.info.never")),
+                            ),
+                            cx,
+                        ),
+                    )
                     .when_some(restricted_until, |details, until| {
                         details.child(self.detail_row(
                             t("staff:user.info.restrictedUntil"),

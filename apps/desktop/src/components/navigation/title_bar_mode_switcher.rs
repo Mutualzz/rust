@@ -84,6 +84,7 @@ impl RenderOnce for TitleBarModeSwitcher {
                 let is_active = mode.key == active;
                 let key = mode.key;
                 let chat_view = self.chat_view.clone();
+                let key_chat_view = self.chat_view.clone();
                 Tooltip::new(
                     format!("{}-tooltip", mode.id),
                     TooltipProps {
@@ -94,6 +95,8 @@ impl RenderOnce for TitleBarModeSwitcher {
                 .child(
                     div()
                         .id(mode.id)
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label(t(mode.label))
                         .relative()
                         .flex()
                         .flex_row()
@@ -153,6 +156,15 @@ impl RenderOnce for TitleBarModeSwitcher {
                                     .child(t(mode.label)),
                             )
                         })
+                        .child(
+                            mutualzz_ui::KeyTarget::new("mode-key")
+                                .radius(px(PILL_RADIUS))
+                                .on_click(move |_event, window, cx| {
+                                    key_chat_view.update(cx, |chat, cx| {
+                                        chat.navigate_to_mode(key, window, cx)
+                                    });
+                                }),
+                        )
                         .on_click(move |_event, window, cx| {
                             chat_view.update(cx, |chat, cx| chat.navigate_to_mode(key, window, cx));
                         }),

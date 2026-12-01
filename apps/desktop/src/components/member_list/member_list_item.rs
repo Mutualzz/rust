@@ -71,10 +71,12 @@ pub fn member_list_item(
             id: SharedString::from(format!("member-name-{}", member.user_id)),
             text: &display_name,
             user_id: Some(&member.user_id),
-            style: member
-                .user
-                .as_ref()
-                .and_then(|user| user.display_name_style.as_ref()),
+            style: member.display_name_style.as_ref().or_else(|| {
+                member
+                    .user
+                    .as_ref()
+                    .and_then(|user| user.display_name_style.as_ref())
+            }),
             fallback_color: Some(name_color),
         },
         div,

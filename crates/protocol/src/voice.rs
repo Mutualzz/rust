@@ -27,6 +27,10 @@ pub struct VoiceState {
     #[serde(default)]
     pub self_deaf: bool,
     #[serde(default)]
+    pub self_video: bool,
+    #[serde(default)]
+    pub self_stream: bool,
+    #[serde(default)]
     pub space_mute: bool,
     #[serde(default)]
     pub space_deaf: bool,

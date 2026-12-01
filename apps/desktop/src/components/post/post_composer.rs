@@ -141,8 +141,14 @@ impl PostComposer {
             let input = input.clone();
             let rest = rest.clone();
             let client_state = client_state.clone();
-            cx.new(|_cx| {
-                ExpressionPickerTrigger::new("post-composer-expressions", input, rest, client_state)
+            cx.new(|cx| {
+                ExpressionPickerTrigger::new(
+                    "post-composer-expressions",
+                    input,
+                    rest,
+                    client_state,
+                    cx,
+                )
             })
         };
         let input_subscription = cx.subscribe_in(

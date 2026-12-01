@@ -13,7 +13,7 @@ impl ChatView {
                 let chat = cx.weak_entity();
                 let rest = self.rest.clone();
                 self.support_panel =
-                    Some(cx.new(|_cx| SupportPanel::new(support_route, chat, rest)));
+                    Some(cx.new(|cx| SupportPanel::new(support_route, chat, rest, cx)));
             }
         }
     }

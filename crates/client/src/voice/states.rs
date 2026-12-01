@@ -124,6 +124,8 @@ mod tests {
             channel_id: channel_id.map(str::to_owned),
             self_mute: false,
             self_deaf: false,
+            self_video: false,
+            self_stream: false,
             space_mute: false,
             space_deaf: false,
             session_id: "session".to_owned(),

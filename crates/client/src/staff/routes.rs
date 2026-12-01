@@ -3,9 +3,13 @@ pub enum StaffPage {
     Home,
     Reports,
     Report(String),
+    SpaceLookup,
+    Space(String),
+    Applications,
     Activity,
     Appeals,
     Support,
+    SupportTicket(String),
     Changelogs,
     Playground,
     User(String),
@@ -17,23 +21,38 @@ impl StaffPage {
             Self::Home => "/staff".to_owned(),
             Self::Reports => "/staff/reports".to_owned(),
             Self::Report(report_id) => format!("/staff/reports/{report_id}"),
+            Self::SpaceLookup => "/staff?type=spaces".to_owned(),
+            Self::Space(space_id) => format!("/staff/spaces/{space_id}"),
+            Self::Applications => "/staff/applications".to_owned(),
             Self::Activity => "/staff/activity".to_owned(),
             Self::Appeals => "/staff/appeals".to_owned(),
             Self::Support => "/staff/support".to_owned(),
+            Self::SupportTicket(ticket_id) => format!("/staff/support/{ticket_id}"),
             Self::Changelogs => "/staff/changelogs".to_owned(),
             Self::Playground => "/staff/playground".to_owned(),
             Self::User(user_id) => format!("/staff/users/{user_id}"),
         }
     }
 
-    pub fn parse(segments: &[&str]) -> Option<Self> {
+    pub fn is_lookup(&self) -> bool {
+        matches!(
+            self,
+            Self::Home | Self::SpaceLookup | Self::Space(_) | Self::User(_)
+        )
+    }
+
+    pub fn parse(segments: &[&str], lookup_type: Option<&str>) -> Option<Self> {
         match segments {
+            [] if lookup_type == Some("spaces") => Some(Self::SpaceLookup),
             [] => Some(Self::Home),
             ["reports"] => Some(Self::Reports),
             ["reports", report_id] => Some(Self::Report((*report_id).to_owned())),
+            ["spaces", space_id] => Some(Self::Space((*space_id).to_owned())),
+            ["applications"] => Some(Self::Applications),
             ["activity"] => Some(Self::Activity),
             ["appeals"] => Some(Self::Appeals),
             ["support"] => Some(Self::Support),
+            ["support", ticket_id] => Some(Self::SupportTicket((*ticket_id).to_owned())),
             ["changelogs"] => Some(Self::Changelogs),
             ["playground"] => Some(Self::Playground),
             ["users", user_id] => Some(Self::User((*user_id).to_owned())),
@@ -52,17 +71,29 @@ mod tests {
             StaffPage::Home,
             StaffPage::Reports,
             StaffPage::Report("42".to_owned()),
+            StaffPage::SpaceLookup,
+            StaffPage::Space("5".to_owned()),
+            StaffPage::Applications,
             StaffPage::Activity,
             StaffPage::Appeals,
             StaffPage::Support,
+            StaffPage::SupportTicket("9".to_owned()),
             StaffPage::Changelogs,
             StaffPage::Playground,
             StaffPage::User("7".to_owned()),
         ];
         for page in pages {
             let path = page.to_path();
-            let segments: Vec<&str> = path.trim_start_matches('/').split('/').skip(1).collect();
-            assert_eq!(StaffPage::parse(&segments), Some(page));
+            let (pathname, query) = path.split_once('?').unwrap_or((&path, ""));
+            let segments: Vec<&str> = pathname
+                .trim_start_matches('/')
+                .split('/')
+                .skip(1)
+                .collect();
+            assert_eq!(
+                StaffPage::parse(&segments, query.strip_prefix("type=")),
+                Some(page)
+            );
         }
     }
 }

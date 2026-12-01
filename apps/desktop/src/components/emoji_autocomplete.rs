@@ -40,6 +40,7 @@ pub struct EmojiAutocomplete {
     respect_preference: bool,
     query: Option<ShortcodeQuery>,
     dismissed: Option<ShortcodeQuery>,
+    min_priority: usize,
     active: usize,
     suggestions: Vec<EmojiSuggestion>,
     interceptor: Option<Subscription>,
@@ -64,11 +65,17 @@ impl EmojiAutocomplete {
             respect_preference,
             query: None,
             dismissed: None,
+            min_priority: 0,
             active: 0,
             suggestions: Vec::new(),
             interceptor: None,
             _subscription: subscription,
         }
+    }
+
+    pub fn with_min_priority(mut self, priority: usize) -> Self {
+        self.min_priority = priority;
+        self
     }
 
     fn usable_custom_emojis(&self, cx: &gpui::App) -> Vec<Expression> {
@@ -446,7 +453,7 @@ impl Render for EmojiAutocomplete {
                         .child(mutualzz_ui::occluder()),
                 ),
         )
-        .with_priority(POPUP_PRIORITY)
+        .with_priority(POPUP_PRIORITY.max(self.min_priority))
         .into_any_element()
     }
 }

@@ -118,7 +118,7 @@ impl ChatView {
              action: fn(&mut mutualzz_client::theme_creator::ThemeCreatorState)| {
                 mutualzz_ui::Tooltip::new(
                     SharedString::from(format!("{id}-tooltip")),
-                    tooltip::props(label),
+                    tooltip::props(label.clone()),
                 )
                 .child(
                     IconButton::new(
@@ -131,6 +131,7 @@ impl ChatView {
                             ..icon_button::default_props(cx)
                         },
                     )
+                    .aria_label(label)
                     .on_click(move |_event, _window, cx| theme_creator_store::update(cx, action)),
                 )
             };

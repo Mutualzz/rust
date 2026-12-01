@@ -35,6 +35,7 @@ pub struct ChannelListEntry {
     pub active: bool,
     pub is_collapsed: bool,
     pub can_manage: bool,
+    pub can_open_settings: bool,
     pub can_invite: bool,
     pub can_connect: bool,
     pub voice_active: bool,
@@ -44,6 +45,12 @@ pub struct ChannelListEntry {
 pub struct ChannelRowExtras {
     pub drag: Option<ChannelRowDrag>,
     pub voice: ChannelVoiceSection,
+    pub drop_target: Option<ChannelRowDropTarget>,
+}
+
+pub struct ChannelRowDropTarget {
+    pub bounds: crate::components::voice::member_drag::ChannelRowBounds,
+    pub over: bool,
 }
 
 #[derive(Default)]
@@ -63,6 +70,8 @@ pub struct ChannelRowDrag {
 }
 
 const DRAGGING_OPACITY: f32 = 0.5;
+const DROP_OUTLINE_WIDTH: f32 = 2.0;
+const DROP_OUTLINE_REACH: f32 = 4.0;
 const DISABLED_OPACITY: f32 = 0.5;
 
 pub struct ChannelListItemHandlers {
@@ -112,7 +121,11 @@ pub fn channel_list_item(
     extras: ChannelRowExtras,
     cx: &App,
 ) -> impl IntoElement {
-    let ChannelRowExtras { drag, voice } = extras;
+    let ChannelRowExtras {
+        drag,
+        voice,
+        drop_target,
+    } = extras;
     let ChannelVoiceSection {
         elapsed: voice_elapsed,
         rows: voice_rows,
@@ -166,6 +179,8 @@ pub fn channel_list_item(
     let voice_active = entry.voice_active;
     let shows_voice_border = voice_active && !entry.voice_members.is_empty();
     let hover_id = entry.id.clone();
+    let drop_row_id = entry.id.clone();
+    let drop_outline = theme.colors.primary;
 
     let inner = paper(
         PaperProps {
@@ -360,7 +375,7 @@ pub fn channel_list_item(
                                 ),
                             )
                         })
-                        .when(hovered && entry.can_manage, |actions| {
+                        .when(hovered && entry.can_open_settings, |actions| {
                             let settings_space = space_id.to_owned();
                             let settings_channel = entry.id.clone();
                             actions.child(
@@ -433,6 +448,34 @@ pub fn channel_list_item(
             )
         })
         .children(row_measure)
+        .when_some(drop_target, |row, target| {
+            let bounds = target.bounds;
+            row.child(
+                gpui::canvas(
+                    move |row_bounds, _window, _cx| {
+                        bounds.borrow_mut().insert(drop_row_id, row_bounds);
+                    },
+                    |_bounds, (), _window, _cx| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .when(target.over && is_voice, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .top(-px(DROP_OUTLINE_REACH))
+                        .left(-px(DROP_OUTLINE_REACH))
+                        .right(-px(DROP_OUTLINE_REACH))
+                        .bottom(-px(DROP_OUTLINE_REACH))
+                        .rounded(px(ITEM_RADIUS + DROP_OUTLINE_REACH))
+                        .border(px(DROP_OUTLINE_WIDTH))
+                        .border_color(drop_outline),
+                )
+            })
+        })
         .on_click(move |_event, window, cx| {
             if click_guard.as_ref().is_some_and(|guard| guard(cx)) {
                 return;

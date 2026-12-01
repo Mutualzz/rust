@@ -210,9 +210,20 @@ impl ChatView {
     pub(crate) fn finish_invite_join(
         &mut self,
         space_id: String,
-        channel_id: String,
+        channel_id: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if self.needs_onboarding(cx) {
+            self.invite_page = None;
+            cx.update_global::<AppStore, _>(|store, _cx| {
+                store.set_onboarding_space(Some(space_id));
+            });
+            cx.notify();
+            return;
+        }
+        let Some(channel_id) = channel_id else {
+            return;
+        };
         self.invite_page = None;
         self.pending_join = Some((space_id, channel_id));
         cx.notify();

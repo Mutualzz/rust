@@ -34,6 +34,7 @@ pub struct MessageMenuTarget {
     pub can_pin: bool,
     pub pinned: bool,
     pub is_pinned_notice: bool,
+    pub link: Option<String>,
 }
 
 fn delete_entry(message_id: String, pane: WeakEntity<MessagePane>) -> ContextMenuEntry {
@@ -123,6 +124,15 @@ pub fn message_context_menu(
                 cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
             })
             .end_icon(IconName::Copy, Weight::Fill),
+        ));
+    }
+
+    if let Some(link) = target.link.clone() {
+        entries.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:actions.copyMessageLink"), move |_window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+            })
+            .end_icon(IconName::Link, Weight::Fill),
         ));
     }
 

@@ -472,8 +472,8 @@ fn web_player_frame(
         })
         .child(
             canvas(
-                |_bounds, _window, _cx| {},
-                move |bounds, _state, window, cx| {
+                |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                move |bounds, hitbox, window, cx| {
                     if !active {
                         return;
                     }
@@ -485,6 +485,8 @@ fn web_player_frame(
                             clip: window.content_mask().bounds,
                             radius: inner_radius,
                         },
+                        &hitbox,
+                        window,
                         cx,
                     );
                 },

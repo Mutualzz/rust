@@ -5,10 +5,14 @@ use mutualzz_protocol::{
 pub const CHAT_FONT_SCALE_MIN: f32 = 0.75;
 pub const CHAT_FONT_SCALE_MAX: f32 = 1.5;
 pub const CHAT_FONT_SCALE_STEP: f32 = 0.05;
-pub const MESSAGE_DISPLAY_OPTIONS: [(&str, &str); 2] =
-    [("default", "Default"), ("compact", "Compact")];
-pub const TIMESTAMP_FORMAT_OPTIONS: [(&str, &str); 2] =
-    [("relative", "Relative"), ("absolute", "Absolute")];
+pub const MESSAGE_DISPLAY_OPTIONS: [(&str, &str); 2] = [
+    ("default", "settings:textAndChat.messageDisplayDefault"),
+    ("compact", "settings:textAndChat.messageDisplayCompact"),
+];
+pub const TIMESTAMP_FORMAT_OPTIONS: [(&str, &str); 2] = [
+    ("relative", "settings:textAndChat.timestampRelative"),
+    ("absolute", "settings:textAndChat.timestampAbsolute"),
+];
 pub const QUICK_REACTION_SLOTS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -133,13 +137,8 @@ impl MessagePreferences {
     }
 }
 
-pub const IDLE_THRESHOLD_OPTIONS: [(u64, &str); 5] = [
-    (60_000, "1 minute"),
-    (300_000, "5 minutes"),
-    (600_000, "10 minutes"),
-    (900_000, "15 minutes"),
-    (1_800_000, "30 minutes"),
-];
+pub const IDLE_THRESHOLD_MINUTES: [u64; 5] = [1, 5, 10, 15, 30];
+pub const DEFAULT_IDLE_THRESHOLD_MINUTES: u64 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NotificationPreferences {
@@ -180,9 +179,9 @@ impl NotificationPreferences {
 }
 
 pub const PRIVACY_OPTIONS: [(&str, &str); 3] = [
-    ("everyone", "Everyone"),
-    ("friends", "Friends only"),
-    ("nobody", "Nobody"),
+    ("everyone", "settings:privacy.privacyEveryone"),
+    ("friends", "settings:privacy.privacyFriends"),
+    ("nobody", "settings:privacy.privacyNobody"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

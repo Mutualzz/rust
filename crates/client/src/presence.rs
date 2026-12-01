@@ -5,7 +5,39 @@ use serde::{Deserialize, Serialize};
 pub const MAX_ACTIVITIES: usize = 5;
 pub const SEEK_TOLERANCE_MS: i64 = 2000;
 
-pub const MEDIA_APPS: [(&str, &str); 9] = [
+#[cfg(not(any(windows, target_os = "macos")))]
+pub const MEDIA_APPS: &[(&str, &str)] = &[
+    ("Spotify", "spotify"),
+    ("Apple Music", "apple-music"),
+    ("TIDAL", "tidal"),
+    ("Deezer", "deezer"),
+    ("Amazon Music", "amazon-music"),
+    ("YouTube Music", "youtube-music"),
+    ("Rhythmbox", "rhythmbox"),
+    ("Strawberry", "strawberry"),
+    ("Clementine", "clementine"),
+    ("Elisa", "elisa"),
+    ("Audacious", "audacious"),
+    ("Lollypop", "lollypop"),
+    ("Amberol", "amberol"),
+    ("Quod Libet", "quod-libet"),
+    ("Tauon", "tauon"),
+    ("Feishin", "feishin"),
+];
+
+#[cfg(target_os = "macos")]
+pub const MEDIA_APPS: &[(&str, &str)] = &[
+    ("Spotify", "spotify"),
+    ("Apple Music", "apple-music"),
+    ("TIDAL", "tidal"),
+    ("Deezer", "deezer"),
+    ("Amazon Music", "amazon-music"),
+    ("YouTube Music", "youtube-music"),
+    ("foobar2000", "foobar2000"),
+];
+
+#[cfg(windows)]
+pub const MEDIA_APPS: &[(&str, &str)] = &[
     ("Spotify", "spotify"),
     ("Apple Music", "apple-music"),
     ("TIDAL", "tidal"),
@@ -16,6 +48,16 @@ pub const MEDIA_APPS: [(&str, &str); 9] = [
     ("MusicBee", "musicbee"),
     ("AIMP", "aimp"),
 ];
+
+#[cfg(not(any(windows, target_os = "macos")))]
+const MEDIA_APP_ALIASES: &[(&str, &str)] = &[
+    ("ncspot", "spotify"),
+    ("High Tide", "tidal"),
+    ("Cider", "apple-music"),
+];
+
+#[cfg(any(windows, target_os = "macos"))]
+const MEDIA_APP_ALIASES: &[(&str, &str)] = &[];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaSnapshot {
@@ -67,9 +109,13 @@ fn normalize_media_name(value: &str) -> String {
 
 pub fn find_media_app(source_app_id: &str) -> Option<(&'static str, &'static str)> {
     let normalized_source = normalize_media_name(source_app_id);
+    let (_name, matched_id) = MEDIA_APPS
+        .iter()
+        .chain(MEDIA_APP_ALIASES)
+        .find(|(name, _application_id)| normalized_source.contains(&normalize_media_name(name)))?;
     MEDIA_APPS
         .iter()
-        .find(|(name, _application_id)| normalized_source.contains(&normalize_media_name(name)))
+        .find(|(_name, application_id)| application_id == matched_id)
         .copied()
 }
 
@@ -480,6 +526,29 @@ mod tests {
             Some(("YouTube Music", "youtube-music"))
         );
         assert_eq!(find_media_app("chrome.exe"), None);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn linux_players_match_by_identity() {
+        assert_eq!(
+            find_media_app("Quod Libet"),
+            Some(("Quod Libet", "quod-libet"))
+        );
+        assert_eq!(find_media_app("Tidal Hi-Fi"), Some(("TIDAL", "tidal")));
+        assert_eq!(find_media_app("Elisa"), Some(("Elisa", "elisa")));
+        assert_eq!(find_media_app("foobar2000"), None);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    #[test]
+    fn linux_clients_show_as_the_service_they_play() {
+        assert_eq!(find_media_app("ncspot"), Some(("Spotify", "spotify")));
+        assert_eq!(find_media_app("High Tide"), Some(("TIDAL", "tidal")));
+        assert_eq!(
+            find_media_app("Cider"),
+            Some(("Apple Music", "apple-music"))
+        );
     }
 
     #[test]

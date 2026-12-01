@@ -1,17 +1,17 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Window, div, prelude::*};
+use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*};
 use mutualzz_client::Invite;
-use mutualzz_ui::{Button, ButtonProps};
-use mutualzz_ui_core::theme_spacing;
+use mutualzz_ui::{Button, ButtonProps, StyledTypography};
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::ChannelSettingsModal;
 use crate::components::invite_table::{
     COPIED_RESET, InviteRowProps, copy_invite_url, delete_invite, invite_row, invite_table_header,
     invites_empty,
 };
-use crate::components::markdown::markdown_renderer::MONOSPACE_FONT;
+use crate::components::settings::settings_card::flush_settings_card;
 
 impl ChannelSettingsModal {
     fn copy_invite(&mut self, code: String, cx: &mut Context<Self>) {
@@ -95,15 +95,11 @@ impl ChannelSettingsModal {
             })
             .collect();
         let space_id = self.space_id.clone();
+        let channel_id = self.channel_id.clone();
         div()
-            .id("channel-settings-invites")
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
             .gap(theme_spacing(4.0))
-            .mt(theme_spacing(1.0))
-            .overflow_y_scroll()
             .child(
                 div()
                     .flex()
@@ -112,7 +108,8 @@ impl ChannelSettingsModal {
                     .justify_between()
                     .child(
                         div()
-                            .font_family(MONOSPACE_FONT)
+                            .typography(TypographyLevel::TitleSm)
+                            .font_weight(FontWeight::BOLD)
                             .child(t("space:invites.activeLinks")),
                     )
                     .child(
@@ -124,17 +121,17 @@ impl ChannelSettingsModal {
                         .on_click(move |_event, _window, cx| {
                             crate::routes::authenticated::open_space_invite(
                                 space_id.clone(),
-                                None,
+                                Some(channel_id.clone()),
                                 cx,
                             )
                         }),
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(count > 0, |column| column.child(invite_table_header(cx)))
+                flush_settings_card(cx)
+                    .when(count > 0, |column| {
+                        column.child(div().pt(theme_spacing(2.5)).child(invite_table_header(cx)))
+                    })
                     .when(count == 0, |column| {
                         column.child(invites_empty(&t("space:invites.empty"), cx))
                     })

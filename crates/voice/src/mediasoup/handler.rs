@@ -21,13 +21,14 @@ use super::sdp::unified_plan_utils::get_rtp_encodings;
 use super::sdp::{RemoteSdp, RemoteSdpOptions, RemoteSdpReceiveOptions, RemoteSdpSendOptions};
 use super::types::{
     DtlsParameters, DtlsRole, ExtraHeaderExtension, IceCandidate, IceParameters, MediaKind,
-    ProducerCodecOptions, RtpCapabilities, RtpCodecCapability, RtpHeaderExtensionDirection,
-    RtpParameters,
+    ProducerCodecOptions, RtpCapabilities, RtpCodecCapability, RtpCodecParameters,
+    RtpEncodingParameters, RtpHeaderExtensionDirection, RtpParameters,
 };
 use crate::sdp_transform;
 
 const ABS_CAPTURE_TIME_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/abs-capture-time";
 const NATIVE_VIDEO_SCALABILITY_MODE: &str = "L3T3";
+const SIMULCAST_SCALABILITY_MODE: &str = "L1T3";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandlerError {
@@ -35,6 +36,7 @@ pub enum HandlerError {
     Rtc(String),
     Sdp(String),
     Signaling(String),
+    Rejected { code: String, message: String },
     NotFound(String),
     Closed,
 }
@@ -43,9 +45,10 @@ impl fmt::Display for HandlerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Mediasoup(error) => write!(formatter, "{error}"),
-            Self::Rtc(message) | Self::Sdp(message) | Self::Signaling(message) => {
-                formatter.write_str(message)
-            }
+            Self::Rtc(message)
+            | Self::Sdp(message)
+            | Self::Signaling(message)
+            | Self::Rejected { message, .. } => formatter.write_str(message),
             Self::NotFound(what) => write!(formatter, "{what} not found"),
             Self::Closed => formatter.write_str("method called in a closed handler"),
         }
@@ -133,6 +136,75 @@ fn transceiver_init(
         stream_ids: Vec::new(),
         send_encodings,
     }
+}
+
+fn simulcast_encodings(encodings: &[RtpEncodingParameters]) -> Vec<RtpEncodingParameters> {
+    let is_simulcast = encodings.len() > 1;
+    encodings
+        .iter()
+        .enumerate()
+        .map(|(index, encoding)| {
+            let mut encoding = encoding.clone();
+            encoding.active = Some(encoding.active.unwrap_or(true));
+            if is_simulcast {
+                encoding.rid = Some(format!("r{index}"));
+                encoding.scalability_mode = Some(SIMULCAST_SCALABILITY_MODE.to_owned());
+            }
+            encoding
+        })
+        .collect()
+}
+
+fn native_encoding(encoding: &RtpEncodingParameters) -> NativeEncodingParameters {
+    NativeEncodingParameters {
+        active: encoding.active.unwrap_or(true),
+        max_bitrate: encoding.max_bitrate.map(u64::from),
+        max_framerate: encoding.max_framerate,
+        rid: encoding.rid.clone().unwrap_or_default(),
+        scale_resolution_down_by: encoding.scale_resolution_down_by,
+        scalability_mode: encoding.scalability_mode.clone(),
+        ..NativeEncodingParameters::default()
+    }
+}
+
+fn complete_encoding(
+    offered: RtpEncodingParameters,
+    requested: RtpEncodingParameters,
+) -> RtpEncodingParameters {
+    RtpEncodingParameters {
+        active: requested.active.or(offered.active),
+        ssrc: requested.ssrc.or(offered.ssrc),
+        rid: requested.rid.or(offered.rid),
+        codec_payload_type: requested.codec_payload_type.or(offered.codec_payload_type),
+        rtx: requested.rtx.or(offered.rtx),
+        dtx: requested.dtx.or(offered.dtx),
+        scalability_mode: requested.scalability_mode.or(offered.scalability_mode),
+        scale_resolution_down_by: requested
+            .scale_resolution_down_by
+            .or(offered.scale_resolution_down_by),
+        max_bitrate: requested.max_bitrate.or(offered.max_bitrate),
+        max_framerate: requested.max_framerate.or(offered.max_framerate),
+        adaptive_ptime: requested.adaptive_ptime.or(offered.adaptive_ptime),
+        priority: requested.priority.or(offered.priority),
+        network_priority: requested.network_priority.or(offered.network_priority),
+    }
+}
+
+fn sending_encodings(
+    mut requested: Vec<RtpEncodingParameters>,
+    offer_media_object: &Value,
+    codecs: &[RtpCodecParameters],
+) -> HandlerResult<Vec<RtpEncodingParameters>> {
+    if requested.len() > 1 {
+        return Ok(requested);
+    }
+    let mut encodings = get_rtp_encodings(offer_media_object, codecs)?;
+    if let Some(requested) = requested.pop()
+        && let Some(offered) = encodings.first_mut()
+    {
+        *offered = complete_encoding(std::mem::take(offered), requested);
+    }
+    Ok(encodings)
 }
 
 pub fn local_rtp_capabilities(
@@ -281,11 +353,13 @@ impl Handler {
     pub async fn send(
         &mut self,
         track: MediaStreamTrack,
+        encodings: &[RtpEncodingParameters],
         codec_options: Option<&ProducerCodecOptions>,
         codec: Option<&RtpCodecCapability>,
         connect: &ConnectTransport,
     ) -> HandlerResult<SendResult> {
         self.assert_open(TransportDirection::Send)?;
+        let requested_encodings = simulcast_encodings(encodings);
         let kind = track_kind(&track);
         let media_section = self.remote_sdp.get_next_media_section_idx();
         let transceiver = self.peer_connection.add_transceiver(
@@ -293,7 +367,7 @@ impl Handler {
             RtpTransceiverInit {
                 direction: RtpTransceiverDirection::SendOnly,
                 stream_ids: vec![self.send_stream_id.clone()],
-                send_encodings: Vec::new(),
+                send_encodings: requested_encodings.iter().map(native_encoding).collect(),
             },
         )?;
         let offer = self.peer_connection.create_offer(offer_options()).await?;
@@ -339,8 +413,11 @@ impl Handler {
             .ok_or_else(|| HandlerError::NotFound("offer media section".to_owned()))?;
         sending_rtp_parameters.rtcp.cname = Some(get_cname(&offer_media_object));
         sending_rtp_parameters.msid = Some(format!("{} {}", self.send_stream_id, track.id()));
-        sending_rtp_parameters.encodings =
-            get_rtp_encodings(&offer_media_object, &sending_rtp_parameters.codecs)?;
+        sending_rtp_parameters.encodings = sending_encodings(
+            requested_encodings,
+            &offer_media_object,
+            &sending_rtp_parameters.codecs,
+        )?;
         self.remote_sdp.send(RemoteSdpSendOptions {
             offer_media_object: &offer_media_object,
             reuse_mid: media_section.reuse_mid.as_deref(),

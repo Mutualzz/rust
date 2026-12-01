@@ -1,4 +1,4 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -197,6 +197,7 @@ fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
         .map(|(joined_at, now)| format_voice_elapsed(now - joined_at));
     let text_colors = theme.typography.colors;
     let on_hangup = pill.on_hangup.clone();
+    let pill_label = title.to_string();
     let channel_info = div()
         .id("user-bar-voice-channel")
         .flex()
@@ -215,7 +216,7 @@ fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
                 div()
                     .typography(TypographyLevel::BodyXs)
                     .text_color(text_colors.secondary)
-                    .font_family(crate::components::markdown::markdown_renderer::MONOSPACE_FONT)
+                    .font_family(crate::fonts::monospace_font())
                     .max_w(px(PILL_SUBTITLE_MAX_WIDTH))
                     .overflow_hidden()
                     .text_ellipsis()
@@ -226,6 +227,9 @@ fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
         .when_some(elapsed, |column, elapsed| {
             column.child(
                 div()
+                    .id("user-bar-voice-elapsed")
+                    .role(gpui::accesskit::Role::Label)
+                    .aria_label(t_args("chat:voice.elapsedInChannel", &[("time", &elapsed)]))
                     .typography(TypographyLevel::LabelXs)
                     .text_color(text_colors.muted)
                     .flex_none()
@@ -234,7 +238,16 @@ fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
             )
         })
         .when_some(pill.on_open_channel, |column, open| {
+            let key_open = open.clone();
             column
+                .relative()
+                .role(gpui::accesskit::Role::Button)
+                .aria_label(pill_label)
+                .child(
+                    mutualzz_ui::KeyTarget::new("user-bar-voice-channel-key")
+                        .radius(px(PILL_CHANNEL_RADIUS))
+                        .on_click(move |_event, window, cx| key_open(window, cx)),
+                )
                 .cursor_pointer()
                 .rounded(px(PILL_CHANNEL_RADIUS))
                 .hover(|style| style.opacity(PILL_CHANNEL_HOVER_OPACITY))
@@ -610,6 +623,7 @@ impl RenderOnce for UserBar {
 
 const NOISE_POPOVER_WIDTH: f32 = 288.0;
 const NOISE_POPOVER_PADDING: f32 = 2.5;
+const NOISE_TRIGGER_RADIUS: f32 = 8.0;
 
 fn noise_popover(pill: &VoicePill, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -638,22 +652,26 @@ fn noise_popover(pill: &VoicePill, cx: &App) -> AnyElement {
                 })
             },
         )
-        .child(IconButton::with_content(
-            "user-bar-noise-suppression-trigger",
-            fill_icon(
-                IconName::Waveform,
-                if enabled {
-                    theme.colors.success
-                } else {
-                    theme.typography.colors.muted
+        .child(
+            IconButton::with_content(
+                "user-bar-noise-suppression-trigger",
+                fill_icon(
+                    IconName::Waveform,
+                    if enabled {
+                        theme.colors.success
+                    } else {
+                        theme.typography.colors.muted
+                    },
+                ),
+                IconButtonProps {
+                    disabled: pending,
+                    ..icon_button::default_props(cx)
                 },
-            ),
-            IconButtonProps {
-                disabled: pending,
-                ..icon_button::default_props(cx)
-            },
-        )),
+            )
+            .aria_label(t("chat:voice.controls.noiseSuppressionA11y")),
+        ),
     )
+    .keyboard_trigger(px(NOISE_TRIGGER_RADIUS))
     .child(
         div()
             .flex()

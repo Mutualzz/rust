@@ -28,11 +28,13 @@ use mutualzz_ui_core::{
 use crate::components::button;
 use crate::components::friends::add_friend_tab::INVITE_URL_PREFIX;
 use crate::components::paper::{self, paper};
+use crate::components::settings::settings_card::settings_card;
 use crate::components::tooltip;
 use crate::stores::gateway_requests::ProgressListener;
+use crate::stores::oauth_verifier_store;
 
 const SUCCESS_COLOR: u32 = 0x3ba55d;
-const STEP_RADIUS: f32 = 12.0;
+
 const STEP_ICON_SIZE: f32 = 28.0;
 const STEP_DISABLED_OPACITY: f32 = 0.5;
 const STAT_RADIUS: f32 = 8.0;
@@ -77,6 +79,11 @@ pub fn set_pending_guild(guild_id: String, cx: &mut App) {
     cx.set_global(PendingDiscordImport(Some(guild_id)));
 }
 
+pub fn has_pending_guild(cx: &App) -> bool {
+    cx.try_global::<PendingDiscordImport>()
+        .is_some_and(|pending| pending.0.is_some())
+}
+
 fn take_pending_guild(cx: &mut App) -> Option<String> {
     cx.try_global::<PendingDiscordImport>()?.0.as_ref()?;
     cx.global_mut::<PendingDiscordImport>().0.take()
@@ -96,7 +103,7 @@ pub struct DiscordImportData {
     pub state: Entity<ClientState>,
     pub rest: RestClient,
     pub run_import: RunDiscordImport,
-    pub open_space: OpenImportedSpace,
+    pub open_space: Option<OpenImportedSpace>,
 }
 
 pub struct DiscordImportState {
@@ -163,7 +170,7 @@ impl DiscordImportState {
             let _ = state.update(cx, |state, cx| {
                 state.authorizing = false;
                 match result {
-                    Ok(url) => cx.open_url(&url),
+                    Ok(start) => oauth_verifier_store::open_sign_in(&start, cx),
                     Err(error) => state.preview_error = Some(error.to_string()),
                 }
                 cx.notify();
@@ -176,14 +183,16 @@ impl DiscordImportState {
         self.previewing = true;
         cx.notify();
         let rest = self.rest.clone();
-        let request =
-            Tokio::spawn_result(
-                cx,
-                async move { rest.discord_import_preview(&guild_id).await },
-            );
+        let preview_guild_id = guild_id.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.discord_import_preview(&preview_guild_id).await
+        });
         cx.spawn_in(window, async move |state, cx| {
             let result = request.await;
             let _ = state.update_in(cx, |state, window, cx| {
+                if state.guild_id != guild_id {
+                    return;
+                }
                 state.previewing = false;
                 match result {
                     Ok(preview) => {
@@ -215,10 +224,8 @@ impl DiscordImportState {
         let Some(guild_id) = take_pending_guild(cx) else {
             return;
         };
+        self.reset(window, cx);
         self.guild_id = guild_id.clone();
-        self.space_name
-            .update(cx, |input, cx| input.set_content("", window, cx));
-        self.import_result = None;
         self.load_preview(guild_id, window, cx);
     }
 
@@ -357,7 +364,7 @@ fn step_card(props: StepCardProps, cx: &App) -> AnyElement {
             )
             .into_any_element()
     };
-    paper(paper::default_props(), cx)
+    settings_card(cx)
         .id(SharedString::from(format!(
             "discord-import-step-{}",
             props.step
@@ -367,11 +374,6 @@ fn step_card(props: StepCardProps, cx: &App) -> AnyElement {
             std::time::Duration::from_millis(150),
             gpui::css_ease,
         )
-        .flex_col()
-        .gap(theme_spacing(2.0))
-        .rounded(px(STEP_RADIUS))
-        .px(theme_spacing(3.0))
-        .py(theme_spacing(2.5))
         .opacity(if props.disabled {
             STEP_DISABLED_OPACITY
         } else {
@@ -1438,7 +1440,7 @@ pub fn discord_import_settings(
                             .flex_row()
                             .flex_wrap()
                             .gap(theme_spacing(1.0))
-                            .child(
+                            .children(open_space.map(|open_space| {
                                 Button::new(
                                     "discord-import-open-space",
                                     t("settings:discordImport.openSpace"),
@@ -1453,8 +1455,8 @@ pub fn discord_import_settings(
                                     move |_event, window, cx| {
                                         open_space(space_id.clone(), window, cx)
                                     },
-                                ),
-                            )
+                                )
+                            }))
                             .child(
                                 Button::new(
                                     "discord-import-copy-invite",
@@ -1505,9 +1507,6 @@ pub fn discord_import_settings(
         .flex()
         .flex_col()
         .gap(theme_spacing(2.5))
-        .pt(theme_spacing(2.5))
-        .pb(theme_spacing(5.0))
-        .mx(theme_spacing(20.0))
         .child(muted_text(
             TypographyLevel::BodySm,
             t("settings:discordImport.intro"),

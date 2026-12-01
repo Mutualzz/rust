@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "macos"))]
 const AUTOSTART_NAME: &str = if cfg!(debug_assertions) {
     "Mutualzz (Rust dev)"
 } else {
@@ -7,6 +8,14 @@ const AUTOSTART_NAME: &str = if cfg!(debug_assertions) {
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
+#[cfg(not(any(windows, target_os = "macos")))]
+const AUTOSTART_FILE: &str = if cfg!(debug_assertions) {
+    "mutualzz-rust-dev.desktop"
+} else {
+    "mutualzz.desktop"
+};
+
+#[cfg(windows)]
 fn autostart_command() -> Option<String> {
     let executable = std::env::current_exe().ok()?;
     Some(format!("\"{}\"", executable.display()))
@@ -28,13 +37,52 @@ pub fn get_autostart() -> bool {
     registered.is_some() && registered == autostart_command()
 }
 
-#[cfg(not(windows))]
-pub fn set_autostart(_enabled: bool) -> bool {
-    let _ = (AUTOSTART_NAME, autostart_command());
-    false
+#[cfg(target_os = "macos")]
+pub fn set_autostart(enabled: bool) -> bool {
+    crate::main_process::macos::set_login_item(enabled)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn get_autostart() -> bool {
-    false
+    crate::main_process::macos::is_login_item()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn with_autostart_entry<Output>(
+    action: impl FnOnce(
+        &crate::main_process::desktop_entry::DesktopEntry<'_>,
+        &std::path::Path,
+    ) -> Output,
+) -> Option<Output> {
+    let executable = std::env::current_exe().ok()?;
+    let path = dirs::config_dir()?.join("autostart").join(AUTOSTART_FILE);
+    let entry = crate::main_process::desktop_entry::DesktopEntry {
+        name: AUTOSTART_NAME,
+        executable: &executable,
+        argument: None,
+        extra_lines: &[],
+    };
+    Some(action(&entry, &path))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn set_autostart(enabled: bool) -> bool {
+    with_autostart_entry(|entry, path| {
+        let result = if enabled {
+            entry.write(path)
+        } else if path.exists() {
+            std::fs::remove_file(path)
+        } else {
+            Ok(())
+        };
+        result
+            .inspect_err(|error| eprintln!("failed to change start at login: {error}"))
+            .is_ok()
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn get_autostart() -> bool {
+    with_autostart_entry(|entry, path| entry.is_written(path)).unwrap_or(false)
 }

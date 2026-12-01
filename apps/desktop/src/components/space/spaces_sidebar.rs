@@ -6,6 +6,7 @@ use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, TooltipProps};
 use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, theme_spacing, with_alpha};
 
+use crate::components::channel::channel_list::ChannelListSortable;
 use crate::components::icon_button;
 use crate::components::navigation::sidebar_rail::{
     RailClickHandler, SIDEBAR_RAIL_ITEM_SIZE, sidebar_rail_divider, sidebar_rail_logo,
@@ -24,6 +25,8 @@ const CREATE_BUTTON_SIZE: f32 = 36.0;
 const SPACE_TOOLTIP_RADIUS: f32 = 5.0;
 const SPACE_TOOLTIP_ELEVATION: i8 = 3;
 const SPACE_TOOLTIP_BORDER_ALPHA: u8 = 30;
+const DRAGGING_OPACITY: f32 = 0.5;
+const SPACE_RING_RADIUS: f32 = 10.0;
 
 pub struct SpaceRailItem {
     pub id: String,
@@ -33,6 +36,7 @@ pub struct SpaceRailItem {
     pub unread: bool,
 }
 
+pub type SpaceKeyHandler = Rc<dyn Fn(&str, &str, &mut App) -> bool>;
 pub type SpaceClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
@@ -43,6 +47,8 @@ pub struct SpacesSidebar {
     pub spaces: Vec<SpaceRailItem>,
     pub on_select_dms: RailClickHandler,
     pub on_select_space: SpaceClickHandler,
+    pub sortable: Option<ChannelListSortable>,
+    pub on_sort_key: Option<SpaceKeyHandler>,
 }
 
 fn mention_badge(count: u32, cx: &App) -> impl IntoElement {
@@ -82,7 +88,32 @@ impl RenderOnce for SpacesSidebar {
             .then(|| mention_badge(self.dm_mention_count, cx).into_any_element());
         let neutral_border = with_alpha(cx.theme().colors.neutral, SPACE_TOOLTIP_BORDER_ALPHA);
 
-        let spaces = self.spaces.into_iter().map(|space| {
+        let (offsets, dragging, measures, layers, drag_handlers) = match self.sortable {
+            Some(sortable) => (
+                sortable.offsets,
+                sortable.dragging,
+                sortable.measures,
+                sortable.layers,
+                Some((sortable.on_begin, sortable.suppress_click)),
+            ),
+            None => (Vec::new(), None, Vec::new(), Vec::new(), None),
+        };
+        let mut measures = measures.into_iter();
+        let on_sort_key = self.on_sort_key;
+
+        let spaces = self.spaces.into_iter().enumerate().map(|(index, space)| {
+            let offset = offsets.get(index).copied().unwrap_or_default();
+            let is_dragging = dragging.as_deref() == Some(space.id.as_str());
+            let measure = measures.next();
+            let drag_handlers = drag_handlers.clone();
+            let on_sort_key = on_sort_key.clone();
+            let key_select_space = self.on_select_space.clone();
+            let key_space_id = space.id.clone();
+            let sort_space_id = space.id.clone();
+            let suppress_click = drag_handlers
+                .as_ref()
+                .map(|(_on_begin, suppress_click)| suppress_click.clone());
+            let wrapper_id = SharedString::from(format!("space-{}-sortable", space.id));
             let group = SharedString::from(format!("space-slot-{}", space.id));
             let base_pill = if space.selected {
                 PillType::Active
@@ -96,7 +127,7 @@ impl RenderOnce for SpacesSidebar {
             let space_id = space.id.clone();
             let selected = space.selected;
 
-            mutualzz_ui::Tooltip::new(
+            let slot = mutualzz_ui::Tooltip::new(
                 SharedString::from(format!("space-{}-tooltip", space.id)),
                 TooltipProps {
                     placement: mutualzz_ui::TooltipPlacement::Right,
@@ -120,6 +151,7 @@ impl RenderOnce for SpacesSidebar {
                     .child(
                         div()
                             .id(SharedString::from(format!("space-{}-button", space.id)))
+                            .relative()
                             .child(space_icon(
                                 SharedString::from(format!("space-{}-icon", space.id)),
                                 &space.name,
@@ -144,13 +176,49 @@ impl RenderOnce for SpacesSidebar {
                                 }
                             })
                             .on_click(move |_event, window, cx| {
-                                if selected {
+                                if selected
+                                    || suppress_click.as_ref().is_some_and(|guard| guard(cx))
+                                {
                                     return;
                                 }
                                 on_select_space(&space_id, window, cx);
-                            }),
+                            })
+                            .when(is_dragging, |button| button.cursor_grabbing())
+                            .child(
+                                mutualzz_ui::KeyTarget::new("space-open-key")
+                                    .radius(px(SPACE_RING_RADIUS))
+                                    .on_click(move |_event, window, cx| {
+                                        if !selected {
+                                            key_select_space(&key_space_id, window, cx);
+                                        }
+                                    }),
+                            ),
                     ),
-            )
+            );
+            div()
+                .id(wrapper_id)
+                .flex_none()
+                .relative()
+                .left(offset.x)
+                .top(offset.y)
+                .when(is_dragging, |wrapper| wrapper.opacity(DRAGGING_OPACITY))
+                .when_some(drag_handlers, |wrapper, (on_begin, _suppress_click)| {
+                    let drag_space_id = space.id.clone();
+                    wrapper.on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+                        on_begin(&drag_space_id, event.position, window, cx)
+                    })
+                })
+                .children(on_sort_key.map(|on_sort_key| {
+                    mutualzz_ui::KeyTarget::new("space-sort-key")
+                        .radius(px(SPACE_RING_RADIUS))
+                        .on_key(move |event, _window, cx| {
+                            if on_sort_key(&sort_space_id, event.keystroke.key.as_str(), cx) {
+                                cx.stop_propagation();
+                            }
+                        })
+                }))
+                .child(slot)
+                .children(measure)
         });
 
         sidebar_rail_paper(cx)
@@ -168,6 +236,7 @@ impl RenderOnce for SpacesSidebar {
                 cx,
             ))
             .child(sidebar_rail_divider(cx))
+            .children(layers)
             .child(
                 div()
                     .id("spaces-sidebar-scroll")

@@ -30,7 +30,7 @@ pub fn classify_link(href: &str, skip_warning: bool) -> LinkAction {
         return LinkAction::Invalid;
     };
     let hostname = url.host_str().unwrap_or_default();
-    let is_internal = hostname.starts_with(INTERNAL_HOST);
+    let is_internal = hostname == INTERNAL_HOST;
     if is_internal {
         let mut path = url.path().to_owned();
         if let Some(query) = url.query() {
@@ -48,7 +48,10 @@ pub fn classify_link(href: &str, skip_warning: bool) -> LinkAction {
         None => hostname.to_owned(),
     };
     let is_unsafe = url.scheme() == "http" || host.starts_with("localhost");
-    let is_safe = hostname.ends_with(INTERNAL_HOST) && url.scheme() == "https";
+    let is_subdomain = hostname
+        .strip_suffix(INTERNAL_HOST)
+        .is_some_and(|prefix| prefix.ends_with('.'));
+    let is_safe = is_subdomain && url.scheme() == "https";
     if skip_warning || is_safe {
         return LinkAction::Open(url.to_string());
     }
@@ -58,7 +61,7 @@ pub fn classify_link(href: &str, skip_warning: bool) -> LinkAction {
     LinkAction::Warn(url.to_string())
 }
 
-const INVITE_CODE_MIN_LENGTH: usize = 8;
+const INVITE_CODE_MIN_LENGTH: usize = 3;
 
 fn is_invite_code(code: &str) -> bool {
     code.len() >= INVITE_CODE_MIN_LENGTH
@@ -138,7 +141,7 @@ mod tests {
             super::parse_invite_code("www.mutualzz.com/invite/abc_def-12").as_deref(),
             Some("abc_def-12")
         );
-        assert_eq!(super::parse_invite_code("short"), None);
+        assert_eq!(super::parse_invite_code("ab"), None);
         assert_eq!(
             super::parse_invite_code("https://example.com/invite/fJ2XlEuD"),
             None
@@ -158,9 +161,7 @@ mod tests {
             "http://localhost:5173/invite/abc_def-1"
         ));
         assert!(super::is_only_invite_url("MUTUALZZ://invite/abcdefgh"));
-        assert!(!super::is_only_invite_url(
-            "https://mutualzz.com/invite/short"
-        ));
+        assert!(!super::is_only_invite_url("https://mutualzz.com/invite/ab"));
         assert!(!super::is_only_invite_url(
             "join https://mutualzz.com/invite/abcdefgh"
         ));

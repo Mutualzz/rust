@@ -6,10 +6,11 @@ use serde::de::DeserializeOwned;
 use super::{Changelog, RestClient, ensure_success, read_json, rest_failure};
 use crate::staff::{
     Appeal, CHANGELOG_PAGE_LIMIT, ChangelogDraft, DeleteMode, DeleteOutcome, Report, ReportDetail,
-    ReportFilters, STAFF_PAGE_LIMIT, StaffAction, StaffNote, StaffSession, StaffUser,
-    SupportTicket, SupportTicketDetail, TakedownOutcome, USER_SEARCH_PAGE_LIMIT, UserSearchKey,
-    WarnOutcome,
+    ReportFilters, STAFF_PAGE_LIMIT, StaffAction, StaffNote, StaffSession, StaffTicketFilter,
+    StaffTicketUpdate, StaffUser, SupportTicket, SupportTicketDetail, TakedownOutcome,
+    USER_SEARCH_PAGE_LIMIT, UserSearchKey, WarnOutcome,
 };
+use crate::support::SUPPORT_PAGE_LIMIT;
 
 async fn read_json_with_fields<T: DeserializeOwned>(response: Response) -> Result<T> {
     if !response.status().is_success() {
@@ -286,17 +287,20 @@ impl RestClient {
 
     pub async fn staff_support_tickets(
         &self,
-        status: Option<&str>,
+        filter: &StaffTicketFilter,
         before: Option<&str>,
     ) -> Result<Vec<SupportTicket>> {
         let mut params: Vec<(&str, String)> = Vec::new();
-        if let Some(status) = status {
-            params.push(("status", status.to_owned()));
+        if let Some(status) = &filter.status {
+            params.push(("status", status.clone()));
+        }
+        if let Some(category) = &filter.category {
+            params.push(("category", category.clone()));
         }
         if let Some(before) = before {
             params.push(("before", before.to_owned()));
         }
-        params.push(("limit", STAFF_PAGE_LIMIT.to_string()));
+        params.push(("limit", SUPPORT_PAGE_LIMIT.to_string()));
         let url =
             reqwest::Url::parse_with_params(&format!("{}/staff/support", self.base_url), params)?;
         let response = self.http.get(url).send().await?;
@@ -329,15 +333,15 @@ impl RestClient {
         read_json(response).await
     }
 
-    pub async fn staff_support_set_status(
+    pub async fn staff_support_update(
         &self,
         ticket_id: &str,
-        status: &str,
+        update: &StaffTicketUpdate,
     ) -> Result<SupportTicketDetail> {
         let response = self
             .http
             .patch(format!("{}/staff/support/{ticket_id}", self.base_url))
-            .json(&serde_json::json!({ "status": status }))
+            .json(update)
             .send()
             .await?;
         read_json(response).await
@@ -374,18 +378,6 @@ impl RestClient {
             .send()
             .await?;
         ensure_success(response).await
-    }
-
-    pub async fn staff_all_actions(&self, before: Option<&str>) -> Result<Vec<StaffAction>> {
-        let mut params: Vec<(&str, String)> = Vec::new();
-        if let Some(before) = before {
-            params.push(("before", before.to_owned()));
-        }
-        params.push(("limit", STAFF_PAGE_LIMIT.to_string()));
-        let url =
-            reqwest::Url::parse_with_params(&format!("{}/staff/actions", self.base_url), params)?;
-        let response = self.http.get(url).send().await?;
-        read_json(response).await
     }
 
     pub async fn staff_actions(
