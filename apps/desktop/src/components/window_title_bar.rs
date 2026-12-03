@@ -2,8 +2,8 @@ use mutualzz_i18n::t;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Entity, FontWeight, SharedString, Window, WindowControlArea, div, prelude::*,
-    px, relative,
+    AnyElement, App, CursorStyle, Entity, FontWeight, SharedString, Window, WindowControlArea, div,
+    prelude::*, px, relative,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui::{
@@ -17,6 +17,7 @@ use crate::components::icon_button;
 use crate::components::navigation::title_bar_mode_switcher::TitleBarModeSwitcher;
 use crate::components::notification_center::notification_center_button::NotificationCenterButton;
 use crate::routes::authenticated::ChatView;
+use crate::stores::updater_store::{self, UpdaterStage};
 
 const IS_MAC: bool = cfg!(target_os = "macos");
 const MIN_HEIGHT: f32 = 44.0;
@@ -25,6 +26,10 @@ const WINDOW_CONTROL_ICON_SIZE: f32 = 16.0;
 const WINDOW_CONTROL_PADDING: f32 = 4.0;
 const ICON_LINE_HEIGHT: f32 = 1.2;
 const MAC_TRAFFIC_LIGHT_INSET: f32 = 20.0;
+const UPDATE_BUTTON_SIZE: f32 = 16.0;
+const UPDATE_BUTTON_PENDING_OPACITY: f32 = 0.75;
+const UPDATE_BUTTON_MAC_PADDING: f32 = 3.75;
+const CLOSE_RESTARTING_OPACITY: f32 = 0.45;
 
 pub type TitleBarAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -107,10 +112,60 @@ fn navigation_button(
     .into_any_element()
 }
 
+fn update_button(cx: &App) -> Option<AnyElement> {
+    let store = updater_store::store(cx)?;
+    if !store.has_update {
+        return None;
+    }
+    let ready = store.stage == UpdaterStage::Ready;
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .when(IS_MAC, |row| {
+                row.px(theme_spacing(UPDATE_BUTTON_MAC_PADDING))
+            })
+            .child(no_drag(
+                Tooltip::new(
+                    "updater-button-tooltip",
+                    crate::components::tooltip::props(store.progress_label()),
+                )
+                .child(
+                    div()
+                        .opacity(if ready {
+                            1.0
+                        } else {
+                            UPDATE_BUTTON_PENDING_OPACITY
+                        })
+                        .child(
+                            IconButton::new(
+                                "updater-button",
+                                Icon::new(IconName::Download).weight(Weight::Fill),
+                                IconButtonProps {
+                                    size: SizeValue::Pixels(UPDATE_BUTTON_SIZE),
+                                    variant: Variant::Plain,
+                                    color: Color::Success.into(),
+                                    ..IconButtonProps::default()
+                                },
+                            )
+                            .cursor(if ready {
+                                CursorStyle::PointingHand
+                            } else {
+                                CursorStyle::Arrow
+                            })
+                            .on_click(|_event, _window, cx| updater_store::restart_for_update(cx)),
+                        ),
+                ),
+            ))
+            .into_any_element(),
+    )
+}
+
 fn window_control(
     id: &'static str,
     icon: IconName,
     area: WindowControlArea,
+    blocked: bool,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -151,21 +206,29 @@ fn window_control(
         .text_size(px(WINDOW_CONTROL_ICON_SIZE))
         .line_height(relative(ICON_LINE_HEIGHT))
         .text_color(base.text_color)
-        .occlude()
-        .window_control_area(area)
-        .hover(move |style| {
-            let style = match hover_background {
+        .when(blocked, |control| {
+            control
+                .opacity(CLOSE_RESTARTING_OPACITY)
+                .cursor(CursorStyle::Arrow)
+        })
+        .when(!blocked, |control| control.window_control_area(area))
+        .when(!blocked, |control| {
+            control.hover(move |style| {
+                let style = match hover_background {
+                    Some(background) => style.bg(background),
+                    None => style,
+                };
+                match hover_text_color {
+                    Some(text_color) => style.text_color(text_color),
+                    None => style,
+                }
+            })
+        })
+        .when(!blocked, |control| {
+            control.active(move |style| match active_background {
                 Some(background) => style.bg(background),
                 None => style,
-            };
-            match hover_text_color {
-                Some(text_color) => style.text_color(text_color),
-                None => style,
-            }
-        })
-        .active(move |style| match active_background {
-            Some(background) => style.bg(background),
-            None => style,
+            })
         })
         .child(Icon::new(icon).size(px(WINDOW_CONTROL_ICON_SIZE)))
         .into_any_element()
@@ -298,6 +361,8 @@ impl RenderOnce for WindowTitleBar {
                 |center, chat_view| center.child(TitleBarModeSwitcher::new(chat_view)),
             );
 
+        let is_restarting =
+            updater_store::store(cx).is_some_and(|store| store.stage == UpdaterStage::Restarting);
         let right = div()
             .relative()
             .flex()
@@ -321,42 +386,57 @@ impl RenderOnce for WindowTitleBar {
                 right.child(NotificationCenterButton::new(chat_view))
             })
             .when(!IS_MAC, |right| {
-                right
-                    .child(
-                        divider(
-                            DividerProps {
-                                orientation: DividerOrientation::Vertical,
-                                line_color: DividerColor::Typography(TypographyColor::Muted),
-                                ..DividerProps::default()
-                            },
-                            cx,
-                        )
-                        .opacity(DIVIDER_OPACITY),
+                right.child(
+                    divider(
+                        DividerProps {
+                            orientation: DividerOrientation::Vertical,
+                            line_color: DividerColor::Typography(TypographyColor::Muted),
+                            ..DividerProps::default()
+                        },
+                        cx,
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .child(window_control(
-                                "window-minimize",
-                                IconName::Minus,
-                                WindowControlArea::Min,
-                                cx,
-                            ))
-                            .child(window_control(
-                                "window-maximize",
-                                IconName::Square,
-                                WindowControlArea::Max,
-                                cx,
-                            ))
+                    .opacity(DIVIDER_OPACITY),
+                )
+            })
+            .children(update_button(cx))
+            .when(!IS_MAC, |right| {
+                right.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .child(no_drag(window_control(
+                            "window-minimize",
+                            IconName::Minus,
+                            WindowControlArea::Min,
+                            false,
+                            cx,
+                        )))
+                        .child(no_drag(window_control(
+                            "window-maximize",
+                            IconName::Square,
+                            WindowControlArea::Max,
+                            false,
+                            cx,
+                        )))
+                        .child(no_drag(
+                            Tooltip::new(
+                                "window-close-tooltip",
+                                crate::components::tooltip::props(if is_restarting {
+                                    t("common:updater.pleaseWait")
+                                } else {
+                                    t("common:close")
+                                }),
+                            )
                             .child(window_control(
                                 "window-close",
                                 IconName::X,
                                 WindowControlArea::Close,
+                                is_restarting,
                                 cx,
                             )),
-                    )
+                        )),
+                )
             });
 
         let offline_banner = (!crate::stores::network_store::is_online(cx)).then(|| {

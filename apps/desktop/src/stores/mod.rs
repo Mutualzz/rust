@@ -33,6 +33,7 @@ pub mod sound_store;
 pub mod space_store;
 pub mod theme_creator_store;
 pub mod theme_store;
+pub mod updater_store;
 pub mod video_thumbnail_store;
 pub mod voice_store;
 pub mod web_embed_store;

@@ -8,6 +8,7 @@ pub mod channel_order;
 pub mod channel_overwrites;
 pub mod channel_suggestions;
 pub mod chat_attachments;
+pub mod client_version;
 pub mod custom_status;
 pub mod date_format;
 pub mod datetime_local;
@@ -57,6 +58,7 @@ pub mod support;
 pub mod theme_adaptation;
 pub mod theme_creator;
 pub mod timestamp_text;
+pub mod updater;
 pub mod voice;
 
 pub use gateway::{ConnectionStatus, GatewayCommand, GatewayEvent, run_gateway};
@@ -65,8 +67,8 @@ pub use member_list::{
     build_member_list_segments, member_list_group_name,
 };
 pub use messages::{
-    ChannelMessages, HISTORY_PAGE_SIZE, MAX_MESSAGE_LENGTH, MessageChange, MessageEvent,
-    PendingAttachment, QueuedMessageStatus,
+    BlockedRun, ChannelMessages, HISTORY_PAGE_SIZE, MAX_MESSAGE_LENGTH, MessageChange,
+    MessageEvent, PendingAttachment, QueuedMessageStatus,
 };
 pub use mode::ModeKey;
 pub use preferences::{

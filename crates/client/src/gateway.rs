@@ -39,6 +39,7 @@ pub enum GatewayEvent {
         sequence: Option<u64>,
         data: Value,
     },
+    Opened,
     Status(ConnectionStatus),
     AuthenticationFailed,
 }
@@ -298,6 +299,9 @@ async fn run_connection(
         .await
         .context("connecting to the gateway")?;
     let (mut writer, mut reader) = socket.split();
+    if events.send(GatewayEvent::Opened).is_err() {
+        return Ok(ConnectionEnd::ReceiverDropped);
+    }
 
     let hello_message = reader
         .next()

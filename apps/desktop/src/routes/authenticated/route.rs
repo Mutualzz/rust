@@ -188,6 +188,7 @@ struct ProfilePopoutState {
 pub enum ChatEvent {
     LoggedOut,
     SessionExpired,
+    GatewayOpened,
 }
 
 pub struct ChatView {
@@ -469,6 +470,9 @@ impl ChatView {
                             }
                             cx.notify();
                         })?;
+                    }
+                    GatewayEvent::Opened => {
+                        chat.update(cx, |_chat, cx| cx.emit(ChatEvent::GatewayOpened))?;
                     }
                     GatewayEvent::AuthenticationFailed => {
                         chat.update(cx, |_chat, cx| cx.emit(ChatEvent::SessionExpired))?;
@@ -921,7 +925,9 @@ impl ChatView {
             inbox_revealed: HashSet::new(),
             inbox_image_viewer: None,
             inbox_adding_friend_codes: HashSet::new(),
-            mention_filters: crate::stores::persisted::load(inbox::MENTION_FILTERS_FILE),
+            mention_filters: crate::stores::persisted::load(
+                crate::stores::inbox_store::MENTION_FILTERS_FILE,
+            ),
             mention_filters_open: false,
             inbox_modal: None,
             mention_filter_anchor: Rc::new(Cell::new(None)),

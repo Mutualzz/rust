@@ -39,6 +39,7 @@ pub struct IconButton {
     fixed_size: Option<(Pixels, Pixels)>,
     grow: bool,
     aria_label: Option<SharedString>,
+    cursor: Option<CursorStyle>,
 }
 
 impl IconButton {
@@ -52,6 +53,7 @@ impl IconButton {
             fixed_size: None,
             grow: false,
             aria_label: None,
+            cursor: None,
         }
     }
 
@@ -69,6 +71,7 @@ impl IconButton {
             fixed_size: None,
             grow: false,
             aria_label: None,
+            cursor: None,
         }
     }
 
@@ -90,6 +93,11 @@ impl IconButton {
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_key_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn cursor(mut self, cursor: CursorStyle) -> Self {
+        self.cursor = Some(cursor);
         self
     }
 
@@ -176,7 +184,7 @@ impl RenderOnce for IconButton {
             .cursor(if disabled {
                 CursorStyle::OperationNotAllowed
             } else {
-                CursorStyle::PointingHand
+                self.cursor.unwrap_or(CursorStyle::PointingHand)
             })
             .when_some(styles.background, |button, background| {
                 button.bg(background)
