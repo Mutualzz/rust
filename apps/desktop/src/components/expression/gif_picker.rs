@@ -881,12 +881,11 @@ mod render_tests {
                 query_client::set_data(&tags_key(), tags(), QueryOptions::once(), cx);
             }
         });
-        let rest = RestClient::new(
-            "http://localhost".to_owned(),
-            "http://localhost".to_owned(),
-            "",
-        )
-        .expect("rest client");
+        let silent_server = Box::leak(Box::new(
+            std::net::TcpListener::bind("127.0.0.1:0").expect("listener"),
+        ));
+        let server_url = format!("http://{}", silent_server.local_addr().expect("address"));
+        let rest = RestClient::new(server_url.clone(), server_url, "").expect("rest client");
         let (host, cx) = cx.add_window_view(|_window, cx| Host {
             picker: cx.new(|cx| {
                 let mut picker = GifPicker::new(rest, cx);
