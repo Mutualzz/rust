@@ -5050,6 +5050,7 @@ dependencies = [
  "interprocess",
  "keyring",
  "keyring-core",
+ "log",
  "mutualzz-client",
  "mutualzz-i18n",
  "mutualzz-protocol",

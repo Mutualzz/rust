@@ -5,6 +5,7 @@ mod components;
 mod contexts;
 mod fonts;
 mod i18n;
+mod logger;
 mod main_process;
 mod routes;
 mod storages;
@@ -832,6 +833,8 @@ fn main() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     #[cfg(debug_assertions)]
     let _ = dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/.env"));
+    #[cfg(debug_assertions)]
+    logger::install();
 
     if main_process::crash::is_crash_launch(std::env::args()) {
         main_process::crash::run_crash_screen();
