@@ -1,3 +1,4 @@
+pub mod blocked_messages_notice;
 pub mod message_attachment;
 pub mod message_embed;
 pub mod message_embed_spoiler;

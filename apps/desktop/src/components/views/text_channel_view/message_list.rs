@@ -17,7 +17,43 @@ impl MessagePane {
         cx.notify();
     }
 
+    fn load_older_if_near_top(&mut self, cx: &mut Context<Self>) {
+        self._fill_task = cx.spawn(async move |pane, cx| {
+            cx.background_executor().timer(FILL_DELAY).await;
+            let _ = pane.update(cx, |pane, cx| {
+                let is_laid_out = pane.list_state.viewport_bounds().size.height > px(0.0);
+                let scroll_top = -pane.list_state.scroll_px_offset_for_scrollbar().y;
+                if is_laid_out && scroll_top < px(LOAD_OLDER_DISTANCE) {
+                    pane.load_older(cx);
+                }
+            });
+        });
+    }
+
+    pub(super) fn sync_blocked_users(&mut self, cx: &mut Context<Self>) {
+        let blocked_user_ids = self.client_state.read(cx).blocked_user_ids();
+        if blocked_user_ids != self.blocked_user_ids {
+            self.blocked_user_ids = blocked_user_ids;
+            self.list_state.remeasure();
+            self.load_older_if_near_top(cx);
+        }
+    }
+
+    pub(super) fn toggle_blocked(&mut self, first_message_id: &str, cx: &mut Context<Self>) {
+        let Some(run) = self
+            .messages
+            .toggle_blocked(first_message_id, &self.blocked_user_ids)
+        else {
+            return;
+        };
+        self.list_state.pause_following_tail();
+        self.list_state.remeasure_items(run.range());
+        self.load_older_if_near_top(cx);
+        cx.notify();
+    }
+
     pub fn jump_to_message(&mut self, message_id: String, cx: &mut Context<Self>) {
+        self.messages.expand_blocked(&message_id);
         self.pending_jump = Some(PendingJump {
             message_id,
             pages_loaded: 0,
@@ -130,6 +166,7 @@ impl MessagePane {
                         pane.list_state.reset(pane.messages.messages().len());
                         pane.list_state.scroll_to_end();
                         pane.load_state = LoadState::Loaded;
+                        pane.load_older_if_near_top(cx);
                     }
                     Err(error) => pane.load_state = LoadState::Failed(format!("{error:#}").into()),
                 }
@@ -160,6 +197,7 @@ impl MessagePane {
                 pane.messages.merge_latest(latest, &fetch_started);
                 pane.list_state.reset(pane.messages.messages().len());
                 pane.restore_scroll(anchor.as_ref());
+                pane.load_older_if_near_top(cx);
                 pane.continue_jump(cx);
                 cx.notify();
             });
@@ -193,6 +231,7 @@ impl MessagePane {
                     Ok(older) => {
                         let inserted_count = pane.messages.prepend_history(older);
                         pane.list_state.splice(0..0, inserted_count);
+                        pane.load_older_if_near_top(cx);
                     }
                     Err(error) => {
                         eprintln!("failed to load older messages: {error:#}");
@@ -374,11 +413,14 @@ impl MessagePane {
             .messages()
             .iter()
             .enumerate()
-            .filter(|(_index, message)| {
+            .filter(|(index, message)| {
                 matches!(
                     message.message_type,
                     MESSAGE_TYPE_DEFAULT | MESSAGE_TYPE_REPLY
-                )
+                ) && !self
+                    .messages
+                    .blocked_run(*index, &self.blocked_user_ids)
+                    .is_some_and(|run| run.hides(*index))
             })
             .map(|(index, _message)| index)
             .collect()

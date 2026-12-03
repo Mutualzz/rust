@@ -18,6 +18,7 @@ use crate::components::markdown::hover_toolbar::HoverToolbar;
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
 use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::member_list::MemberList;
+use crate::components::message::blocked_messages_notice::BlockedMessagesNotice;
 use crate::components::message::message_attachment::{
     AttachmentHandlers, image_viewer, message_attachment,
 };
@@ -183,6 +184,8 @@ const COMPOSER_KEY_CONTEXT: &str = "MessageComposer";
 const FOCUS_RING_RADIUS: f32 = 6.0;
 const CHANNEL_DROP_GROUP: &str = "channel-file-drop-zone";
 const LOAD_OLDER_THRESHOLD: usize = 5;
+const LOAD_OLDER_DISTANCE: f32 = 400.0;
+const FILL_DELAY: Duration = Duration::from_millis(250);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -210,6 +213,7 @@ pub struct MessagePane {
     dm_call_active: bool,
     context_menu: Entity<ContextMenu>,
     messages: ChannelMessages,
+    blocked_user_ids: HashSet<String>,
     list_state: ListState,
     load_state: LoadState,
     is_loading_older: bool,
@@ -268,6 +272,7 @@ pub struct MessagePane {
     hover_toolbar: Entity<HoverToolbar>,
     _load_task: Task<()>,
     _older_task: Task<()>,
+    _fill_task: Task<()>,
 }
 
 struct PendingJump {
@@ -552,6 +557,7 @@ impl MessagePane {
         let cached = message_store::take(&channel_id, cx);
         let mut pane = Self {
             messages: ChannelMessages::new(channel_id.clone()),
+            blocked_user_ids: pane_client_state.read(cx).blocked_user_ids(),
             channel_id,
             channel_label,
             channel_topic,
@@ -623,6 +629,7 @@ impl MessagePane {
             hover_toolbar,
             _load_task: Task::ready(()),
             _older_task: Task::ready(()),
+            _fill_task: Task::ready(()),
         };
         match cached {
             Some((messages, anchor)) => {
@@ -1168,6 +1175,7 @@ impl MessagePane {
 impl Render for MessagePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_send_denial(cx);
+        self.sync_blocked_users(cx);
         if self.focus_composer_next_frame {
             self.focus_composer_next_frame = false;
             window.focus(&self.composer_input.focus_handle(cx), cx);

@@ -182,7 +182,11 @@ impl MessagePane {
         };
         if is_system_message(message) {
             let row = self.render_system_message(index, window, cx);
-            return self.row_frame(index, row, window, cx);
+            return self.row_frame(index, Some(row), window, cx);
+        }
+        let blocked_run = self.messages.blocked_run(index, &self.blocked_user_ids);
+        if blocked_run.is_some_and(|run| run.hides(index)) {
+            return self.row_frame(index, None, window, cx);
         }
         let pane = cx.weak_entity();
         let reveal_pane = pane.clone();
@@ -381,8 +385,9 @@ impl MessagePane {
             window,
             cx,
         ));
-        let is_header =
-            index == 0 || !is_same_message_group(&self.messages.messages()[index - 1], message);
+        let is_header = index == 0
+            || blocked_run.is_some_and(|run| run.start == index)
+            || !is_same_message_group(&self.messages.messages()[index - 1], message);
         let layout = message_layout(cx);
         let compact = layout.compact;
         let visual_header = is_header && !compact;
@@ -496,6 +501,9 @@ impl MessagePane {
         let replied_member_style = replied_source
             .and_then(|replied| replied.member.as_ref())
             .and_then(|member| member.display_name_style.clone());
+        let is_reply_blocked = replied_source
+            .and_then(|replied| replied.author_id.as_ref())
+            .is_some_and(|author_id| self.blocked_user_ids.contains(author_id));
         let replied_author = replied_source.and_then(|replied| self.resolve_author(replied, cx));
         let reply_preview = (message.message_type == MESSAGE_TYPE_REPLY).then(|| {
             let replied_message = message
@@ -507,7 +515,8 @@ impl MessagePane {
                         .iter()
                         .find(|candidate| &candidate.id == reply_id)
                 })
-                .or(message.replied_to.as_deref());
+                .or(message.replied_to.as_deref())
+                .filter(|_replied| !is_reply_blocked);
             let muted = text_colors.muted;
             let reply_content = match replied_message {
                 Some(replied) => {
@@ -606,7 +615,11 @@ impl MessagePane {
                         .typography(TypographyLevel::BodyXs)
                         .text_color(muted)
                         .italic()
-                        .child(t("chat:reply.replyPreviewMissing")),
+                        .child(t(if is_reply_blocked {
+                            "chat:reply.blockedMessage"
+                        } else {
+                            "chat:reply.replyPreviewMissing"
+                        })),
                 ),
             };
             let jump_target = replied_message.map(|replied| replied.id.clone());
@@ -1107,16 +1120,22 @@ impl MessagePane {
                 )
             });
 
-        self.row_frame(index, message_row.into_any_element(), window, cx)
+        self.row_frame(index, Some(message_row.into_any_element()), window, cx)
     }
 
     pub(super) fn row_frame(
         &mut self,
         index: usize,
-        row: AnyElement,
+        row: Option<AnyElement>,
         window: &mut Window,
         cx: &App,
     ) -> AnyElement {
+        let blocked_run = self.messages.blocked_run(index, &self.blocked_user_ids);
+        let starts_blocked_run = blocked_run.is_some_and(|run| run.start == index);
+        let is_expanded_run = blocked_run.is_some_and(|run| run.is_expanded);
+        let blocked_notice = blocked_run
+            .filter(|_run| starts_blocked_run)
+            .map(|run| self.blocked_notice_row(index, run, cx));
         let highlight = self
             .messages
             .messages()
@@ -1127,9 +1146,12 @@ impl MessagePane {
         let message = &messages[index];
         let show_date_separator =
             index == 0 || !is_same_local_day(&messages[index - 1].created_at, &message.created_at);
-        let is_group_end = messages
-            .get(index + 1)
-            .is_none_or(|next| !is_same_message_group(message, next));
+        let is_group_end = match &row {
+            Some(_row) => messages
+                .get(index + 1)
+                .is_none_or(|next| !is_same_message_group(message, next)),
+            None => starts_blocked_run,
+        };
         let is_last = index + 1 == messages.len();
         let show_welcome = index == 0 && !self.messages.has_more_history();
         let show_history_skeleton = index == 0 && self.messages.has_more_history();
@@ -1158,40 +1180,42 @@ impl MessagePane {
         let focus_bounds = is_focused_message.then(|| self.focused_message_bounds.clone());
         let focus_message_id = message.id.clone();
         let primary = cx.theme().colors.primary;
-        let row = div()
-            .relative()
-            .when(keyboard_focusable, |wrapper| {
-                let message_pane = self.weak_self.clone();
-                wrapper.on_mouse_down(
-                    MouseButton::Left,
-                    move |event: &MouseDownEvent, window, cx| {
-                        if event.click_count != 1 {
-                            return;
-                        }
-                        let message_id = focus_message_id.clone();
-                        let _ = message_pane.update(cx, |pane, cx| {
-                            pane.focus_message_with_mouse(message_id, window, cx)
-                        });
-                    },
-                )
-            })
-            .when_some(focus_bounds, |wrapper, bounds| {
-                wrapper.on_children_prepainted(move |children_bounds, _window, _cx| {
-                    bounds.set(children_bounds.first().copied());
+        let row = row.map(|row| {
+            div()
+                .relative()
+                .when(keyboard_focusable, |wrapper| {
+                    let message_pane = self.weak_self.clone();
+                    wrapper.on_mouse_down(
+                        MouseButton::Left,
+                        move |event: &MouseDownEvent, window, cx| {
+                            if event.click_count != 1 {
+                                return;
+                            }
+                            let message_id = focus_message_id.clone();
+                            let _ = message_pane.update(cx, |pane, cx| {
+                                pane.focus_message_with_mouse(message_id, window, cx)
+                            });
+                        },
+                    )
                 })
-            })
-            .child(row)
-            .when(show_focus_ring, |wrapper| {
-                wrapper.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded(px(FOCUS_RING_RADIUS))
-                        .border_2()
-                        .border_color(primary),
-                )
-            })
-            .into_any_element();
+                .when_some(focus_bounds, |wrapper, bounds| {
+                    wrapper.on_children_prepainted(move |children_bounds, _window, _cx| {
+                        bounds.set(children_bounds.first().copied());
+                    })
+                })
+                .child(row)
+                .when(show_focus_ring, |wrapper| {
+                    wrapper.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(FOCUS_RING_RADIUS))
+                            .border_2()
+                            .border_color(primary),
+                    )
+                })
+                .into_any_element()
+        });
         div()
             .w_full()
             .flex()
@@ -1214,10 +1238,14 @@ impl MessagePane {
             .when_some(separator_label, |column, label| {
                 column.child(message_date_separator(label, cx))
             })
-            .child(match highlight {
+            .children(blocked_notice)
+            .when(starts_blocked_run && is_expanded_run, |column| {
+                column.child(div().h(px(message_layout(cx).group_gap)))
+            })
+            .children(row.map(|row| match highlight {
                 Some(color) => div().bg(color).child(row).into_any_element(),
                 None => row,
-            })
+            }))
             .when(is_group_end, |column| {
                 column.pb(px(message_layout(cx).group_gap))
             })
@@ -1225,6 +1253,30 @@ impl MessagePane {
                 column.child(div().h(px(LIST_FOOTER_HEIGHT)))
             })
             .into_any_element()
+    }
+
+    fn blocked_notice_row(
+        &self,
+        index: usize,
+        run: mutualzz_client::BlockedRun,
+        cx: &App,
+    ) -> AnyElement {
+        let message_id = self.messages.messages()[index].id.clone();
+        let pane = self.weak_self.clone();
+        let notice = BlockedMessagesNotice::new(
+            SharedString::from(format!("blocked-{message_id}")),
+            move |_window, cx| {
+                let _ = pane.update(cx, |pane, cx| pane.toggle_blocked(&message_id, cx));
+            },
+        )
+        .count(run.count)
+        .expanded(run.is_expanded);
+        system_message_row(
+            icon_slot(SYSTEM_ICON_SIZE, Icon::new(IconName::Prohibit)).into_any_element(),
+            notice.into_any_element(),
+            None,
+            cx,
+        )
     }
 
     pub(super) fn render_system_message(
@@ -1356,44 +1408,51 @@ impl MessagePane {
                     .into_any_element(),
             )
         };
-        div()
-            .py(px(message_layout(cx).padding_y))
-            .mt(px(message_layout(cx).header_margin_top))
-            .flex()
-            .flex_row()
-            .overflow_hidden()
-            .when(is_ephemeral, |row| {
-                row.border_l_2()
-                    .border_color(info_color)
-                    .bg(linear_gradient(
-                        MENTION_GRADIENT_ANGLE,
-                        linear_color_stop(with_alpha(info_color, MENTION_HIGHLIGHT_ALPHA), 0.0),
-                        linear_color_stop(transparent_black(), 1.0),
-                    ))
-            })
-            .child(
-                div()
-                    .w(px(MESSAGE_INFO_WIDTH))
-                    .flex()
-                    .flex_none()
-                    .flex_row()
-                    .justify_center()
-                    .pt(px(MESSAGE_INFO_PADDING_TOP))
-                    .child(info),
-            )
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .flex_1()
-                    .min_w_0()
-                    .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
-                    .child(content),
-            )
-            .into_any_element()
+        system_message_row(info, content, is_ephemeral.then_some(info_color), cx)
     }
+}
+
+fn system_message_row(
+    info: AnyElement,
+    content: AnyElement,
+    highlight: Option<Hsla>,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .py(px(message_layout(cx).padding_y))
+        .mt(px(message_layout(cx).header_margin_top))
+        .flex()
+        .flex_row()
+        .overflow_hidden()
+        .when_some(highlight, |row, color| {
+            row.border_l_2().border_color(color).bg(linear_gradient(
+                MENTION_GRADIENT_ANGLE,
+                linear_color_stop(with_alpha(color, MENTION_HIGHLIGHT_ALPHA), 0.0),
+                linear_color_stop(transparent_black(), 1.0),
+            ))
+        })
+        .child(
+            div()
+                .w(px(MESSAGE_INFO_WIDTH))
+                .flex()
+                .flex_none()
+                .flex_row()
+                .justify_center()
+                .pt(px(MESSAGE_INFO_PADDING_TOP))
+                .child(info),
+        )
+        .child(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .flex_1()
+                .min_w_0()
+                .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                .child(content),
+        )
+        .into_any_element()
 }
 
 pub(crate) fn toolbar_action(

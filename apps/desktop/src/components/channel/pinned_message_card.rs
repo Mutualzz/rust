@@ -1,12 +1,15 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, FontWeight, Hsla, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, prelude::*, px,
+};
 use mutualzz_client::RestClient;
 use mutualzz_protocol::User;
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
+use crate::components::message::blocked_messages_notice::BlockedMessagesNotice;
 use crate::components::user::user_avatar::user_avatar;
 
 const CARD_PADDING_BLOCK: f32 = 12.0;
@@ -26,6 +29,31 @@ pub struct PinnedMessageCardProps {
     pub created_label: String,
     pub content: AnyElement,
     pub on_jump: JumpHandler,
+}
+
+fn pin_card(id: SharedString) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .flex_col()
+        .w_full()
+        .min_w_0()
+        .max_w_full()
+        .overflow_hidden()
+        .py(px(CARD_PADDING_BLOCK))
+        .px(px(CARD_PADDING_INLINE))
+        .gap(px(CARD_GAP))
+}
+
+pub fn blocked_pinned_card(
+    id: SharedString,
+    on_show: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let notice_id = SharedString::from(format!("{id}-blocked"));
+    pin_card(id)
+        .child(BlockedMessagesNotice::new(notice_id, on_show))
+        .into_any_element()
 }
 
 pub fn pinned_message_card(
@@ -48,19 +76,8 @@ pub fn pinned_message_card(
         .map(|author| author.username.clone())
         .filter(|username| username.to_lowercase() != display_name.to_lowercase());
     let group = SharedString::from(format!("{id}-group"));
-    div()
-        .id(id.clone())
+    pin_card(id.clone())
         .group(group.clone())
-        .relative()
-        .flex()
-        .flex_col()
-        .w_full()
-        .min_w_0()
-        .max_w_full()
-        .overflow_hidden()
-        .py(px(CARD_PADDING_BLOCK))
-        .px(px(CARD_PADDING_INLINE))
-        .gap(px(CARD_GAP))
         .child(
             div()
                 .absolute()

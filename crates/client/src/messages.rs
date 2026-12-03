@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use mutualzz_protocol::{
-    Message, MessageDeletePayload, MessageReactionAddPayload, MessageReactionRemoveAllPayload,
-    MessageReactionRemoveEmojiPayload, MessageReactionRemovePayload, ReactionEmoji,
+    MESSAGE_TYPE_DEFAULT, MESSAGE_TYPE_REPLY, Message, MessageDeletePayload,
+    MessageReactionAddPayload, MessageReactionRemoveAllPayload, MessageReactionRemoveEmojiPayload,
+    MessageReactionRemovePayload, ReactionEmoji,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -98,6 +99,43 @@ pub struct ChannelMessages {
     queued: HashMap<String, QueuedMessageStatus>,
     queued_uploads: HashMap<String, QueuedUpload>,
     has_more_history: bool,
+    expanded_blocked_ids: HashSet<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockedRun {
+    pub start: usize,
+    pub count: usize,
+    pub is_expanded: bool,
+}
+
+impl BlockedRun {
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.start + self.count
+    }
+
+    pub fn hides(&self, index: usize) -> bool {
+        !self.is_expanded && self.range().contains(&index)
+    }
+}
+
+fn is_hidden_by_block(message: &Message, blocked_user_ids: &HashSet<String>) -> bool {
+    matches!(
+        message.message_type,
+        MESSAGE_TYPE_DEFAULT | MESSAGE_TYPE_REPLY
+    ) && message
+        .author_id
+        .as_ref()
+        .is_some_and(|author_id| blocked_user_ids.contains(author_id))
+}
+
+fn is_same_day(first: &Message, second: &Message) -> bool {
+    let local_day = |message: &Message| {
+        chrono::DateTime::parse_from_rfc3339(&message.created_at)
+            .ok()
+            .map(|time| time.with_timezone(&chrono::Local).date_naive())
+    };
+    local_day(first) == local_day(second)
 }
 
 impl ChannelMessages {
@@ -108,7 +146,60 @@ impl ChannelMessages {
             queued: HashMap::new(),
             queued_uploads: HashMap::new(),
             has_more_history: false,
+            expanded_blocked_ids: HashSet::new(),
         }
+    }
+
+    pub fn blocked_run(
+        &self,
+        index: usize,
+        blocked_user_ids: &HashSet<String>,
+    ) -> Option<BlockedRun> {
+        let message = self.messages.get(index)?;
+        if blocked_user_ids.is_empty() || !is_hidden_by_block(message, blocked_user_ids) {
+            return None;
+        }
+        let belongs = |candidate: &&Message| {
+            is_hidden_by_block(candidate, blocked_user_ids) && is_same_day(candidate, message)
+        };
+        let before = self.messages[..index]
+            .iter()
+            .rev()
+            .take_while(belongs)
+            .count();
+        let after = self.messages[index..].iter().take_while(belongs).count();
+        let start = index - before;
+        let count = before + after;
+        let is_expanded = self.messages[start..start + count]
+            .iter()
+            .any(|message| self.expanded_blocked_ids.contains(&message.id));
+        Some(BlockedRun {
+            start,
+            count,
+            is_expanded,
+        })
+    }
+
+    pub fn toggle_blocked(
+        &mut self,
+        first_message_id: &str,
+        blocked_user_ids: &HashSet<String>,
+    ) -> Option<BlockedRun> {
+        let index = self.message_index(first_message_id)?;
+        let mut run = self.blocked_run(index, blocked_user_ids)?;
+        if run.is_expanded {
+            for message in &self.messages[run.range()] {
+                self.expanded_blocked_ids.remove(&message.id);
+            }
+        } else {
+            self.expand_blocked(first_message_id);
+        }
+        run.is_expanded = !run.is_expanded;
+        Some(run)
+    }
+
+    pub fn expand_blocked(&mut self, message_id: &str) {
+        self.expanded_blocked_ids.insert(message_id.to_owned());
     }
 
     pub fn channel_id(&self) -> &str {
@@ -252,6 +343,7 @@ impl ChannelMessages {
     }
 
     pub fn prune(&mut self, retained: usize) {
+        self.expanded_blocked_ids.clear();
         if self.messages.len() <= retained {
             return;
         }
@@ -478,6 +570,60 @@ mod tests {
             "edited": false,
         }))
         .unwrap()
+    }
+
+    fn message_from(id: &str, author_id: &str, created_at: &str) -> Message {
+        let mut message = message(id, "100", "hi");
+        message.author_id = Some(author_id.to_owned());
+        message.created_at = created_at.to_owned();
+        message
+    }
+
+    #[test]
+    fn blocked_messages_collapse_into_runs_per_day() {
+        let first_day = "2026-11-15T12:00:00.000+00:00";
+        let second_day = "2026-11-17T12:00:00.000+00:00";
+        let mut channel = ChannelMessages::new("100".to_owned());
+        channel.load_history(vec![
+            message_from("1", "1", first_day),
+            message_from("2", "9", first_day),
+            message_from("3", "8", first_day),
+            message_from("4", "9", second_day),
+            message_from("5", "1", second_day),
+        ]);
+        let blocked = HashSet::from(["8".to_owned(), "9".to_owned()]);
+        let run = |channel: &ChannelMessages, index: usize| channel.blocked_run(index, &blocked);
+
+        assert_eq!(channel.blocked_run(1, &HashSet::new()), None);
+        assert_eq!(run(&channel, 0), None);
+        assert_eq!(run(&channel, 4), None);
+        let collapsed = BlockedRun {
+            start: 1,
+            count: 2,
+            is_expanded: false,
+        };
+        assert_eq!(run(&channel, 1), Some(collapsed));
+        assert_eq!(run(&channel, 2), Some(collapsed));
+        assert_eq!(
+            run(&channel, 3).map(|run| (run.start, run.count)),
+            Some((3, 1))
+        );
+        assert!(collapsed.hides(2));
+
+        let toggled = channel.toggle_blocked("2", &blocked).unwrap();
+        assert!(toggled.is_expanded);
+        assert!(!run(&channel, 2).unwrap().hides(2));
+        assert!(!channel.toggle_blocked("2", &blocked).unwrap().is_expanded);
+
+        channel.expand_blocked("3");
+        assert!(run(&channel, 1).unwrap().is_expanded);
+        channel.prune(5);
+        assert!(!run(&channel, 1).unwrap().is_expanded);
+
+        let mut system = message_from("6", "9", second_day);
+        system.message_type = 99;
+        channel.load_history(vec![system]);
+        assert_eq!(run(&channel, 0), None);
     }
 
     #[test]

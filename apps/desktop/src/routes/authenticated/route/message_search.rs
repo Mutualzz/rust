@@ -2,7 +2,7 @@ use super::*;
 use mutualzz_i18n::t;
 
 use crate::components::channel::message_search_result_row::{
-    MessageSearchResultRowProps, message_search_result_row,
+    MessageSearchResultRowProps, blocked_search_result_row, message_search_result_row,
 };
 use crate::components::message::message_preview_content::{
     PreviewHandlers, message_preview_content,
@@ -62,6 +62,36 @@ impl ChatView {
             .unwrap_or_else(|| author.display_name().to_owned())
     }
 
+    pub(super) fn blocked_reveal(
+        &self,
+        key: &str,
+        message: &mutualzz_protocol::Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl Fn(&mut Window, &mut App) + 'static + use<>> {
+        let is_blocked = message
+            .author_id
+            .as_deref()
+            .is_some_and(|author_id| self.state.read(cx).i_blocked(author_id));
+        if !is_blocked {
+            return None;
+        }
+        let revealed = window.use_keyed_state(
+            SharedString::from(format!("{key}-revealed")),
+            cx,
+            |_window, _cx| false,
+        );
+        if *revealed.read(cx) {
+            return None;
+        }
+        Some(move |_window: &mut Window, cx: &mut App| {
+            revealed.update(cx, |is_revealed, cx| {
+                *is_revealed = true;
+                cx.notify();
+            });
+        })
+    }
+
     fn search_result_row(
         &self,
         space_id: Option<&str>,
@@ -71,6 +101,10 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let key = format!("search-result-{}", message.id);
+        if let Some(on_show) = self.blocked_reveal(&key, message, window, cx) {
+            return blocked_search_result_row(SharedString::from(key), on_show, cx);
+        }
         let author = message.author.clone();
         let display_name = author
             .as_ref()
@@ -119,7 +153,6 @@ impl ChatView {
                 )
             })
             .unwrap_or_default();
-        let key = format!("search-result-{}", message.id);
         let rest = self.rest.clone();
         let content = message_preview_content(&key, message, handlers, &rest, window, cx);
         let channel_id = message.channel_id.clone();

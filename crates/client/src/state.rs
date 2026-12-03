@@ -423,7 +423,13 @@ impl ClientState {
                 let full_message =
                     serde_json::from_value::<mutualzz_protocol::Message>(data.clone()).ok();
                 if let Some(message) = full_message.clone() {
-                    self.insert_inbox_mention(&message);
+                    let is_blocked = message
+                        .author_id
+                        .as_deref()
+                        .is_some_and(|author_id| self.i_blocked(author_id));
+                    if !is_blocked {
+                        self.insert_inbox_mention(&message);
+                    }
                     self.update_last_message(message);
                 }
                 if self.note_new_message(serde_json::from_value(data)?)
@@ -1278,6 +1284,20 @@ impl ClientState {
                 && relationship.user_id == current_user_id
                 && self.relationship_other_user_id(relationship) == Some(user_id)
         })
+    }
+
+    pub fn blocked_user_ids(&self) -> std::collections::HashSet<String> {
+        let Some(current_user_id) = self.current_user.as_ref().map(|user| user.id.as_str()) else {
+            return std::collections::HashSet::new();
+        };
+        self.relationships
+            .iter()
+            .filter(|relationship| {
+                relationship.relationship_type == mutualzz_protocol::RELATIONSHIP_BLOCKED
+                    && relationship.user_id == current_user_id
+            })
+            .map(|relationship| relationship.other_user_id.clone())
+            .collect()
     }
 
     pub fn is_friend(&self, user_id: &str) -> bool {
@@ -2187,6 +2207,10 @@ impl ClientState {
             .and_then(|space_id| self.own_space_member(space_id))
             .map(|member| member.role_ids())
             .unwrap_or_default();
+        let is_blocked = message
+            .author_id
+            .as_deref()
+            .is_some_and(|author_id| self.i_blocked(author_id));
         let Some(channel) = self.channels.get_mut(&message.channel_id) else {
             return false;
         };
@@ -2202,6 +2226,9 @@ impl ClientState {
         if is_own_message {
             read_state.last_acked_id = Some(message.id);
             read_state.mention_count = 0;
+            return false;
+        }
+        if is_blocked {
             return false;
         }
 
@@ -3366,6 +3393,40 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(summary(&state), UnreadSummary::default());
+    }
+
+    #[test]
+    fn messages_from_people_you_blocked_do_not_notify() {
+        let mut state = state_with_dms();
+        state
+            .apply(dispatch(
+                "RELATIONSHIP_CREATE",
+                json!({
+                    "id": "1", "userId": "1", "otherUserId": "2",
+                    "type": mutualzz_protocol::RELATIONSHIP_BLOCKED
+                }),
+            ))
+            .unwrap();
+        assert!(state.blocked_user_ids().contains("2"));
+        state
+            .apply(dispatch(
+                "MESSAGE_CREATE",
+                json!({
+                    "id": "600", "channelId": "200", "authorId": "2", "content": "hi",
+                    "createdAt": "2026-11-15T12:00:00.000+00:00", "edited": false,
+                    "mentions": [{ "type": "user", "id": "1" }]
+                }),
+            ))
+            .unwrap();
+        assert_eq!(
+            state.channels["200"].last_message_id.as_deref(),
+            Some("600")
+        );
+        assert_eq!(
+            state.channel_unread(&state.channels["200"]).mention_count,
+            0
+        );
+        assert!(state.take_notifications().is_empty());
     }
 
     #[test]
