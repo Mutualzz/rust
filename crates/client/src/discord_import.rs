@@ -50,6 +50,13 @@ pub struct PreviewRole {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PreviousImport {
+    pub space_id: String,
+    pub last_imported_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportPreview {
     pub guild: PreviewGuild,
     pub channels: Vec<PreviewChannel>,
@@ -62,6 +69,27 @@ pub struct ImportPreview {
     pub skipped_channel_count: usize,
     #[serde(default)]
     pub skipped_sticker_count: usize,
+    #[serde(default)]
+    pub previous_imports: Vec<PreviousImport>,
+}
+
+impl ImportPreview {
+    pub fn space_expression_limit(&self) -> usize {
+        self.max_expressions.unwrap_or(DEFAULT_MAX_EXPRESSIONS)
+    }
+
+    pub fn expression_limit(&self, existing_expression_count: Option<usize>) -> usize {
+        let space_limit = self.space_expression_limit();
+        existing_expression_count.map_or(space_limit, |existing_count| {
+            space_limit.saturating_sub(existing_count)
+        })
+    }
+
+    pub fn previous_import(&self, space_id: &str) -> Option<&PreviousImport> {
+        self.previous_imports
+            .iter()
+            .find(|previous_import| previous_import.space_id == space_id)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -216,6 +244,13 @@ pub const IMPORT_STAGES: [(ImportStage, f64); 6] = [
 ];
 
 impl ImportStage {
+    pub fn label_key_for(self, existing_space: bool) -> &'static str {
+        if existing_space && self == Self::Space {
+            return "settings:discordImport.stages.preparingSpace";
+        }
+        self.label_key()
+    }
+
     pub fn label_key(self) -> &'static str {
         match self {
             Self::Fetching => "settings:discordImport.stages.fetching",
@@ -280,7 +315,7 @@ pub struct ImportResultSpace {
 #[serde(rename_all = "camelCase")]
 pub struct ImportResult {
     pub space: ImportResultSpace,
-    pub invite_code: String,
+    pub invite_code: Option<String>,
     #[serde(default)]
     pub skipped_expression_count: usize,
 }
@@ -328,7 +363,42 @@ mod tests {
             max_expressions: None,
             skipped_channel_count: 0,
             skipped_sticker_count: 0,
+            previous_imports: vec![PreviousImport {
+                space_id: "space".to_owned(),
+                last_imported_at: "2026-12-03T10:00:00.000Z".to_owned(),
+            }],
         }
+    }
+
+    #[test]
+    fn existing_spaces_only_get_the_room_they_have_left() {
+        let preview = preview();
+        assert_eq!(preview.expression_limit(None), 100);
+        assert_eq!(preview.expression_limit(Some(30)), 70);
+        assert_eq!(preview.expression_limit(Some(120)), 0);
+    }
+
+    #[test]
+    fn previous_imports_are_found_by_space() {
+        let preview = preview();
+        assert!(preview.previous_import("space").is_some());
+        assert!(preview.previous_import("other").is_none());
+    }
+
+    #[test]
+    fn existing_spaces_show_preparing_instead_of_creating() {
+        assert_eq!(
+            ImportStage::Space.label_key_for(true),
+            "settings:discordImport.stages.preparingSpace"
+        );
+        assert_eq!(
+            ImportStage::Space.label_key_for(false),
+            "settings:discordImport.stages.space"
+        );
+        assert_eq!(
+            ImportStage::Roles.label_key_for(true),
+            "settings:discordImport.stages.roles"
+        );
     }
 
     #[test]

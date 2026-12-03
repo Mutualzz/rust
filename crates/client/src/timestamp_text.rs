@@ -41,6 +41,18 @@ pub fn absolute_timestamp(seconds: i64, style: TimestampStyle) -> Option<String>
     ))
 }
 
+pub fn numeric_date_text(iso_time: &str) -> Option<String> {
+    let time = DateTime::parse_from_rfc3339(iso_time)
+        .ok()?
+        .with_timezone(&Local);
+    Some(absolute_timestamp_text(
+        mutualzz_i18n::current_locale(),
+        AbsoluteTimestampStyle::NumericDate,
+        &calendar_time(&time),
+        time.second(),
+    ))
+}
+
 fn distant_time(seconds: i64) -> (CalendarTime, u32) {
     let offset = i64::from(Local::now().offset().local_minus_utc());
     let local_seconds = seconds + offset;

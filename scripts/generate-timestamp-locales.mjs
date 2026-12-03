@@ -16,6 +16,7 @@ const STYLES = [
   ["short_time", { timeStyle: "short" }],
   ["medium_time", { timeStyle: "medium" }],
   ["short_date", { dateStyle: "short" }],
+  ["numeric_date", { year: "numeric", month: "numeric", day: "numeric" }],
   ["long_date", { dateStyle: "long" }],
   ["long_date_time", { dateStyle: "long", timeStyle: "short" }],
   ["full_date_time", { dateStyle: "full", timeStyle: "short" }],

@@ -9,17 +9,17 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
 use mutualzz_client::discord_import::{
-    CHANNEL_TYPE_VOICE, DEFAULT_MAX_EXPRESSIONS, IMPORT_STAGES, ImportPreview, ImportProgress,
-    ImportProgressPayload, ImportResult, ImportSelection, PreviewChannel, PreviewImage,
-    SPACE_NAME_MAX_LENGTH, SelectionKind, StageProgress, active_stage, category_partial,
-    default_space_name, overall_percent, selected_channel_count, stage_done, total_channel_count,
+    CHANNEL_TYPE_VOICE, IMPORT_STAGES, ImportPreview, ImportProgress, ImportProgressPayload,
+    ImportResult, ImportSelection, PreviewChannel, PreviewImage, SPACE_NAME_MAX_LENGTH,
+    SelectionKind, StageProgress, active_stage, category_partial, default_space_name,
+    overall_percent, selected_channel_count, stage_done, total_channel_count,
 };
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Checkbox, CheckboxProps, CircularProgress,
     CircularProgressProps, DividerProps, Input, InputProps, InputState, InputStateEvent,
-    LinearProgress, LinearProgressLength, LinearProgressProps, PaperProps, PaperVariant,
-    StyledTypography, Tooltip, divider,
+    LinearProgress, LinearProgressLength, LinearProgressProps, PaperProps, PaperVariant, Select,
+    SelectOption, SelectProps, StyledTypography, Tooltip, divider,
 };
 use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, theme_spacing,
@@ -69,6 +69,14 @@ const DIVIDER_OPACITY: f32 = 0.35;
 const ALERT_ICON_SIZE: f32 = 20.0;
 const SUCCESS_ICON_SIZE: f32 = 22.0;
 const COPIED_RESET: Duration = Duration::from_secs(2);
+const NEW_SPACE_TARGET: &str = "new";
+
+#[derive(Clone)]
+struct ImportTarget {
+    id: String,
+    name: String,
+    expression_count: usize,
+}
 
 #[derive(Default)]
 pub struct PendingDiscordImport(Option<String>);
@@ -110,6 +118,7 @@ pub struct DiscordImportState {
     rest: RestClient,
     guild_id: String,
     space_name: Entity<InputState>,
+    import_target: Option<String>,
     preview: Option<ImportPreview>,
     selection: Option<ImportSelection>,
     preview_error: Option<String>,
@@ -141,6 +150,7 @@ impl DiscordImportState {
             rest,
             guild_id: String::new(),
             space_name,
+            import_target: None,
             preview: None,
             selection: None,
             preview_error: None,
@@ -233,6 +243,7 @@ impl DiscordImportState {
         self.guild_id.clear();
         self.space_name
             .update(cx, |input, cx| input.set_content("", window, cx));
+        self.import_target = None;
         self.preview = None;
         self.selection = None;
         self.preview_error = None;
@@ -242,21 +253,35 @@ impl DiscordImportState {
         cx.notify();
     }
 
-    fn run_import(&mut self, run_import: RunDiscordImport, cx: &mut Context<Self>) {
+    fn select_target(&mut self, value: SharedString, cx: &mut Context<Self>) {
+        self.import_target = (value.as_ref() != NEW_SPACE_TARGET).then(|| value.to_string());
+        self.import_error = None;
+        cx.notify();
+    }
+
+    fn run_import(
+        &mut self,
+        run_import: RunDiscordImport,
+        target_space_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(selection) = self.selection.as_ref() else {
             self.import_error = Some(t("settings:discordImport.failed"));
             cx.notify();
             return;
         };
         let ids = |set: &std::collections::HashSet<String>| set.iter().cloned().collect::<Vec<_>>();
-        let fields = serde_json::json!({
+        let mut fields = serde_json::json!({
             "guildId": self.guild_id.trim(),
-            "spaceName": self.space_name.read(cx).text().trim(),
             "channelIds": ids(&selection.channels),
             "roleIds": ids(&selection.roles),
             "emojiIds": ids(&selection.emojis),
             "stickerIds": ids(&selection.stickers),
         });
+        match target_space_id {
+            Some(target_space_id) => fields["targetSpaceId"] = target_space_id.into(),
+            None => fields["spaceName"] = self.space_name.read(cx).text().trim().into(),
+        }
         self.progress = ImportProgress::new();
         self.importing = true;
         cx.notify();
@@ -304,12 +329,15 @@ impl DiscordImportState {
     }
 
     fn copy_invite(&mut self, cx: &mut Context<Self>) {
-        let Some(result) = self.import_result.as_ref() else {
+        let Some(invite_code) = self
+            .import_result
+            .as_ref()
+            .and_then(|result| result.invite_code.as_ref())
+        else {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(format!(
-            "{INVITE_URL_PREFIX}/{}",
-            result.invite_code
+            "{INVITE_URL_PREFIX}/{invite_code}"
         )));
         self.invite_copied = true;
         cx.notify();
@@ -797,7 +825,7 @@ fn role_chips(
         .into_any_element()
 }
 
-fn progress_panel(progress: &ImportProgress, cx: &App) -> AnyElement {
+fn progress_panel(progress: &ImportProgress, existing_space: bool, cx: &App) -> AnyElement {
     let percent = overall_percent(progress);
     let active = active_stage(progress);
     let muted = cx.theme().typography.colors.muted;
@@ -836,9 +864,12 @@ fn progress_panel(progress: &ImportProgress, cx: &App) -> AnyElement {
                 .gap(theme_spacing(1.5))
                 .child(marker)
                 .child(
-                    text(TypographyLevel::BodySm, t(stage.label_key()))
-                        .flex_1()
-                        .when(!done && !is_active, |label| label.text_color(muted)),
+                    text(
+                        TypographyLevel::BodySm,
+                        t(stage.label_key_for(existing_space)),
+                    )
+                    .flex_1()
+                    .when(!done && !is_active, |label| label.text_color(muted)),
                 )
                 .when_some(
                     stage_progress.filter(|stage_progress| stage_progress.total > 1),
@@ -872,7 +903,7 @@ fn progress_panel(progress: &ImportProgress, cx: &App) -> AnyElement {
                                 TypographyLevel::BodySm,
                                 active.map_or_else(
                                     || t("settings:discordImport.stages.done"),
-                                    |stage| t(stage.label_key()),
+                                    |stage| t(stage.label_key_for(existing_space)),
                                 ),
                             )
                             .font_weight(FontWeight::BOLD),
@@ -918,6 +949,7 @@ fn preview_section(
     preview: &ImportPreview,
     selection: &ImportSelection,
     locked: bool,
+    existing_expression_count: Option<usize>,
     cx: &App,
 ) -> AnyElement {
     let guild_icon = match preview.guild.icon_url.clone() {
@@ -949,7 +981,7 @@ fn preview_section(
             .into_any_element(),
     };
     let expression_count = selection.expression_count();
-    let max_expressions = preview.max_expressions.unwrap_or(DEFAULT_MAX_EXPRESSIONS);
+    let max_expressions = preview.expression_limit(existing_expression_count);
     let over_limit = expression_count > max_expressions;
     let danger = cx.theme().colors.danger;
     let ids = |images: &[PreviewImage]| {
@@ -1141,7 +1173,11 @@ fn preview_section(
             text(
                 TypographyLevel::BodyXs,
                 t_args(
-                    "settings:discordImport.expressionLimit",
+                    if existing_expression_count.is_some() {
+                        "settings:discordImport.expressionLimitExisting"
+                    } else {
+                        "settings:discordImport.expressionLimit"
+                    },
                     &[
                         ("max", &max_expressions),
                         ("over", &(expression_count - max_expressions)),
@@ -1185,6 +1221,37 @@ pub fn discord_import_settings(
     let importing = snapshot.importing;
     let space_name_input = snapshot.space_name.clone();
     let space_name = space_name_input.read(cx).text().trim().to_owned();
+    let import_target = snapshot.import_target.clone();
+
+    let client_state = data.state.read(cx);
+    let user_id = client_state
+        .current_user
+        .as_ref()
+        .map(|user| user.id.clone());
+    let owned_spaces: Vec<ImportTarget> = client_state
+        .positioned_spaces()
+        .into_iter()
+        .filter(|space| user_id.is_some() && space.owner_id == user_id)
+        .map(|space| ImportTarget {
+            id: space.id.clone(),
+            name: space.name.clone(),
+            expression_count: space.expressions.as_ref().map_or(0, Vec::len),
+        })
+        .collect();
+    let target_space = import_target.as_ref().and_then(|target_id| {
+        owned_spaces
+            .iter()
+            .find(|space| &space.id == target_id)
+            .cloned()
+    });
+    let existing_expression_count = target_space.as_ref().map(|space| space.expression_count);
+    let previous_import_date = preview
+        .as_ref()
+        .zip(target_space.as_ref())
+        .and_then(|(preview, space)| preview.previous_import(&space.id))
+        .and_then(|previous_import| {
+            mutualzz_client::timestamp_text::numeric_date_text(&previous_import.last_imported_at)
+        });
 
     let selected_channels = preview
         .as_ref()
@@ -1195,16 +1262,18 @@ pub fn discord_import_settings(
     let expression_count = selection
         .as_ref()
         .map_or(0, ImportSelection::expression_count);
-    let max_expressions = preview
-        .as_ref()
-        .and_then(|preview| preview.max_expressions)
-        .unwrap_or(DEFAULT_MAX_EXPRESSIONS);
+    let max_expressions = preview.as_ref().map_or(0, |preview| {
+        preview.expression_limit(existing_expression_count)
+    });
     let over_limit = expression_count > max_expressions;
     let has_anything = selection
         .as_ref()
         .is_some_and(ImportSelection::has_anything);
-    let can_import =
-        preview.is_some() && !space_name.is_empty() && has_anything && !over_limit && !importing;
+    let can_import = preview.is_some()
+        && (target_space.is_some() || !space_name.is_empty())
+        && has_anything
+        && !over_limit
+        && !importing;
     let show_progress = importing || import_result.is_some() || import_error.is_some();
     let locked = importing || import_result.is_some();
 
@@ -1267,7 +1336,14 @@ pub fn discord_import_settings(
                     .as_ref()
                     .zip(selection.as_ref())
                     .map(|(preview, selection)| {
-                        preview_section(&state, preview, selection, locked, cx)
+                        preview_section(
+                            &state,
+                            preview,
+                            selection,
+                            locked,
+                            existing_expression_count,
+                            cx,
+                        )
                     }),
             )
             .into_any_element()
@@ -1275,6 +1351,75 @@ pub fn discord_import_settings(
 
     let import_state = state.clone();
     let run_import = data.run_import.clone();
+    let import_target_space_id = target_space.as_ref().map(|space| space.id.clone());
+    let target_select = (!owned_spaces.is_empty()).then(|| {
+        let select_state = state.clone();
+        let options = std::iter::once(SelectOption {
+            value: NEW_SPACE_TARGET.into(),
+            label: t("settings:discordImport.targetNewSpace").into(),
+            variant: None,
+            content: None,
+        })
+        .chain(owned_spaces.iter().map(|space| SelectOption {
+            value: space.id.clone().into(),
+            label: space.name.clone().into(),
+            variant: None,
+            content: None,
+        }))
+        .collect();
+        let selected: SharedString = target_space
+            .as_ref()
+            .map_or_else(|| NEW_SPACE_TARGET.into(), |space| space.id.clone().into());
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme_spacing(0.75))
+            .child(
+                text(
+                    TypographyLevel::BodySm,
+                    t("settings:discordImport.importTarget"),
+                )
+                .font_weight(FontWeight::BOLD),
+            )
+            .child(
+                Select::new(
+                    "discord-import-target",
+                    SelectProps {
+                        disabled: importing,
+                        ..SelectProps::default()
+                    },
+                    options,
+                    Some(selected),
+                )
+                .on_change(move |value, _window, cx| {
+                    select_state.update(cx, |state, cx| state.select_target(value, cx));
+                }),
+            )
+            .into_any_element()
+    });
+    let previous_import_warning =
+        previous_import_date
+            .zip(preview.as_ref())
+            .map(|(date, preview)| {
+                alert(Color::Warning, cx)
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(1.5))
+                    .child(
+                        Icon::new(IconName::WarningCircle)
+                            .weight(Weight::Fill)
+                            .size(px(ALERT_ICON_SIZE)),
+                    )
+                    .child(text(
+                        TypographyLevel::BodySm,
+                        t_args(
+                            "settings:discordImport.alreadyImported",
+                            &[("server", &preview.guild.name), ("date", &date)],
+                        ),
+                    ))
+                    .into_any_element()
+            });
+    let has_target_space = target_space.is_some();
     let step_two_children = preview.as_ref().map(|_preview| {
         let open_space = data.open_space.clone();
         let imported_space_ready = import_result.as_ref().is_some_and(|result| {
@@ -1292,35 +1437,40 @@ pub fn discord_import_settings(
             .gap(theme_spacing(2.0))
             .when(import_result.is_none(), |column| {
                 column
+                    .children(target_select)
+                    .children(previous_import_warning)
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_end()
+                            .justify_end()
                             .gap(theme_spacing(1.5))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .gap(theme_spacing(0.75))
-                                    .child(
-                                        text(
-                                            TypographyLevel::BodySm,
-                                            t("settings:discordImport.spaceName"),
+                            .when(!has_target_space, |row| {
+                                row.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .flex_1()
+                                        .gap(theme_spacing(0.75))
+                                        .child(
+                                            text(
+                                                TypographyLevel::BodySm,
+                                                t("settings:discordImport.spaceName"),
+                                            )
+                                            .font_weight(FontWeight::BOLD),
                                         )
-                                        .font_weight(FontWeight::BOLD),
-                                    )
-                                    .child(Input::new(
-                                        "discord-import-space-name",
-                                        &space_name_input,
-                                        InputProps {
-                                            full_width: true,
-                                            disabled: importing,
-                                            ..InputProps::default()
-                                        },
-                                    )),
-                            )
+                                        .child(Input::new(
+                                            "discord-import-space-name",
+                                            &space_name_input,
+                                            InputProps {
+                                                full_width: true,
+                                                disabled: importing,
+                                                ..InputProps::default()
+                                            },
+                                        )),
+                                )
+                            })
                             .child(
                                 Button::new(
                                     "discord-import-run",
@@ -1338,8 +1488,9 @@ pub fn discord_import_settings(
                                 .on_click(
                                     move |_event, _window, cx| {
                                         let run_import = run_import.clone();
+                                        let target_space_id = import_target_space_id.clone();
                                         import_state.update(cx, |state, cx| {
-                                            state.run_import(run_import, cx)
+                                            state.run_import(run_import, target_space_id, cx)
                                         });
                                     },
                                 ),
@@ -1370,7 +1521,7 @@ pub fn discord_import_settings(
             .when(show_progress, |column| {
                 column
                     .child(divider(DividerProps::default(), cx).opacity(DIVIDER_OPACITY))
-                    .child(progress_panel(&progress, cx))
+                    .child(progress_panel(&progress, has_target_space, cx))
             })
             .children(import_error.clone().map(|error| {
                 alert(Color::Danger, cx)
@@ -1417,10 +1568,13 @@ pub fn discord_import_settings(
                                     )
                                     .child(text(
                                         TypographyLevel::BodySm,
-                                        t_args(
-                                            "settings:discordImport.inviteReady",
-                                            &[("code", &result.invite_code)],
-                                        ),
+                                        match result.invite_code.as_ref() {
+                                            Some(invite_code) => t_args(
+                                                "settings:discordImport.inviteReady",
+                                                &[("code", invite_code)],
+                                            ),
+                                            None => t("settings:discordImport.importedIntoSpace"),
+                                        },
                                     ))
                                     .when(result.skipped_expression_count > 0, |column| {
                                         column.child(text(
@@ -1457,31 +1611,34 @@ pub fn discord_import_settings(
                                     },
                                 )
                             }))
-                            .child(
-                                Button::new(
-                                    "discord-import-copy-invite",
-                                    if invite_copied {
-                                        t("settings:discordImport.copied")
+                            .when(result.invite_code.is_some(), |row| {
+                                row.child(
+                                    Button::new(
+                                        "discord-import-copy-invite",
+                                        if invite_copied {
+                                            t("settings:discordImport.copied")
+                                        } else {
+                                            t("settings:discordImport.copyInvite")
+                                        },
+                                        ButtonProps {
+                                            variant: Variant::Outlined,
+                                            size: SizeValue::Size(Size::Sm),
+                                            ..button::default_props()
+                                        },
+                                    )
+                                    .start_decorator(Icon::new(if invite_copied {
+                                        IconName::CheckCircle
                                     } else {
-                                        t("settings:discordImport.copyInvite")
-                                    },
-                                    ButtonProps {
-                                        variant: Variant::Outlined,
-                                        size: SizeValue::Size(Size::Sm),
-                                        ..button::default_props()
-                                    },
+                                        IconName::Copy
+                                    }))
+                                    .on_click(
+                                        move |_event, _window, cx| {
+                                            copy_state
+                                                .update(cx, |state, cx| state.copy_invite(cx));
+                                        },
+                                    ),
                                 )
-                                .start_decorator(Icon::new(if invite_copied {
-                                    IconName::CheckCircle
-                                } else {
-                                    IconName::Copy
-                                }))
-                                .on_click(
-                                    move |_event, _window, cx| {
-                                        copy_state.update(cx, |state, cx| state.copy_invite(cx));
-                                    },
-                                ),
-                            )
+                            })
                             .child(
                                 Button::new(
                                     "discord-import-another",
@@ -1528,7 +1685,13 @@ pub fn discord_import_settings(
             StepCardProps {
                 step: 2,
                 title: t("settings:discordImport.importStep"),
-                description: t("settings:discordImport.importStepHint"),
+                description: match target_space.as_ref() {
+                    Some(space) => t_args(
+                        "settings:discordImport.importIntoSpaceHint",
+                        &[("name", &space.name)],
+                    ),
+                    None => t("settings:discordImport.importStepHint"),
+                },
                 done: import_result.is_some(),
                 disabled: preview.is_none(),
                 action: None,

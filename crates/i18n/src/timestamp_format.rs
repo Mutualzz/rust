@@ -31,6 +31,7 @@ pub struct TimestampLocale {
     pub short_time: &'static [TimestampPart],
     pub medium_time: &'static [TimestampPart],
     pub short_date: &'static [TimestampPart],
+    pub numeric_date: &'static [TimestampPart],
     pub long_date: &'static [TimestampPart],
     pub long_date_time: &'static [TimestampPart],
     pub full_date_time: &'static [TimestampPart],
@@ -45,6 +46,7 @@ pub enum AbsoluteTimestampStyle {
     ShortTime,
     MediumTime,
     ShortDate,
+    NumericDate,
     LongDate,
     LongDateTime,
     FullDateTime,
@@ -124,6 +126,7 @@ pub fn absolute_timestamp_text(
         AbsoluteTimestampStyle::ShortTime => data.short_time,
         AbsoluteTimestampStyle::MediumTime => data.medium_time,
         AbsoluteTimestampStyle::ShortDate => data.short_date,
+        AbsoluteTimestampStyle::NumericDate => data.numeric_date,
         AbsoluteTimestampStyle::LongDate => data.long_date,
         AbsoluteTimestampStyle::LongDateTime => data.long_date_time,
         AbsoluteTimestampStyle::FullDateTime => data.full_date_time,
@@ -209,6 +212,12 @@ mod tests {
             "Thursday, March 5, 2026 at 12:07 AM"
         );
         assert_eq!(text("en", AbsoluteTimestampStyle::ShortDate), "3/5/26");
+        assert_eq!(text("en", AbsoluteTimestampStyle::NumericDate), "3/5/2026");
+        assert_eq!(text("de", AbsoluteTimestampStyle::NumericDate), "5.3.2026");
+        assert_eq!(
+            text("ru", AbsoluteTimestampStyle::NumericDate),
+            "05.03.2026"
+        );
         assert_eq!(text("de", AbsoluteTimestampStyle::MediumTime), "00:07:09");
         assert_eq!(
             text("ru", AbsoluteTimestampStyle::LongDateTime),
