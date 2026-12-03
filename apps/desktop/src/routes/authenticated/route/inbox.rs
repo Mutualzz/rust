@@ -36,7 +36,6 @@ const GROUP_AVATAR_SIZE: f32 = 36.0;
 const DIVIDER_OPACITY: f32 = 0.5;
 const REOPEN_GUARD: Duration = Duration::from_millis(250);
 pub(super) const BOOKMARKS_QUERY: &str = "bookmarks";
-pub(super) const MENTION_FILTERS_FILE: &str = "inbox_mention_filters.json";
 const UNREAD_DOT_SIZE: f32 = 8.0;
 const FILTER_ICON_SIZE: f32 = 14.0;
 const FILTER_PADDING: f32 = 6.0;
@@ -359,7 +358,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         change(&mut self.mention_filters);
-        crate::stores::persisted::save(MENTION_FILTERS_FILE, &self.mention_filters);
+        crate::stores::persisted::save(
+            crate::stores::inbox_store::MENTION_FILTERS_FILE,
+            &self.mention_filters,
+        );
         self.ensure_inbox_query(cx);
         cx.notify();
     }
@@ -1157,6 +1159,12 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let card_id = gpui::SharedString::from(format!("{key}-pin"));
+        if let Some(on_show) = self.blocked_reveal(&card_id, message, window, cx) {
+            return crate::components::channel::pinned_message_card::blocked_pinned_card(
+                card_id, on_show,
+            );
+        }
         let state = self.state.read(cx);
         let space = state.channels.get(channel_id).and_then(|channel| {
             channel
@@ -1220,7 +1228,7 @@ impl ChatView {
         });
         crate::components::channel::pinned_message_card::pinned_message_card(
             crate::components::channel::pinned_message_card::PinnedMessageCardProps {
-                id: gpui::SharedString::from(format!("{key}-pin")),
+                id: card_id,
                 author,
                 display_name,
                 author_color,

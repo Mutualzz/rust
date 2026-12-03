@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "draft_store.json";
+pub const STORE_FILE: &str = "draft_store.json";
 const ATTACHMENT_DIRECTORY: &str = "mutualzz-desktop/draft_attachments";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

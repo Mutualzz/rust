@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::stores::persisted;
 
-const STORE_FILE: &str = "profile_music.json";
+pub const STORE_FILE: &str = "profile_music.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

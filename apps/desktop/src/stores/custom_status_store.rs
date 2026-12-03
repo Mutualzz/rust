@@ -3,7 +3,7 @@ use mutualzz_client::custom_status::CustomStatusState;
 
 use super::persisted;
 
-const STORE_FILE: &str = "custom_status_store.json";
+pub const STORE_FILE: &str = "custom_status_store.json";
 
 pub struct CustomStatusStore {
     pub state: CustomStatusState,

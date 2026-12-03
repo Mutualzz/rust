@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use super::persisted;
 
 const CATALOG_FILE: &str = "remote_game_catalog.json";
-const CUSTOM_GAMES_FILE: &str = "custom_game_catalog.json";
-const PREFERENCES_FILE: &str = "game_preferences.json";
+pub const CUSTOM_GAMES_FILE: &str = "custom_game_catalog.json";
+pub const PREFERENCES_FILE: &str = "game_preferences.json";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

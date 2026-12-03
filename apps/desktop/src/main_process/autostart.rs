@@ -17,7 +17,17 @@ const AUTOSTART_FILE: &str = if cfg!(debug_assertions) {
 
 #[cfg(windows)]
 fn autostart_command() -> Option<String> {
-    let executable = std::env::current_exe().ok()?;
+    let bootstrapper = (!cfg!(debug_assertions))
+        .then(|| {
+            crate::main_process::updater::updater_data_dir()
+                .map(|directory| directory.join("Update.exe"))
+        })
+        .flatten()
+        .filter(|path| path.is_file());
+    let executable = match bootstrapper {
+        Some(path) => path,
+        None => std::env::current_exe().ok()?,
+    };
     Some(format!("\"{}\"", executable.display()))
 }
 
@@ -54,7 +64,12 @@ fn with_autostart_entry<Output>(
         &std::path::Path,
     ) -> Output,
 ) -> Option<Output> {
-    let executable = std::env::current_exe().ok()?;
+    let current_exe = std::env::current_exe().ok()?;
+    let bootstrapper = current_exe
+        .parent()
+        .map(|directory| directory.join("mutualzz"))
+        .filter(|path| !cfg!(debug_assertions) && path.is_file());
+    let executable = bootstrapper.unwrap_or(current_exe);
     let path = dirs::config_dir()?.join("autostart").join(AUTOSTART_FILE);
     let entry = crate::main_process::desktop_entry::DesktopEntry {
         name: AUTOSTART_NAME,

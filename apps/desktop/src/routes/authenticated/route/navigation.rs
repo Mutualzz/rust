@@ -400,20 +400,38 @@ impl ChatView {
                 .with_space(initial_space_id, route_space_id)
             }));
             let guard_chat = cx.weak_entity();
+            let prompt_chat = cx.weak_entity();
             crate::main_process::windows::set_unload_guard(
-                Some(std::rc::Rc::new(move |cx: &App| {
-                    let Some(chat) = guard_chat.upgrade() else {
-                        return false;
-                    };
-                    let chat = chat.read(cx);
-                    let (Some(editor), Some(owner_id)) =
-                        (chat.profile_editor.as_ref(), chat.current_user_id(cx))
-                    else {
-                        return false;
-                    };
-                    let profile = super::profile_editor::own_profile(&owner_id, cx);
-                    editor.read(cx).is_dirty(&profile, cx)
-                })),
+                Some(crate::main_process::windows::UnloadGuard {
+                    is_blocking: std::rc::Rc::new(move |cx: &App| {
+                        let Some(chat) = guard_chat.upgrade() else {
+                            return false;
+                        };
+                        let chat = chat.read(cx);
+                        let (Some(editor), Some(owner_id)) =
+                            (chat.profile_editor.as_ref(), chat.current_user_id(cx))
+                        else {
+                            return false;
+                        };
+                        let profile = super::profile_editor::own_profile(&owner_id, cx);
+                        editor.read(cx).is_dirty(&profile, cx)
+                    }),
+                    prompt: std::rc::Rc::new(move |cx: &mut App| {
+                        let Some(editor) = prompt_chat
+                            .upgrade()
+                            .and_then(|chat| chat.read(cx).profile_editor.clone())
+                        else {
+                            return false;
+                        };
+                        editor.update(cx, |editor, cx| {
+                            editor.confirm = Some(
+                                crate::components::profile::editor::profile_editor_page::EditorConfirm::Leave,
+                            );
+                            cx.notify();
+                        });
+                        true
+                    }),
+                }),
                 cx,
             );
         } else if !wants_editor && self.profile_editor.take().is_some() {

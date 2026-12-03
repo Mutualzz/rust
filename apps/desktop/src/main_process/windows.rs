@@ -4,26 +4,38 @@ use std::time::Instant;
 
 use gpui::{AnyWindowHandle, App, Global, Subscription, Window};
 
-pub type UnloadGuard = Rc<dyn Fn(&App) -> bool>;
+pub type UnloadPrompt = Rc<dyn Fn(&mut App) -> bool>;
+
+#[derive(Clone)]
+pub struct UnloadGuard {
+    pub is_blocking: Rc<dyn Fn(&App) -> bool>,
+    pub prompt: UnloadPrompt,
+}
+
+pub type QuitAction = Box<dyn FnOnce(&mut App) -> bool>;
 
 #[derive(Default)]
 struct MainWindowState {
     handle: Option<AnyWindowHandle>,
     quitting: Cell<bool>,
     unload_guard: Option<UnloadGuard>,
+    pending_quit: Option<QuitAction>,
     hidden: Cell<bool>,
     _visibility: Option<Subscription>,
 }
 
-fn unload_blocked(cx: &App) -> bool {
+fn blocking_prompt(cx: &App) -> Option<UnloadPrompt> {
     cx.global::<MainWindowState>()
         .unload_guard
         .as_ref()
-        .is_some_and(|guard| guard(cx))
+        .filter(|guard| (guard.is_blocking)(cx))
+        .map(|guard| guard.prompt.clone())
 }
 
 pub fn set_unload_guard(guard: Option<UnloadGuard>, cx: &mut App) {
-    cx.global_mut::<MainWindowState>().unload_guard = guard;
+    let state = cx.global_mut::<MainWindowState>();
+    state.unload_guard = guard;
+    state.pending_quit = None;
 }
 
 impl Global for MainWindowState {}
@@ -46,7 +58,14 @@ pub fn register_main_window(window: &mut Window, cx: &mut App) {
     state._visibility = Some(visibility);
     window.on_window_should_close(cx, |window, cx| {
         if cx.global::<MainWindowState>().quitting.get() {
-            return !unload_blocked(cx);
+            let Some(prompt) = blocking_prompt(cx) else {
+                return true;
+            };
+            if hold_quit(Box::new(|_cx| true), prompt, cx).is_some() {
+                set_quitting(true, cx);
+                return true;
+            }
+            return false;
         }
         hide_window(window);
         false
@@ -70,6 +89,23 @@ pub fn is_main_window_hidden(cx: &App) -> bool {
             .is_some_and(|state| state.hidden.get())
 }
 
+#[cfg(windows)]
+pub fn set_app_user_model_id() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let app_user_model_id =
+        windows::core::HSTRING::from(crate::stores::desktop_notification_store::APP_USER_MODEL_ID);
+    if let Err(error) = unsafe {
+        windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&app_user_model_id)
+    } {
+        eprintln!("failed to set the app user model id: {error}");
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_app_user_model_id() {}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn app_id() -> Option<String> {
     Some(crate::main_process::session_bus::APP_ID.to_owned())
@@ -85,11 +121,52 @@ pub fn set_quitting(quitting: bool, cx: &App) {
 }
 
 pub fn quit(cx: &mut App) {
-    set_quitting(true, cx);
-    if unload_blocked(cx) {
+    request_quit(Box::new(|_cx| true), cx);
+}
+
+pub fn quit_for_restart(restart: impl FnOnce(&mut App) -> bool + 'static, cx: &mut App) {
+    request_quit(Box::new(restart), cx);
+}
+
+fn request_quit(action: QuitAction, cx: &mut App) {
+    if let Some(prompt) = blocking_prompt(cx) {
+        focus_main_window(cx);
+        if let Some(action) = hold_quit(action, prompt, cx) {
+            run_quit(action, cx);
+        }
         return;
     }
-    cx.quit();
+    run_quit(action, cx);
+}
+
+fn hold_quit(action: QuitAction, prompt: UnloadPrompt, cx: &mut App) -> Option<QuitAction> {
+    set_quitting(false, cx);
+    cx.global_mut::<MainWindowState>().pending_quit = Some(action);
+    if prompt(cx) {
+        return None;
+    }
+    take_pending_quit(cx)
+}
+
+fn run_quit(action: QuitAction, cx: &mut App) {
+    if action(cx) {
+        set_quitting(true, cx);
+        cx.quit();
+    }
+}
+
+pub fn take_pending_quit(cx: &mut App) -> Option<QuitAction> {
+    cx.global_mut::<MainWindowState>().pending_quit.take()
+}
+
+pub fn resume_pending_quit(pending_quit: Option<QuitAction>, cx: &mut App) {
+    if let Some(action) = pending_quit {
+        run_quit(action, cx);
+    }
+}
+
+pub fn cancel_pending_quit(cx: &mut App) {
+    cx.global_mut::<MainWindowState>().pending_quit = None;
 }
 
 fn with_main_window(cx: &mut App, action: impl FnOnce(&mut Window, &mut App)) {

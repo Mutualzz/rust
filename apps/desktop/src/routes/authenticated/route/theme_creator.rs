@@ -58,9 +58,23 @@ impl ChatView {
             cx.notify();
         });
         window.focus(&page.focus_handle(cx), cx);
+        let guard_page = page.downgrade();
+        let prompt_page = page.downgrade();
         self.theme_creator = Some((page, subscription));
         crate::main_process::windows::set_unload_guard(
-            Some(Rc::new(|cx: &App| theme_creator_store::read(cx).is_dirty())),
+            Some(crate::main_process::windows::UnloadGuard {
+                is_blocking: Rc::new(move |cx: &App| {
+                    guard_page.upgrade().is_some() && theme_creator_store::read(cx).is_dirty()
+                }),
+                prompt: Rc::new(move |cx: &mut App| {
+                    prompt_page
+                        .update(cx, |page, cx| {
+                            page.confirm_leave = true;
+                            cx.notify();
+                        })
+                        .is_ok()
+                }),
+            }),
             cx,
         );
     }
@@ -239,13 +253,16 @@ impl ChatView {
                             page.confirm_leave = false;
                             cx.notify();
                         });
+                        crate::main_process::windows::cancel_pending_quit(cx);
                     }),
                     on_confirm: Rc::new(move |window, cx| {
+                        let pending_quit = crate::main_process::windows::take_pending_quit(cx);
                         leave_page.update(cx, |page, cx| {
                             page.confirm_leave = false;
                             cx.notify();
                         });
                         let _ = chat.update(cx, |chat, cx| chat.leave_theme_creator(window, cx));
+                        crate::main_process::windows::resume_pending_quit(pending_quit, cx);
                     }),
                 },
                 window,

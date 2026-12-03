@@ -3,7 +3,7 @@ use mutualzz_client::navigation::NavigationHistory;
 
 use super::persisted;
 
-const STORE_FILE: &str = "navigation_store.json";
+pub const STORE_FILE: &str = "navigation_store.json";
 
 pub struct NavigationStore {
     pub history: NavigationHistory,

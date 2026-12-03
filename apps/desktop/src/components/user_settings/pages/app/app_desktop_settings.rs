@@ -1,19 +1,25 @@
+use std::rc::Rc;
+
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
 use mutualzz_client::{DEFAULT_IDLE_THRESHOLD_MINUTES, IDLE_THRESHOLD_MINUTES};
 use mutualzz_i18n::{t, t_count};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, parse_color, theme_spacing, with_alpha};
 
+use crate::components::modals::switch_runtime_confirm::{
+    SwitchRuntimeConfirmProps, switch_runtime_confirm,
+};
 use crate::components::user_settings::pages::app::app_notifications_settings::{
     NotificationsAction, NotificationsHandler,
 };
 use crate::components::user_settings::settings_field::{
     settings_section, settings_select_field_owned, settings_toggle_row,
 };
-use crate::main_process::autostart;
+use crate::main_process::{autostart, runtime};
 use crate::stores::app_store::{AppStore, BADGE_COLOR_PRESETS};
 
 const MINUTE_MS: u64 = 60_000;
+const SECTION_SPACING: f32 = 7.5;
 const SWATCH_SIZE: f32 = 32.0;
 const SELECTED_BORDER: f32 = 3.0;
 const UNSELECTED_BORDER: f32 = 2.0;
@@ -156,5 +162,60 @@ pub fn app_desktop_settings(
         idle_select(idle_threshold_ms, on_notifications_action, cx),
         badge_color_picker(&store.badge_color, cx),
     ];
-    settings_section("", rows, cx).into_any_element()
+    let runtime = runtime::can_switch_to_classic().then(|| runtime_section(window, cx));
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme_spacing(SECTION_SPACING))
+        .children(runtime)
+        .child(settings_section("", rows, cx))
+        .into_any_element()
+}
+
+fn runtime_section(window: &mut Window, cx: &mut App) -> AnyElement {
+    let confirm_open =
+        window.use_keyed_state("desktop-switch-runtime-confirm", cx, |_window, _cx| false);
+    let open_state = confirm_open.clone();
+    let toggle = settings_toggle_row(
+        "desktop-new-runtime",
+        &t("settings:desktop.newRuntime"),
+        Some(&t("settings:desktop.newRuntimeDescription")),
+        true,
+        move |checked, _window, cx| {
+            if !checked {
+                open_state.update(cx, |open, cx| {
+                    *open = true;
+                    cx.notify();
+                });
+            }
+        },
+        cx,
+    )
+    .into_any_element();
+    let confirm = confirm_open.read(cx).then(|| {
+        let close_state = confirm_open.clone();
+        let confirm_state = confirm_open.clone();
+        switch_runtime_confirm(
+            SwitchRuntimeConfirmProps {
+                on_close: Rc::new(move |_window, cx| {
+                    close_state.update(cx, |open, cx| {
+                        *open = false;
+                        cx.notify();
+                    });
+                }),
+                on_confirm: Rc::new(move |_window, cx| {
+                    confirm_state.update(cx, |open, cx| {
+                        *open = false;
+                        cx.notify();
+                    });
+                    runtime::switch_to_classic(cx);
+                }),
+            },
+            window,
+            cx,
+        )
+    });
+    settings_section("", vec![toggle], cx)
+        .children(confirm)
+        .into_any_element()
 }

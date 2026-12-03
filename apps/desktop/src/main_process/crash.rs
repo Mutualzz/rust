@@ -9,7 +9,7 @@ use gpui_phosphor::{Icon, IconName, PhosphorAssets, Weight};
 use gpui_platform::application;
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
-use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, base_dark_theme, theme_spacing};
+use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, base_dark_theme, theme_spacing};
 
 const CRASH_ARGUMENT: &str = "--crash-screen";
 const RELOAD_SHORTCUT: &str = if cfg!(target_os = "macos") {
@@ -56,10 +56,28 @@ fn reload(cx: &mut App) {
     cx.quit();
 }
 
+fn switch_to_classic(cx: &mut App) {
+    match crate::main_process::runtime::request_switch_to_classic() {
+        Ok(()) => cx.quit(),
+        Err(error) => eprintln!("switch to classic failed: {error:#}"),
+    }
+}
+
 impl Render for CrashScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors;
         let text_colors = cx.theme().typography.colors;
+        let switch_button = crate::main_process::runtime::can_switch_to_classic().then(|| {
+            Button::new(
+                "crash-switch-to-classic",
+                t("common:crash.switchToClassic"),
+                ButtonProps {
+                    variant: Variant::Plain,
+                    ..ButtonProps::default()
+                },
+            )
+            .on_click(|_event, _window, cx| switch_to_classic(cx))
+        });
         div()
             .track_focus(&self.focus_handle)
             .on_key_down(|event: &KeyDownEvent, _window, cx| {
@@ -118,6 +136,7 @@ impl Render for CrashScreen {
                         &[("shortcut", &RELOAD_SHORTCUT)],
                     )),
             )
+            .children(switch_button)
     }
 }
 

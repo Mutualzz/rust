@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use crate::components::toast;
 use crate::stores::gateway_requests;
 
+pub const MENTION_FILTERS_FILE: &str = "inbox_mention_filters.json";
+
 fn error_message(message: String, fallback: &str) -> String {
     if message.is_empty() {
         fallback.to_owned()

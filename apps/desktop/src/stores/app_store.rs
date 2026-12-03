@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "app_store.json";
+pub const STORE_FILE: &str = "app_store.json";
 const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MIN_CHANNEL_LIST_WIDTH: f32 = 320.0;
 const MAX_CHANNEL_LIST_WIDTH: f32 = 480.0;

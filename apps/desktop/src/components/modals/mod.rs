@@ -31,5 +31,6 @@ pub mod staff_user_modal;
 pub mod staff_user_restrict_confirm;
 pub mod staff_user_set_password_confirm;
 pub mod staff_user_warn_confirm;
+pub mod switch_runtime_confirm;
 pub mod username_change;
 pub mod whats_new_modal;

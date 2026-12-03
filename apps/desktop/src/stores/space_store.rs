@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "space_store.json";
+pub const STORE_FILE: &str = "space_store.json";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -7,7 +7,7 @@ use crate::stores::app_store::AppStore;
 mod freedesktop;
 
 #[cfg(windows)]
-const APP_USER_MODEL_ID: &str = "com.mutualzz.app";
+pub const APP_USER_MODEL_ID: &str = "com.mutualzz.app";
 
 pub struct DesktopNotification {
     pub title: String,

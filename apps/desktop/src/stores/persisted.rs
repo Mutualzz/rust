@@ -27,7 +27,11 @@ pub fn save<Store: Serialize>(file_name: &str, store: &Store) {
         .and_then(|()| {
             serde_json::to_string(store)
                 .map_err(std::io::Error::other)
-                .and_then(|contents| fs::write(&path, contents))
+                .and_then(|contents| {
+                    let temporary = path.with_extension("json.tmp");
+                    fs::write(&temporary, contents)?;
+                    fs::rename(&temporary, &path)
+                })
         });
     if let Err(error) = result {
         eprintln!("failed to save {file_name}: {error:#}");

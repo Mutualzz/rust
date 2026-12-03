@@ -287,6 +287,7 @@ impl ChatView {
                 editor.confirm = None;
                 cx.notify();
             });
+            crate::main_process::windows::cancel_pending_quit(cx);
         });
         let chat = cx.weak_entity();
         let modal = confirm.map(|confirm| match confirm {
@@ -302,12 +303,14 @@ impl ChatView {
                         pending: false,
                         on_close,
                         on_confirm: Rc::new(move |window, cx| {
+                            let pending_quit = crate::main_process::windows::take_pending_quit(cx);
                             leave_editor.update(cx, |editor, cx| {
                                 editor.confirm = None;
                                 cx.notify();
                             });
                             let _ =
                                 chat.update(cx, |chat, cx| chat.leave_profile_editor(window, cx));
+                            crate::main_process::windows::resume_pending_quit(pending_quit, cx);
                         }),
                     },
                     window,

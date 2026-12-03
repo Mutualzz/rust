@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::stores::persisted;
 
-const STORE_FILE: &str = "zoom.json";
+pub const STORE_FILE: &str = "zoom.json";
 const ZOOM_STEP: f32 = 0.5;
 const MIN_ZOOM_LEVEL: f32 = -3.0;
 const MAX_ZOOM_LEVEL: f32 = 5.0;

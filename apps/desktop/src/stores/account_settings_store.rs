@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "account_settings_store.json";
+pub const STORE_FILE: &str = "account_settings_store.json";
 pub const DEFAULT_VOICE_INPUT_SENSITIVITY: f32 = 35.0;
 pub const DEFAULT_VOICE_VOLUME: u32 = 100;
 pub const MAX_VOICE_VOLUME: u32 = 200;

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "recent_emoji_store.json";
+pub const STORE_FILE: &str = "recent_emoji_store.json";
 const MAX_RECENT: usize = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

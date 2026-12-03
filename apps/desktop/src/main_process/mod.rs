@@ -14,10 +14,12 @@ pub mod protocols;
 #[cfg(windows)]
 mod registry;
 pub mod rpc;
+pub mod runtime;
 #[cfg(not(any(windows, target_os = "macos")))]
 pub mod session_bus;
 pub mod spellcheck;
 pub mod tray;
+pub mod updater;
 pub mod windows;
 
 use std::io::{BufRead, BufReader, Write};

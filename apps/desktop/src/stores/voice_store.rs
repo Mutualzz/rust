@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 use super::persisted;
 
-const STORE_FILE: &str = "voice_store.json";
+pub const STORE_FILE: &str = "voice_store.json";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct PersistedVoiceStore {
+pub struct PersistedVoiceStore {
     #[serde(flatten)]
     mixes: UserVoiceMixes,
     #[serde(flatten)]
