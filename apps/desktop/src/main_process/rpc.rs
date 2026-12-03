@@ -319,10 +319,11 @@ async fn listen(connections: Connections, updated: watch::Sender<u64>) {
     use tokio::net::UnixListener;
 
     for slot in 0..MAX_SLOTS {
-        let _ = std::fs::remove_file(format!("/tmp/mutualzz-ipc-{slot}"));
-    }
-    for slot in 0..MAX_SLOTS {
         let path = format!("/tmp/mutualzz-ipc-{slot}");
+        if tokio::net::UnixStream::connect(&path).await.is_ok() {
+            continue;
+        }
+        let _ = std::fs::remove_file(&path);
         let Ok(listener) = UnixListener::bind(&path) else {
             continue;
         };
