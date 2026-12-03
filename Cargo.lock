@@ -4996,7 +4996,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "mutualzz-client"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "allsorts",
  "anyhow",
@@ -5027,7 +5027,7 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-desktop"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -5093,7 +5093,7 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-i18n"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "icu_list",
  "icu_locale_core",
@@ -5102,7 +5102,7 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-protocol"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5111,7 +5111,7 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-themes"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "gpui",
  "mutualzz-ui-core",
@@ -5119,7 +5119,7 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-ui"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "accesskit",
  "chrono",
@@ -5133,14 +5133,14 @@ dependencies = [
 
 [[package]]
 name = "mutualzz-ui-core"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "gpui",
 ]
 
 [[package]]
 name = "mutualzz-voice"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "cpal",
  "futures-util",
