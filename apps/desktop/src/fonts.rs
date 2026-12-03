@@ -3,17 +3,17 @@ use std::sync::LazyLock;
 
 use gpui::{App, SharedString};
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 pub const FONT_FAMILY: &str = "Rubik";
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 pub const FONT_FAMILY: &str = "Mutualzz Rubik";
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
 const RUBIK: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Rubik-Variable.ttf"),
     include_bytes!("../assets/fonts/Rubik-Italic-Variable.ttf"),
 ];
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 const RUBIK: &[&[u8]] = &[
     include_bytes!("../assets/fonts/rubik-static/Rubik-300.ttf"),
     include_bytes!("../assets/fonts/rubik-static/Rubik-300Italic.ttf"),
