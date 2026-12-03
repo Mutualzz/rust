@@ -881,6 +881,7 @@ fn main() {
             let _ = opened_links_sender.send(link);
         }
     });
+    application.on_reopen(main_process::windows::focus_main_window);
     application.run(move |cx: &mut App| {
         gpui_tokio::init(cx);
         main_process::rpc::init(cx);
