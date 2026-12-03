@@ -1,6 +1,8 @@
+use std::sync::LazyLock;
+
 use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonColor, ButtonProps, HorizontalAlign, StyledTypography,
 };
@@ -9,9 +11,12 @@ use mutualzz_ui_core::{Color, TypographyLevel, Variant, theme_spacing};
 use crate::components::button;
 use crate::components::settings::SettingsAction;
 use crate::components::settings::state::{SettingsState, guarded};
+use crate::main_process::updater::installed_app_version;
 
 const LINK_GAP_X: f32 = 10.0;
 const LINK_GAP_Y: f32 = 4.0;
+
+static APP_VERSION: LazyLock<String> = LazyLock::new(installed_app_version);
 
 const FOOTER_LINKS: [(&str, &str); 6] = [
     ("settings:privacyPolicy", "https://mutualzz.com/privacy"),
@@ -54,6 +59,7 @@ pub fn user_settings_footer(
     cx: &App,
 ) -> Vec<AnyElement> {
     let info = cx.theme().colors.info;
+    let muted = cx.theme().typography.colors.muted;
     let links = FOOTER_LINKS.into_iter().map(|(label_key, url)| {
         div()
             .id(SharedString::from(url))
@@ -89,6 +95,16 @@ pub fn user_settings_footer(
             .gap_x(px(LINK_GAP_X))
             .gap_y(px(LINK_GAP_Y))
             .children(links)
+            .into_any_element(),
+        div()
+            .pt(theme_spacing(1.0))
+            .px(theme_spacing(1.0))
+            .typography(TypographyLevel::BodyXs)
+            .text_color(muted)
+            .child(t_args(
+                "settings:desktop.versionNew",
+                &[("version", &*APP_VERSION)],
+            ))
             .into_any_element(),
     ]
 }
