@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "mutualzz"
+path = "src/main.rs"
+
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
@@ -57,6 +61,7 @@ objc2-core-graphics.workspace = true
 objc2-core-media.workspace = true
 objc2-core-video.workspace = true
 objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
 
 [target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
 gstreamer.workspace = true

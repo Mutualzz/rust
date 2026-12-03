@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod assets;
 mod components;
 mod contexts;
@@ -46,6 +48,7 @@ enum Screen {
     Register(Entity<RegisterView>),
     RegisterDiscord(Entity<RegisterDiscordView>),
     Chat(Entity<ChatView>),
+    UpdateRequired,
 }
 
 pub(crate) struct AppRootFocus(FocusHandle);
@@ -69,6 +72,7 @@ struct AppRoot {
     pending_invite: Option<String>,
     joining_space: Option<JoiningSpace>,
     reset: Option<(Entity<ResetView>, Subscription)>,
+    is_checking_version: bool,
     last_danger_color: Option<gpui::Hsla>,
     applied_icon: Option<(String, gpui::Hsla)>,
     editable_menu: Entity<components::context_menu::ContextMenu>,
@@ -84,20 +88,10 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let saved_session = token_storage::load().and_then(|token| {
-            RestClient::new(api_url.clone(), cdn_url.clone(), &token)
-                .ok()
-                .map(|rest| (token, rest))
-        });
-
         let joining = joining_store::load();
-        let (screen, screen_subscription) = match saved_session {
-            Some((token, rest)) => Self::chat_screen(&gateway_url, token, rest, window, cx),
-            None => {
-                let joining_space = joining.as_ref().and_then(|joining| joining.space.clone());
-                Self::login_screen(&api_url, &cdn_url, None, joining_space, window, cx)
-            }
-        };
+        let joining_space = joining.as_ref().and_then(|joining| joining.space.clone());
+        let (screen, screen_subscription) =
+            Self::first_screen(&gateway_url, &api_url, &cdn_url, joining_space, window, cx);
 
         let editable_menu = components::context_menu::ContextMenu::entity(cx);
         components::context_menu::editable_context_menu::install(editable_menu.clone(), cx);
@@ -131,6 +125,7 @@ impl AppRoot {
             pending_invite: None,
             joining_space: None,
             reset: None,
+            is_checking_version: false,
             last_danger_color: None,
             applied_icon: None,
             _screen_subscription: screen_subscription,
@@ -138,7 +133,83 @@ impl AppRoot {
         if let Some(joining) = joining {
             root.restore_joining(joining, cx);
         }
+        root.check_client_version(window, cx);
         root
+    }
+
+    fn first_screen(
+        gateway_url: &str,
+        api_url: &str,
+        cdn_url: &str,
+        joining_space: Option<JoiningSpace>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Screen, Subscription) {
+        let saved_session = token_storage::load().and_then(|token| {
+            RestClient::new(api_url.to_owned(), cdn_url.to_owned(), &token)
+                .ok()
+                .map(|rest| (token, rest))
+        });
+        match saved_session {
+            Some((token, rest)) => Self::chat_screen(gateway_url, token, rest, window, cx),
+            None => Self::login_screen(api_url, cdn_url, None, joining_space, window, cx),
+        }
+    }
+
+    fn check_client_version(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_checking_version {
+            return;
+        }
+        let Ok(rest) = RestClient::new(self.api_url.clone(), self.cdn_url.clone(), "") else {
+            return;
+        };
+        self.is_checking_version = true;
+        cx.notify();
+        let request = Tokio::spawn_result(cx, async move { rest.client_versions().await });
+        cx.spawn_in(window, async move |root, cx| {
+            let result = request.await;
+            let _ = root.update_in(cx, |root, window, cx| {
+                root.is_checking_version = false;
+                cx.notify();
+                match result {
+                    Ok(versions) if versions.requires_update(env!("CARGO_PKG_VERSION")) => {
+                        root.require_update(cx)
+                    }
+                    Ok(_versions) => root.leave_update_required(window, cx),
+                    Err(error) => eprintln!("failed to check the minimum version: {error:#}"),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn require_update(&mut self, cx: &mut Context<Self>) {
+        stores::updater_store::check_for_updates(cx);
+        if matches!(self.screen, Screen::UpdateRequired) {
+            return;
+        }
+        stores::query_client::clear(cx);
+        stores::message_store::clear(cx);
+        self.reset = None;
+        self._screen_subscription = Subscription::new(|| {});
+        main_process::windows::set_unload_guard(None, cx);
+        self.screen = Screen::UpdateRequired;
+    }
+
+    fn leave_update_required(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.screen, Screen::UpdateRequired) {
+            return;
+        }
+        let (screen, subscription) = Self::first_screen(
+            &self.gateway_url,
+            &self.api_url,
+            &self.cdn_url,
+            self.joining_space.clone(),
+            window,
+            cx,
+        );
+        self.screen = screen;
+        self._screen_subscription = subscription;
     }
 
     fn restore_joining(&mut self, joining: Joining, cx: &mut Context<Self>) {
@@ -231,7 +302,7 @@ impl AppRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.screen, Screen::Chat(_)) {
+        if matches!(self.screen, Screen::Chat(_) | Screen::UpdateRequired) {
             return;
         }
         let toast_host = auth_toast_host(&self.api_url, &self.cdn_url, cx);
@@ -277,6 +348,9 @@ impl AppRoot {
             }
         };
         token_storage::save(&token);
+        if matches!(self.screen, Screen::UpdateRequired) {
+            return;
+        }
         let (screen, subscription) = Self::chat_screen(&self.gateway_url, token, rest, window, cx);
         self.screen = screen;
         self._screen_subscription = subscription;
@@ -294,9 +368,10 @@ impl AppRoot {
             Screen::Chat(chat_view) => {
                 chat_view.update(cx, |chat_view, cx| chat_view.open_invite(code, cx));
             }
-            Screen::Login(_) | Screen::Register(_) | Screen::RegisterDiscord(_) => {
-                self.load_joining_space(code, cx)
-            }
+            Screen::Login(_)
+            | Screen::Register(_)
+            | Screen::RegisterDiscord(_)
+            | Screen::UpdateRequired => self.load_joining_space(code, cx),
         }
         self.close_reset(cx);
     }
@@ -362,6 +437,9 @@ impl AppRoot {
     }
 
     fn show_reset(&mut self, token: String, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.screen, Screen::UpdateRequired) {
+            return;
+        }
         let api_url = self.api_url.clone();
         let signed_in = matches!(self.screen, Screen::Chat(_));
         let view = cx.new(|cx| ResetView::new(api_url, token, signed_in, window, cx));
@@ -525,12 +603,17 @@ impl AppRoot {
 
     fn on_chat_event(&mut self, event: &ChatEvent, window: &mut Window, cx: &mut Context<Self>) {
         let notice = match event {
+            ChatEvent::GatewayOpened => {
+                self.check_client_version(window, cx);
+                return;
+            }
             ChatEvent::LoggedOut => None,
             ChatEvent::SessionExpired => Some(SharedString::from(mutualzz_i18n::t(
                 "common:errors.sessionExpired",
             ))),
         };
         token_storage::clear();
+        main_process::windows::set_unload_guard(None, cx);
         stores::query_client::clear(cx);
         stores::message_store::clear(cx);
         apply_user_theme(None, cx);
@@ -598,6 +681,16 @@ impl Render for AppRoot {
                 chat_view.clone().into_any_element(),
                 Some(chat_view.clone()),
             ),
+            Screen::UpdateRequired => {
+                let root = cx.weak_entity();
+                let screen = routes::update_required::update_required_screen(
+                    move |window, cx| {
+                        let _ = root.update(cx, |root, cx| root.check_client_version(window, cx));
+                    },
+                    cx,
+                );
+                (screen.into_any_element(), None)
+            }
         };
         let screen = match &self.reset {
             Some((reset_view, _subscription)) => reset_view.clone().into_any_element(),
@@ -695,10 +788,49 @@ impl Render for AppRoot {
     }
 }
 
+const DEVELOPMENT_GATEWAY_URL: &str = "ws://localhost:4000";
+const DEVELOPMENT_API_URL: &str = "http://localhost:3000";
+const DEVELOPMENT_CDN_URL: &str = "http://localhost:3001";
+const USER_AGENT: &str = concat!("Mutualzz-Desktop/", env!("CARGO_PKG_VERSION"));
+
+struct ServerUrls {
+    gateway: String,
+    api: String,
+    cdn: String,
+}
+
+#[cfg(debug_assertions)]
+fn server_urls() -> ServerUrls {
+    let read = |variable: &str, fallback: &str| {
+        std::env::var(variable).unwrap_or_else(|_| fallback.to_owned())
+    };
+    ServerUrls {
+        gateway: read("GATEWAY_URL", DEVELOPMENT_GATEWAY_URL),
+        api: read("API_URL", DEVELOPMENT_API_URL),
+        cdn: read("CDN_URL", DEVELOPMENT_CDN_URL),
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn server_urls() -> ServerUrls {
+    let baked = |url: Option<&str>, fallback: &str| {
+        url.filter(|url| !url.is_empty())
+            .unwrap_or(fallback)
+            .to_owned()
+    };
+    ServerUrls {
+        gateway: baked(option_env!("MUTUALZZ_GATEWAY_URL"), DEVELOPMENT_GATEWAY_URL),
+        api: baked(option_env!("MUTUALZZ_API_URL"), DEVELOPMENT_API_URL),
+        cdn: baked(option_env!("MUTUALZZ_CDN_URL"), DEVELOPMENT_CDN_URL),
+    }
+}
+
 fn main() {
+    let launched_by_updater = main_process::updater::take_launched_by_updater();
     #[cfg(not(any(windows, target_os = "macos")))]
     stores::web_embed_store::prepare_environment();
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    #[cfg(debug_assertions)]
     let _ = dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/.env"));
 
     if main_process::crash::is_crash_launch(std::env::args()) {
@@ -707,20 +839,38 @@ fn main() {
     }
     main_process::crash::install_hook();
 
-    let gateway_url =
-        std::env::var("GATEWAY_URL").unwrap_or_else(|_| "ws://localhost:4000".to_owned());
-    let api_url = std::env::var("API_URL").unwrap_or_else(|_| "http://localhost:3000".to_owned());
-    let cdn_url = std::env::var("CDN_URL").unwrap_or_else(|_| "http://localhost:3001".to_owned());
+    if main_process::updater::should_hand_off_to_updater(launched_by_updater) {
+        let links: Vec<String> = std::env::args()
+            .filter(|argument| argument.starts_with("mutualzz://"))
+            .collect();
+        if main_process::updater::hand_off_to_updater(&links) {
+            return;
+        }
+    }
+
+    let ServerUrls {
+        gateway: gateway_url,
+        api: api_url,
+        cdn: cdn_url,
+    } = server_urls();
 
     let startup_deep_link = protocols::find_deep_link(std::env::args());
     let mut second_instances =
         match main_process::request_single_instance_lock(startup_deep_link.as_deref()) {
             InstanceLock::Primary(receiver) => receiver,
-            InstanceLock::Secondary => return,
+            InstanceLock::Secondary => {
+                if main_process::updater::is_counted_launch(std::env::args()) {
+                    main_process::updater::undo_launch_count();
+                }
+                return;
+            }
         };
 
-    let http_client = ReqwestClient::user_agent("MutualzzDesktop/0.1")
-        .expect("failed to create HTTP client for images");
+    main_process::runtime::take_handoff();
+    windows::set_app_user_model_id();
+
+    let http_client =
+        ReqwestClient::user_agent(USER_AGENT).expect("failed to create HTTP client for images");
 
     let (opened_links_sender, mut opened_links) = tokio::sync::mpsc::unbounded_channel();
     let application = application()
@@ -764,6 +914,7 @@ fn main() {
         stores::gateway_requests::init(cx);
         stores::sound_store::init(cx);
         stores::zoom_store::init(cx);
+        stores::updater_store::init(cx);
         let mut embed_events = stores::web_embed_store::init(cx);
         cx.spawn(async move |cx| {
             while let Some(event) = embed_events.recv().await {
@@ -815,6 +966,7 @@ fn main() {
             )
             .unwrap();
         tray::init(cx);
+        main_process::updater::report_healthy_launch(cx);
         if let Some(link) = startup_deep_link {
             let _ = main_window.update(cx, |root, window, cx| {
                 root.handle_deep_link(link, window, cx);

@@ -53,7 +53,66 @@ fn build_media_remote_adapter() {
     assert!(signed.success(), "failed to sign the MediaRemote adapter");
 }
 
+const SERVER_URL_VARIABLES: [&str; 3] = [
+    "MUTUALZZ_GATEWAY_URL",
+    "MUTUALZZ_API_URL",
+    "MUTUALZZ_CDN_URL",
+];
+
+fn check_server_urls() {
+    for variable in SERVER_URL_VARIABLES {
+        println!("cargo:rerun-if-env-changed={variable}");
+    }
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        return;
+    }
+    for variable in SERVER_URL_VARIABLES {
+        if std::env::var(variable).is_ok_and(|url| !url.is_empty()) {
+            continue;
+        }
+        println!("cargo:warning={variable} is not set, this release build talks to localhost");
+    }
+}
+
+fn version_resource() -> String {
+    let version = std::env::var("CARGO_PKG_VERSION").expect("package version");
+    let numeric_version = ["MAJOR", "MINOR", "PATCH"]
+        .iter()
+        .map(|part| std::env::var(format!("CARGO_PKG_VERSION_{part}")).expect("version part"))
+        .chain(std::iter::once("0".to_owned()))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "1 VERSIONINFO\n\
+         FILEVERSION {numeric_version}\n\
+         PRODUCTVERSION {numeric_version}\n\
+         FILEOS 0x40004\n\
+         FILETYPE 0x1\n\
+         BEGIN\n\
+         BLOCK \"StringFileInfo\"\n\
+         BEGIN\n\
+         BLOCK \"040904B0\"\n\
+         BEGIN\n\
+         VALUE \"CompanyName\", \"Mutualzz\"\n\
+         VALUE \"FileDescription\", \"Mutualzz\"\n\
+         VALUE \"FileVersion\", \"{version}\"\n\
+         VALUE \"InternalName\", \"Mutualzz\"\n\
+         VALUE \"LegalCopyright\", \"Copyright (C) Mutualzz\"\n\
+         VALUE \"OriginalFilename\", \"mutualzz.exe\"\n\
+         VALUE \"ProductName\", \"Mutualzz\"\n\
+         VALUE \"ProductVersion\", \"{version}\"\n\
+         END\n\
+         END\n\
+         BLOCK \"VarFileInfo\"\n\
+         BEGIN\n\
+         VALUE \"Translation\", 0x409, 1200\n\
+         END\n\
+         END\n"
+    )
+}
+
 fn main() {
+    check_server_urls();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if target_os == "macos" {
         build_media_remote_adapter();
@@ -72,7 +131,10 @@ fn main() {
     let escaped_icon = icon.to_string_lossy().replace('\\', "\\\\");
     std::fs::write(
         &resource_file,
-        format!("#pragma code_page(65001)\n1 ICON \"{escaped_icon}\"\n"),
+        format!(
+            "#pragma code_page(65001)\n1 ICON \"{escaped_icon}\"\n{}",
+            version_resource()
+        ),
     )
     .expect("failed to write app.rc");
     println!("cargo:rerun-if-changed=assets/icons/base/icon.ico");
