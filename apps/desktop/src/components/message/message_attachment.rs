@@ -575,11 +575,11 @@ fn audio_player(attachment: &Attachment, window: &mut Window, cx: &mut App) -> A
         let player = state.read(cx);
         (player.activated, player.control_script())
     };
-    if activated && web_embed_store::is_supported() {
+    if activated {
         web_embed_store::place_hidden_html(&key, media_page_html("audio", &attachment.url), cx);
         web_embed_store::set_control(&key, control, cx);
     }
-    let preloaded = if web_embed_store::is_supported() && state.read(cx).duration <= 0.0 {
+    let preloaded = if state.read(cx).duration <= 0.0 {
         preloaded_duration(&attachment.url, cx)
     } else {
         None
@@ -728,35 +728,31 @@ fn video_player(
     };
     let (width, height) = video_frame_size(attachment, video_size);
     let primary = cx.theme().colors.primary;
-    let embed_supported = show_video && web_embed_store::is_supported();
     let html = media_page_html("video", &attachment.url);
-    let video_area = div()
-        .w(px(width))
-        .h(px(height))
-        .when(embed_supported, |area| {
-            area.child(
-                canvas(
-                    |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
-                    move |bounds, hitbox, window, cx| {
-                        let clip = window.content_mask().bounds;
-                        web_embed_store::place_html(
-                            &key,
-                            html,
-                            WebEmbedPlacement {
-                                bounds,
-                                clip,
-                                radius: VIDEO_RADIUS,
-                            },
-                            &hitbox,
-                            window,
-                            cx,
-                        );
-                        web_embed_store::set_control(&key, control, cx);
-                    },
-                )
-                .size_full(),
+    let video_area = div().w(px(width)).h(px(height)).when(show_video, |area| {
+        area.child(
+            canvas(
+                |bounds, window, _cx| web_embed_store::prepaint(bounds, window),
+                move |bounds, hitbox, window, cx| {
+                    let clip = window.content_mask().bounds;
+                    web_embed_store::place_html(
+                        &key,
+                        html,
+                        WebEmbedPlacement {
+                            bounds,
+                            clip,
+                            radius: VIDEO_RADIUS,
+                        },
+                        &hitbox,
+                        window,
+                        cx,
+                    );
+                    web_embed_store::set_control(&key, control, cx);
+                },
             )
-        });
+            .size_full(),
+        )
+    });
     div()
         .flex()
         .flex_col()
@@ -808,7 +804,7 @@ pub fn message_attachment(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    if attachment.content_type.starts_with("video/") && web_embed_store::is_supported() {
+    if attachment.content_type.starts_with("video/") {
         let show_video = !attachment.spoiler || revealed;
         let player = video_player(attachment, show_video, window, cx);
         let reveal_attachment = attachment.clone();
@@ -826,7 +822,7 @@ pub fn message_attachment(
             cx,
         );
     }
-    if attachment.content_type.starts_with("audio/") && web_embed_store::is_supported() {
+    if attachment.content_type.starts_with("audio/") {
         return audio_player(attachment, window, cx);
     }
     let theme = cx.theme();

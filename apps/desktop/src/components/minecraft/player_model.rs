@@ -23,9 +23,6 @@ pub fn player_model(
     armor_json: String,
     owner: EntityId,
 ) -> Option<AnyElement> {
-    if !web_embed_store::is_supported() {
-        return None;
-    }
     let skin = minecraft_skin_url(minecraft_uuid);
     Some(
         div()

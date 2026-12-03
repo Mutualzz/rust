@@ -361,9 +361,6 @@ fn embed_url(provider: Option<&serde_json::Value>) -> Option<String> {
 }
 
 fn web_player(embed: &MessageEmbed, props: &EmbedProps, cx: &App) -> Option<WebPlayer> {
-    if !web_embed_store::is_supported() {
-        return None;
-    }
     let active = !embed.spoiler || props.revealed;
     if let Some(url) = embed_url(embed.spotify.as_ref()) {
         return Some(WebPlayer {

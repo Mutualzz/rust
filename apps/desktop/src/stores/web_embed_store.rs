@@ -6,13 +6,19 @@ use gpui::{App, Bounds, EntityId, Global, Hitbox, HitboxBehavior, Pixels, Window
 use gpui::{Corners, px};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+#[cfg(any(target_os = "macos", test))]
+mod disjoint;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod embed_input;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod hidden_window;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod off_screen;
 
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(not(any(windows, target_os = "macos")))]
 use off_screen as platform;
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -58,7 +64,6 @@ struct AppliedPlacement {
 
 enum EmbedState {
     Creating,
-    #[cfg(not(target_os = "macos"))]
     Ready(platform::NativeEmbed),
     Failed,
 }
@@ -110,10 +115,6 @@ pub fn init(cx: &mut App) -> UnboundedReceiver<EmbedEvent> {
     receiver
 }
 
-pub const fn is_supported() -> bool {
-    cfg!(not(target_os = "macos"))
-}
-
 fn intersect(first: Bounds<Pixels>, second: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
     let intersection = first.intersect(&second);
     (intersection.size.width > Pixels::ZERO && intersection.size.height > Pixels::ZERO)
@@ -132,6 +133,22 @@ pub fn begin_frame(window: &mut Window, cx: &mut App) {
     if occluders_changed && !store.embeds.is_empty() {
         window.request_animation_frame();
     }
+    #[cfg(target_os = "macos")]
+    return_focus_on_click(window);
+}
+
+#[cfg(target_os = "macos")]
+fn return_focus_on_click(window: &mut Window) {
+    window.on_mouse_event(|_event: &gpui::MouseDownEvent, phase, _window, cx| {
+        if phase != gpui::DispatchPhase::Capture {
+            return;
+        }
+        for entry in cx.global::<WebEmbedStore>().embeds.values() {
+            if let EmbedState::Ready(native) = &entry.state {
+                native.return_focus();
+            }
+        }
+    });
 }
 
 pub fn prepaint(bounds: Bounds<Pixels>, window: &mut Window) -> Hitbox {
@@ -306,7 +323,7 @@ fn register(key: &str, content: EmbedContent, placement: Option<WebEmbedPlacemen
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn spawn_create(key: String, content: EmbedContent, cx: &mut App) {
     cx.spawn(async move |cx| {
         let Some((parent, events)) = cx.update(|cx| {
@@ -355,13 +372,6 @@ fn spawn_create(key: String, content: EmbedContent, cx: &mut App) {
     };
 }
 
-#[cfg(target_os = "macos")]
-fn spawn_create(key: String, _content: EmbedContent, cx: &mut App) {
-    if let Some(entry) = cx.global_mut::<WebEmbedStore>().embeds.get_mut(&key) {
-        entry.state = EmbedState::Failed;
-    }
-}
-
 pub fn end_frame(cx: &mut App) {
     let occluders = mutualzz_ui::occluder_bounds(cx);
     let store = cx.global_mut::<WebEmbedStore>();
@@ -407,7 +417,6 @@ pub fn end_frame(cx: &mut App) {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 fn apply_control(entry: &mut WebEmbedEntry) {
     let EmbedState::Ready(native) = &entry.state else {
         return;
@@ -425,10 +434,6 @@ fn apply_control(entry: &mut WebEmbedEntry) {
     entry.control_applied = entry.control.clone();
 }
 
-#[cfg(target_os = "macos")]
-fn apply_control(_entry: &mut WebEmbedEntry) {}
-
-#[cfg(not(target_os = "macos"))]
 fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
     let EmbedState::Ready(native) = &entry.state else {
         return;
@@ -437,7 +442,7 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
         return;
     }
     match &target {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         Some(placement) => {
             let radius = entry.placement.map_or(0.0, |placement| placement.radius);
             native.show(
@@ -448,7 +453,7 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
                 &placement.cutouts,
             );
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         Some(placement) => {
             native.show(platform::PageSize::new(
                 placement.full.size,
@@ -467,11 +472,6 @@ fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
     entry.applied = target;
 }
 
-#[cfg(target_os = "macos")]
-fn apply(entry: &mut WebEmbedEntry, target: Option<AppliedPlacement>) {
-    entry.applied = target;
-}
-
 #[cfg(windows)]
 fn native_parent(window: &Window) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -481,7 +481,16 @@ fn native_parent(window: &Window) -> Option<isize> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn native_parent(window: &Window) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr() as isize),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn native_parent(_window: &Window) -> Option<isize> {
     None
 }

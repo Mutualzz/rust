@@ -141,7 +141,7 @@ fn video_slide(attachment: &Attachment, volume: f32) -> AnyElement {
 }
 
 fn media_slide(attachment: &Attachment, volume: f32) -> AnyElement {
-    if is_video(attachment) && web_embed_store::is_supported() {
+    if is_video(attachment) {
         return video_slide(attachment, volume);
     }
     img(attachment.url.clone())
@@ -322,7 +322,7 @@ pub fn media_post_card(
         .get(active)
         .filter(|attachment| is_video(attachment))
         .map(video_embed_key);
-    let has_video = media.iter().any(is_video) && web_embed_store::is_supported();
+    let has_video = media.iter().any(is_video);
     let dots = (media.len() > 1).then(|| {
         div()
             .absolute()
