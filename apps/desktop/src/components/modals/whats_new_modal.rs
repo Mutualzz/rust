@@ -118,7 +118,7 @@ fn meta_row(changelog: &Changelog, cx: &App) -> AnyElement {
                 .font_weight(FontWeight::MEDIUM)
                 .child(published),
         )
-        .children(changelog.desktop_version.clone().map(|version| {
+        .children(changelog.desktop_rust_version.clone().map(|version| {
             div()
                 .px(theme_spacing(0.9))
                 .py(theme_spacing(0.35))

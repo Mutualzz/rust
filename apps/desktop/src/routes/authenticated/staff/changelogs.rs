@@ -57,16 +57,18 @@ struct DraftInputs {
     body: Entity<InputState>,
     image_url: Entity<InputState>,
     desktop_version: Entity<InputState>,
+    desktop_rust_version: Entity<InputState>,
     mobile_version: Entity<InputState>,
 }
 
 impl DraftInputs {
-    fn all(&self) -> [&Entity<InputState>; 5] {
+    fn all(&self) -> [&Entity<InputState>; 6] {
         [
             &self.title,
             &self.body,
             &self.image_url,
             &self.desktop_version,
+            &self.desktop_rust_version,
             &self.mobile_version,
         ]
     }
@@ -100,6 +102,7 @@ impl StaffChangelogs {
             }),
             image_url: single("staff:changelogs.imageUrlPlaceholder", cx),
             desktop_version: single("staff:changelogs.versionPlaceholder", cx),
+            desktop_rust_version: single("staff:changelogs.versionPlaceholder", cx),
             mobile_version: single("staff:changelogs.versionPlaceholder", cx),
         };
         let subscriptions = inputs
@@ -143,6 +146,7 @@ impl StaffChangelogs {
             body: text(&self.inputs.body),
             image_url: text(&self.inputs.image_url),
             desktop_version: text(&self.inputs.desktop_version),
+            desktop_rust_version: text(&self.inputs.desktop_rust_version),
             mobile_version: text(&self.inputs.mobile_version),
         }
     }
@@ -414,6 +418,12 @@ impl StaffChangelogs {
                 "staff:changelogs.desktopVersion",
                 "staff-changelog-desktop-version",
                 &self.inputs.desktop_version,
+                cx,
+            ))
+            .child(self.version_field(
+                "staff:changelogs.desktopRustVersion",
+                "staff-changelog-desktop-rust-version",
+                &self.inputs.desktop_rust_version,
                 cx,
             ))
             .child(self.version_field(

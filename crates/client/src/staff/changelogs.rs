@@ -9,6 +9,7 @@ const PREVIEW_TITLE: &str = "What’s new in this release";
 const PREVIEW_BODY: &str =
     "## Highlights\n- Something shiny\n- Something fixed\n\nThanks for updating!";
 const PREVIEW_DESKTOP_VERSION: &str = "6.26.0";
+const PREVIEW_DESKTOP_RUST_VERSION: &str = "7.0.0";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChangelogDraft {
@@ -16,6 +17,7 @@ pub struct ChangelogDraft {
     pub body: String,
     pub image_url: String,
     pub desktop_version: String,
+    pub desktop_rust_version: String,
     pub mobile_version: String,
 }
 
@@ -25,7 +27,9 @@ fn trimmed(value: &str) -> Option<String> {
 
 impl ChangelogDraft {
     pub fn has_version(&self) -> bool {
-        trimmed(&self.desktop_version).is_some() || trimmed(&self.mobile_version).is_some()
+        trimmed(&self.desktop_version).is_some()
+            || trimmed(&self.desktop_rust_version).is_some()
+            || trimmed(&self.mobile_version).is_some()
     }
 
     pub fn can_publish(&self) -> bool {
@@ -38,6 +42,7 @@ impl ChangelogDraft {
             "body": self.body.trim(),
             "imageUrl": trimmed(&self.image_url),
             "desktopVersion": trimmed(&self.desktop_version),
+            "desktopRustVersion": trimmed(&self.desktop_rust_version),
             "mobileVersion": trimmed(&self.mobile_version),
         })
     }
@@ -51,6 +56,10 @@ impl ChangelogDraft {
             desktop_version: Some(
                 trimmed(&self.desktop_version)
                     .unwrap_or_else(|| PREVIEW_DESKTOP_VERSION.to_owned()),
+            ),
+            desktop_rust_version: Some(
+                trimmed(&self.desktop_rust_version)
+                    .unwrap_or_else(|| PREVIEW_DESKTOP_RUST_VERSION.to_owned()),
             ),
             mobile_version: trimmed(&self.mobile_version),
             published_at: now_iso,
@@ -68,6 +77,17 @@ pub fn changelog_meta_line(changelog: &Changelog) -> String {
         line.push_str(" · ");
         line.push_str(&t_args(
             "staff:changelogs.desktop",
+            &[("version", &version)],
+        ));
+    }
+    if let Some(version) = changelog
+        .desktop_rust_version
+        .as_deref()
+        .filter(|version| !version.is_empty())
+    {
+        line.push_str(" · ");
+        line.push_str(&t_args(
+            "staff:changelogs.desktopRust",
             &[("version", &version)],
         ));
     }
@@ -100,6 +120,9 @@ mod tests {
             ..ChangelogDraft::default()
         };
         assert!(!draft.can_publish());
+        draft.desktop_rust_version = "7.0.0-beta.1".to_owned();
+        assert!(draft.can_publish());
+        draft.desktop_rust_version.clear();
         draft.mobile_version = " 3.0.0 ".to_owned();
         assert!(draft.can_publish());
         draft.title = "   ".to_owned();
@@ -119,6 +142,7 @@ mod tests {
         assert_eq!(body["desktopVersion"], "6.0.0");
         assert!(body["imageUrl"].is_null());
         assert!(body["mobileVersion"].is_null());
+        assert!(body["desktopRustVersion"].is_null());
     }
 
     #[test]
@@ -129,6 +153,10 @@ mod tests {
         assert_eq!(
             preview.desktop_version.as_deref(),
             Some(PREVIEW_DESKTOP_VERSION)
+        );
+        assert_eq!(
+            preview.desktop_rust_version.as_deref(),
+            Some(PREVIEW_DESKTOP_RUST_VERSION)
         );
         assert_eq!(preview.mobile_version, None);
         assert_eq!(preview.image_url, None);

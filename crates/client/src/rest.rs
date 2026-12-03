@@ -122,6 +122,8 @@ pub struct Changelog {
     #[serde(default)]
     pub desktop_version: Option<String>,
     #[serde(default)]
+    pub desktop_rust_version: Option<String>,
+    #[serde(default)]
     pub mobile_version: Option<String>,
     pub published_at: String,
 }
@@ -341,7 +343,7 @@ impl RestClient {
         before_message_id: Option<&str>,
     ) -> Result<Vec<Message>> {
         let mut url = format!(
-            "{}/channels/{channel_id}/messages?limit={HISTORY_PAGE_SIZE}",
+            "{}/channels/{channel_id}/messages?limit={HISTORY_PAGE_SIZE}&includeBlocked=true",
             self.base_url
         );
         if let Some(before_message_id) = before_message_id {
@@ -2562,10 +2564,19 @@ impl RestClient {
         ensure_success(response).await
     }
 
+    pub async fn client_versions(&self) -> Result<crate::client_version::ClientVersions> {
+        let response = self
+            .http
+            .get(format!("{}/client-versions", self.base_url))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
     pub async fn unseen_changelog(&self, version: &str) -> Result<Option<Changelog>> {
         let url = reqwest::Url::parse_with_params(
             &format!("{}/changelogs/unseen", self.base_url),
-            [("platform", "desktop"), ("version", version)],
+            [("platform", "desktopRust"), ("version", version)],
         )?;
         let response = self.http.get(url).send().await?;
         read_json(response).await
