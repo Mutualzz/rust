@@ -9,6 +9,8 @@ use crate::utils::icons;
 
 const APP_NAME: &str = "Mutualzz";
 const QUIT_ID: &str = "tray-quit";
+const OPEN_ID: &str = "tray-open";
+const HEADER_OPENS_WINDOW: bool = cfg!(target_os = "linux");
 const TRAY_ICON_SIZE: u32 = 16;
 const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/icons/base/icon.png");
 
@@ -20,6 +22,7 @@ impl Global for TrayState {}
 
 enum TrayAction {
     Toggle,
+    Open,
     Quit,
 }
 
@@ -46,7 +49,13 @@ fn build_menu_with(header_rgba: Option<(Vec<u8>, u32, u32)>) -> Menu {
     let header_icon = header_rgba.and_then(|(rgba, width, height)| {
         tray_icon::menu::Icon::from_rgba(rgba, width, height).ok()
     });
-    let header = IconMenuItem::new(APP_NAME, false, header_icon, None);
+    let header = IconMenuItem::with_id(
+        MenuId::new(OPEN_ID),
+        APP_NAME,
+        HEADER_OPENS_WINDOW,
+        header_icon,
+        None,
+    );
     let quit = MenuItem::with_id(
         MenuId::new(QUIT_ID),
         mutualzz_i18n::t("common:tray.quit"),
@@ -79,6 +88,8 @@ fn listen() -> UnboundedReceiver<TrayAction> {
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         if event.id == MenuId::new(QUIT_ID) {
             let _ = actions.send(TrayAction::Quit);
+        } else if event.id == MenuId::new(OPEN_ID) {
+            let _ = actions.send(TrayAction::Open);
         }
     }));
     receiver
@@ -113,6 +124,7 @@ pub fn init(cx: &mut App) {
         while let Some(action) = actions.recv().await {
             cx.update(|cx| match action {
                 TrayAction::Toggle => windows::toggle_main_window(cx),
+                TrayAction::Open => windows::focus_main_window(cx),
                 TrayAction::Quit => windows::quit(cx),
             });
         }
