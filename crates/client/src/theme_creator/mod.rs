@@ -71,16 +71,18 @@ pub enum ThemeCreatorLoadedType {
     Default,
     Draft,
     Custom,
+    Library,
 }
 
 impl ThemeCreatorLoadedType {
-    pub const ALL: [Self; 3] = [Self::Default, Self::Draft, Self::Custom];
+    pub const ALL: [Self; 4] = [Self::Default, Self::Draft, Self::Custom, Self::Library];
 
     pub fn value(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::Draft => "draft",
             Self::Custom => "custom",
+            Self::Library => "library",
         }
     }
 
@@ -89,6 +91,7 @@ impl ThemeCreatorLoadedType {
             Self::Default => "settings:themeCreator.loadedTypes.default",
             Self::Draft => "settings:themeCreator.loadedTypes.draft",
             Self::Custom => "settings:themeCreator.loadedTypes.custom",
+            Self::Library => "settings:themeCreator.library.community",
         }
     }
 
@@ -232,6 +235,7 @@ pub struct ThemeCreatorState {
     pub pending_background: Option<PendingBackground>,
     pub clear_background_image: bool,
     pub panel_open: bool,
+    pub start_page: Option<ThemeCreatorPage>,
     baseline: ApiTheme,
     past: Vec<ApiTheme>,
     future: Vec<ApiTheme>,
@@ -253,6 +257,7 @@ impl ThemeCreatorState {
             pending_background: None,
             clear_background_image: false,
             panel_open: false,
+            start_page: None,
             past: Vec::new(),
             future: Vec::new(),
             last_change_at: None,
@@ -302,6 +307,20 @@ impl ThemeCreatorState {
 
     pub fn close_panel(&mut self) {
         self.panel_open = false;
+    }
+
+    pub fn set_start_page(&mut self, page: Option<ThemeCreatorPage>) {
+        self.start_page = page;
+    }
+
+    pub fn open_start_page(&mut self) {
+        match self.start_page.take() {
+            Some(page) => {
+                self.current_page = page;
+                self.panel_open = true;
+            }
+            None => self.panel_open = false,
+        }
     }
 
     pub fn name_empty(&self) -> bool {

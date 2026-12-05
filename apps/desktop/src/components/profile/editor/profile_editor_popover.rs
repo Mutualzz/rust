@@ -22,6 +22,7 @@ pub struct EditorPopover {
     pub trigger_bounds: TriggerBounds,
     pub width: f32,
     pub max_height: f32,
+    pub padding: f32,
     pub on_close: PopoverClose,
 }
 
@@ -41,6 +42,7 @@ pub fn editor_popover(popover: EditorPopover, content: AnyElement, cx: &App) -> 
         trigger_bounds,
         width,
         max_height,
+        padding,
         on_close,
     } = popover;
     let bounds = trigger_bounds.get()?;
@@ -71,7 +73,7 @@ pub fn editor_popover(popover: EditorPopover, content: AnyElement, cx: &App) -> 
                     .w(px(width))
                     .max_h(px(max_height))
                     .overflow_y_scroll()
-                    .p(theme_spacing(1.5))
+                    .p(theme_spacing(padding))
                     .on_mouse_down_out(move |_event, window, cx| on_close(window, cx))
                     .child(mutualzz_ui::occluder())
                     .child(content),

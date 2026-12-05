@@ -15,8 +15,10 @@ use crate::components::profile::editor::profile_inspector_field::{
     InspectorAction, InspectorField, profile_inspector_field,
 };
 
-const POPOVER_WIDTH: f32 = 320.0;
-const POPOVER_MAX_HEIGHT: f32 = 480.0;
+const POPOVER_WIDTH: f32 = 360.0;
+const POPOVER_MAX_HEIGHT: f32 = 560.0;
+const POPOVER_VIEWPORT_MARGIN: f32 = 48.0;
+const POPOVER_PADDING: f32 = 2.0;
 
 #[derive(Default)]
 struct FontPickerState {
@@ -65,7 +67,10 @@ impl RenderOnce for CompactFontPicker {
                         id: SharedString::from(format!("{}-popover", self.id)),
                         trigger_bounds: trigger.clone(),
                         width: POPOVER_WIDTH,
-                        max_height: POPOVER_MAX_HEIGHT,
+                        max_height: POPOVER_MAX_HEIGHT.min(
+                            f32::from(window.viewport_size().height) - POPOVER_VIEWPORT_MARGIN,
+                        ),
+                        padding: POPOVER_PADDING,
                         on_close: Rc::new(move |_window, cx| {
                             close_state.update(cx, |state, cx| {
                                 state.open = false;

@@ -129,6 +129,12 @@ pub fn apply_app_theme(
 ) {
     let pick = |theme_id: Option<&str>| {
         theme_id.and_then(|theme_id| {
+            let removed = custom_themes
+                .iter()
+                .any(|custom| custom.id == theme_id && custom.is_removed());
+            if removed {
+                return None;
+            }
             theme_store::resolve_theme(theme_id, custom_themes).map(|theme| {
                 let custom = custom_themes.iter().find(|custom| custom.id == theme_id);
                 (theme, custom)

@@ -113,6 +113,7 @@ pub fn profile_block_context_menu(
             start_icon: None,
             on_click: None,
             divider_before: None,
+            submenus: Vec::new(),
         }));
         entries.push(ContextMenuEntry::Submenu(ContextSubmenu {
             label: t("settings:profile.blocks.distribute").into(),
@@ -134,6 +135,7 @@ pub fn profile_block_context_menu(
             start_icon: None,
             on_click: None,
             divider_before: None,
+            submenus: Vec::new(),
         }));
     } else {
         entries.push(ContextMenuEntry::Item(state_item(

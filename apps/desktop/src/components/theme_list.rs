@@ -38,6 +38,9 @@ pub const GRID_GAP: f32 = 10.0;
 const LIST_PADDING: f32 = 4.0;
 const SEARCH_MIN_WIDTH: f32 = 180.0;
 const BASE_THEME_IDS: [&str; 2] = ["baseDark", "baseLight"];
+const DETAIL_MAX_WIDTH: f32 = 0.5;
+const DETAIL_FONT_SIZE: f32 = 12.0;
+const DETAIL_OPACITY: f32 = 0.7;
 
 pub type ThemeSelect = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
 pub type ThemeDelete = Rc<dyn Fn(String, &mut Window, &mut App)>;
@@ -92,6 +95,17 @@ impl Default for ThemeListState {
 }
 
 impl ThemeListState {
+    pub fn search(&self) -> &str {
+        self.search.trim()
+    }
+
+    pub fn kind_filter(&self) -> Option<&'static str> {
+        match self.filter {
+            TypeFilter::All => None,
+            filter => Some(filter.id()),
+        }
+    }
+
     pub fn matches(&self, kind: ThemeKind, name: &str) -> bool {
         let query = self.search.trim().to_lowercase();
         self.filter.includes(kind) && (query.is_empty() || name.to_lowercase().contains(&query))
@@ -160,6 +174,8 @@ pub struct ThemeListProps {
     pub none_label: String,
     pub none_theme: Option<Theme>,
     pub custom_themes: Vec<Theme>,
+    pub removed_theme_ids: Vec<String>,
+    pub saved_themes: Vec<Theme>,
     pub custom_label: String,
     pub custom_empty_label: Option<String>,
     pub on_select: ThemeSelect,
@@ -191,6 +207,7 @@ pub struct ThemeRow {
     pub description: SharedString,
     pub theme: Option<Theme>,
     pub selected: bool,
+    pub detail: Option<SharedString>,
 }
 
 pub struct ThemeRowDelete {
@@ -211,6 +228,7 @@ pub fn theme_row(
         description,
         theme,
         selected,
+        detail,
     } = row;
     let app_theme = cx.theme().clone();
     let primary = app_theme.colors.primary;
@@ -289,6 +307,21 @@ pub fn theme_row(
             .text_color(text_color)
             .child(name),
     )
+    .when_some(detail, |row, detail| {
+        row.child(
+            div()
+                .min_w_0()
+                .max_w(gpui::relative(DETAIL_MAX_WIDTH))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(px(DETAIL_FONT_SIZE))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(text_color)
+                .opacity(DETAIL_OPACITY)
+                .child(detail),
+        )
+    })
     .when(selected, |row| {
         row.child(
             div().flex_none().text_color(text_color).child(
@@ -398,6 +431,8 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
         none_label,
         none_theme,
         custom_themes,
+        removed_theme_ids,
+        saved_themes,
         custom_label,
         custom_empty_label,
         on_select,
@@ -425,6 +460,7 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
             .into_iter()
             .map(|theme| {
                 let theme_id = theme.id.to_string();
+                let removed = removed_theme_ids.contains(&theme_id);
                 let select = on_select.clone();
                 let select_id = theme_id.clone();
                 let delete = on_delete
@@ -445,9 +481,14 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
                         name: theme.name.clone(),
                         description: theme.description.clone(),
                         selected: selected_id.as_deref() == Some(theme_id.as_str()),
+                        detail: removed.then(|| t("settings:themeCreator.library.removed").into()),
                         theme: Some(theme),
                     },
-                    move |window, cx| select(Some(select_id.clone()), window, cx),
+                    move |window, cx| {
+                        if !removed {
+                            select(Some(select_id.clone()), window, cx)
+                        }
+                    },
                     delete,
                     window,
                     cx,
@@ -466,6 +507,7 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
                 description: SharedString::default(),
                 theme: none_theme,
                 selected: selected_id.is_none(),
+                detail: None,
             },
             move |window, cx| select_none(None, window, cx),
             None,
@@ -495,6 +537,20 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
                 .into_any_element(),
         ));
     }
+    let saved = sorted(
+        saved_themes
+            .into_iter()
+            .filter(|theme| state.read(cx).matches(theme.kind, &theme.name))
+            .collect(),
+    );
+    let has_saved = !saved.is_empty();
+    if has_saved {
+        let saved_rows = rows(saved, false, window, cx);
+        groups.push(theme_group(
+            t("settings:appearance.savedThemes"),
+            grid(saved_rows),
+        ));
+    }
     let built_in = sorted(
         built_in_themes()
             .iter()
@@ -519,7 +575,7 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
             grid(collection_rows),
         ));
     }
-    let nothing_found = built_in.is_empty() && !has_custom;
+    let nothing_found = built_in.is_empty() && !has_custom && !has_saved;
     let muted = cx.theme().typography.colors.muted;
 
     let search_input = theme_search_input(id, &state, cx);

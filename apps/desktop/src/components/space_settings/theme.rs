@@ -67,16 +67,39 @@ impl SpaceSettingsModal {
     }
 
     pub(super) fn theme_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (active_id, custom_themes) = {
+        let (active_id, custom_themes, removed_theme_ids, saved_themes) = {
             let state = self.client_state.read(cx);
+            let active_id = state.space_theme_id(&self.space_id).map(str::to_owned);
+            let is_space_theme = |theme: &mutualzz_protocol::ApiTheme| {
+                theme.space_id.as_deref() == Some(self.space_id.as_str())
+            };
+            let saved_themes = state
+                .custom_themes
+                .iter()
+                .filter(|theme| {
+                    let selected_library_theme = active_id.as_deref() == Some(theme.id.as_str())
+                        && theme.author_id.is_some();
+                    !theme.is_removed()
+                        && !is_space_theme(theme)
+                        && (state.is_theme_saved(&theme.id) || selected_library_theme)
+                })
+                .map(build_custom_theme)
+                .collect::<Vec<Theme>>();
             (
-                state.space_theme_id(&self.space_id).map(str::to_owned),
+                active_id,
                 state
                     .custom_themes
                     .iter()
-                    .filter(|theme| theme.space_id.as_deref() == Some(self.space_id.as_str()))
+                    .filter(|theme| is_space_theme(theme))
                     .map(build_custom_theme)
                     .collect::<Vec<Theme>>(),
+                state
+                    .custom_themes
+                    .iter()
+                    .filter(|theme| theme.is_removed() && is_space_theme(theme))
+                    .map(|theme| theme.id.clone())
+                    .collect::<Vec<String>>(),
+                saved_themes,
             )
         };
         let available = settings_page_width(window) - f32::from(theme_spacing(4.0)) * 2.0;
@@ -90,6 +113,8 @@ impl SpaceSettingsModal {
             none_label: t("space:theme.clear"),
             none_theme: None,
             custom_themes,
+            removed_theme_ids,
+            saved_themes,
             custom_label: t("space:theme.spaceThemes"),
             custom_empty_label: Some(t("space:theme.noCustomThemes")),
             on_select: std::rc::Rc::new(move |theme_id, _window, cx| {
@@ -143,6 +168,33 @@ impl SpaceSettingsModal {
                                     .on_click(cx.listener(
                                         |_modal, _event, _window, cx| {
                                             cx.emit(super::SpaceSettingsEvent::CreateTheme)
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(
+                                Tooltip::new(
+                                    "space-theme-browse-tooltip",
+                                    TooltipProps {
+                                        placement: mutualzz_ui::TooltipPlacement::Top,
+                                        ..crate::components::tooltip::props(t(
+                                            "settings:appearance.browseThemes",
+                                        ))
+                                    },
+                                )
+                                .child(
+                                    IconButton::new(
+                                        "space-theme-browse",
+                                        Icon::new(IconName::MagnifyingGlass).weight(Weight::Bold),
+                                        IconButtonProps {
+                                            size: SizeValue::Size(Size::Sm),
+                                            variant: Variant::Soft,
+                                            ..icon_button::default_props(cx)
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        |_modal, _event, _window, cx| {
+                                            cx.emit(super::SpaceSettingsEvent::BrowseThemes)
                                         },
                                     )),
                                 ),

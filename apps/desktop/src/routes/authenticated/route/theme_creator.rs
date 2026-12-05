@@ -119,6 +119,12 @@ impl ChatView {
         let owned = page.read(cx).owned_by_user(cx);
         let saving = page.read(cx).saving;
         let draft_exists = ThemeCreatorPage::draft_exists(cx);
+        let viewing_library_theme =
+            state.loaded_type == mutualzz_client::theme_creator::ThemeCreatorLoadedType::Library;
+        let library_actions =
+            crate::components::theme_creator::theme_creator_library_actions::theme_creator_library_actions(
+                page, cx,
+            );
         let small = |color: Color| ButtonProps {
             color: color.into(),
             size: SizeValue::Size(Size::Sm),
@@ -174,7 +180,7 @@ impl ChatView {
         .on_click(|_event, _window, cx| {
             theme_creator_store::update(cx, |state| state.reset_to_base_theme());
         });
-        let draft = (!owned).then(|| {
+        let draft = (!owned && !viewing_library_theme).then(|| {
             Button::new(
                 "theme-creator-draft",
                 if draft_exists {
@@ -190,21 +196,23 @@ impl ChatView {
             .on_click(|_event, _window, cx| ThemeCreatorPage::save_draft(cx))
         });
         let publish_page = page.clone();
-        let publish = Button::new(
-            "theme-creator-publish",
-            if owned {
-                t("settings:themeCreator.actions.update")
-            } else {
-                t("settings:themeCreator.actions.publish")
-            },
-            ButtonProps {
-                disabled: name_empty || (owned && !dirty),
-                loading: saving,
-                ..small(Color::Primary)
-            },
-        )
-        .on_click(move |_event, _window, cx| {
-            publish_page.update(cx, |page, cx| page.save_theme(cx));
+        let publish = (!viewing_library_theme).then(|| {
+            Button::new(
+                "theme-creator-publish",
+                if owned {
+                    t("settings:themeCreator.actions.update")
+                } else {
+                    t("settings:themeCreator.actions.publish")
+                },
+                ButtonProps {
+                    disabled: name_empty || (owned && !dirty),
+                    loading: saving,
+                    ..small(Color::Primary)
+                },
+            )
+            .on_click(move |_event, _window, cx| {
+                publish_page.update(cx, |page, cx| page.save_theme(cx));
+            })
         });
         crate::components::window_title_bar::PageTitleBar {
             title: t("settings:themeCreator.title").into(),
@@ -222,8 +230,9 @@ impl ChatView {
                     .child(undo)
                     .child(redo)
                     .child(reset)
+                    .children(library_actions)
                     .children(draft)
-                    .child(publish)
+                    .children(publish)
                     .into_any_element(),
             ],
             center_extra: None,

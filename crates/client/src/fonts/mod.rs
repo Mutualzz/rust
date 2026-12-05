@@ -1,4 +1,5 @@
 mod font_catalog;
+pub mod library;
 mod prepare;
 
 use anyhow::{Result, bail};
@@ -37,6 +38,9 @@ pub enum FontSource {
     Custom {
         hash: String,
         extension: String,
+    },
+    CustomId {
+        font_id: String,
     },
 }
 
@@ -103,7 +107,17 @@ pub fn extract_primary_font_family(font_family: &str) -> Option<String> {
     )
 }
 
+pub fn parse_custom_font_id(value: &str) -> Option<String> {
+    let font_id = value.strip_prefix(CUSTOM_FONT_PREFIX)?;
+    let valid =
+        (1..=19).contains(&font_id.len()) && font_id.bytes().all(|byte| byte.is_ascii_digit());
+    valid.then(|| font_id.to_owned())
+}
+
 pub fn is_custom_font_ref(value: &str) -> bool {
+    if parse_custom_font_id(value).is_some() {
+        return true;
+    }
     let Some(rest) = value.strip_prefix(CUSTOM_FONT_PREFIX) else {
         return false;
     };
@@ -146,6 +160,9 @@ pub fn font_source(value: &str) -> Option<FontSource> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return None;
+    }
+    if let Some(font_id) = parse_custom_font_id(trimmed) {
+        return Some(FontSource::CustomId { font_id });
     }
     if let Some((hash, extension)) = parse_custom_font_ref(trimmed) {
         return Some(FontSource::Custom { hash, extension });
@@ -277,6 +294,10 @@ pub fn custom_font_family(owner_user_id: &str, hash: &str) -> String {
     format!("MutualzzFont-{owner_user_id}-{hash}")
 }
 
+pub fn custom_font_id_family(font_id: &str) -> String {
+    format!("MutualzzFont-id-{font_id}")
+}
+
 pub fn font_family_name(bytes: &[u8]) -> Option<String> {
     let face = ttf_parser::Face::parse(bytes, 0).ok()?;
     let names = face.names();
@@ -338,6 +359,25 @@ mod tests {
         assert!(!is_valid_web_font_family_name(""));
         assert!(is_custom_font_ref(&format!("font:{}.ttf", "a".repeat(64))));
         assert!(!is_custom_font_ref("font:abc"));
+    }
+
+    #[test]
+    fn font_id_refs_match_electron() {
+        assert!(is_custom_font_ref("font:1234567890123456789"));
+        assert_eq!(
+            font_source("font:1234567890123456789"),
+            Some(FontSource::CustomId {
+                font_id: "1234567890123456789".to_owned()
+            })
+        );
+        assert_eq!(
+            extract_primary_font_family("font:42").as_deref(),
+            Some("font:42")
+        );
+        assert_eq!(parse_custom_font_id("font:"), None);
+        assert_eq!(parse_custom_font_id("font:12345678901234567890"), None);
+        assert_eq!(parse_custom_font_id("font:12a"), None);
+        assert_eq!(custom_font_id_family("42"), "MutualzzFont-id-42");
     }
 
     #[test]

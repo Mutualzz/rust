@@ -4,8 +4,8 @@ use gpui::{App, SharedString};
 use mutualzz_client::RestClient;
 use mutualzz_client::fonts::{
     DEFAULT_FONT_FAMILY, FontDescription, FontProvider, FontSource, custom_font_family,
-    fetch_public, font_source, is_loadable_font_extension, prepare_font, stylesheet_fonts,
-    stylesheet_url, web_font_family,
+    custom_font_id_family, fetch_public, font_source, is_loadable_font_extension, prepare_font,
+    stylesheet_fonts, stylesheet_url, web_font_family,
 };
 use mutualzz_client::query::{QueryKey, QueryOptions};
 
@@ -24,6 +24,7 @@ fn cache_key(source: &FontSource, owner_user_id: Option<&str>) -> String {
         FontSource::Custom { hash, .. } => {
             format!("custom:{}:{hash}", owner_user_id.unwrap_or_default())
         }
+        FontSource::CustomId { font_id } => format!("custom-id:{font_id}"),
     }
 }
 
@@ -109,11 +110,13 @@ pub fn ensure_font(
         FontSource::Custom { hash, .. } => {
             custom_font_family(owner_user_id.unwrap_or_default(), hash)
         }
+        FontSource::CustomId { font_id } => custom_font_id_family(font_id),
     };
     let custom_url = match &source {
         FontSource::Custom { hash, extension } => owner_user_id
             .filter(|_| is_loadable_font_extension(extension))
             .map(|owner| rest.profile_font_url(owner, hash, extension)),
+        FontSource::CustomId { font_id } => Some(rest.font_url(font_id)),
         FontSource::Web { .. } => None,
     };
     query_client::ensure_finished(
@@ -130,7 +133,7 @@ pub fn ensure_font(
                         weights,
                         provider,
                     } => download_web_font(&family, &weights, provider, &private_family).await,
-                    FontSource::Custom { .. } => match custom_url {
+                    FontSource::Custom { .. } | FontSource::CustomId { .. } => match custom_url {
                         Some(url) => match fetch_public(&url).await {
                             Ok(bytes) => prepare(bytes, private_family.clone(), None, None).await,
                             Err(_) => Vec::new(),

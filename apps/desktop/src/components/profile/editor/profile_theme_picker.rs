@@ -165,6 +165,8 @@ fn picker_content(
         none_label: t("settings:profile.inspector.appearance.noTheme"),
         none_theme: None,
         custom_themes,
+        removed_theme_ids: Vec::new(),
+        saved_themes: Vec::new(),
         custom_label: t("settings:appearance.yourThemes"),
         custom_empty_label: None,
         on_select: Rc::new(move |theme_id, _window, cx| {
@@ -227,6 +229,7 @@ pub fn profile_theme_picker(
                 trigger_bounds: trigger_bounds.clone(),
                 width: POPOVER_WIDTH,
                 max_height: POPOVER_MAX_HEIGHT,
+                padding: 1.5,
                 on_close: Rc::new(move |_window, cx| {
                     close_state.update(cx, |state, cx| {
                         state.theme_picker_open = false;

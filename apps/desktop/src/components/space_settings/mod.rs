@@ -51,6 +51,7 @@ const IDENTITY_ICON_SIZE: f32 = 44.0;
 pub enum SpaceSettingsEvent {
     Close,
     CreateTheme,
+    BrowseThemes,
     DeleteSpace,
     Unban(Box<SpaceBan>),
     DeleteRole {

@@ -20,6 +20,7 @@ pub enum AppearanceAction {
     SelectTheme(Option<String>),
     DeleteTheme(String),
     CreateTheme,
+    BrowseThemes,
     SetPreferEmbossed(bool),
     SelectIcon(Option<String>),
     SetDefaultMemberListVisible(bool),
@@ -39,6 +40,8 @@ pub type AppearanceHandler = Rc<dyn Fn(AppearanceAction, &mut Window, &mut App)>
 pub struct AppearanceValues {
     pub current_theme_id: Option<String>,
     pub user_themes: Vec<Theme>,
+    pub removed_theme_ids: Vec<String>,
+    pub saved_themes: Vec<Theme>,
     pub icon_themes: Vec<Theme>,
     pub prefer_embossed: bool,
     pub current_icon: Option<String>,
@@ -83,6 +86,7 @@ pub fn app_appearance_settings(props: AppearanceProps, window: &Window, cx: &App
         on_action,
     } = props;
     let create_action = on_action.clone();
+    let browse_action = on_action.clone();
     let select_action = on_action.clone();
     let delete_action = on_action;
     let selected_id = values.current_theme_id.clone();
@@ -124,6 +128,30 @@ pub fn app_appearance_settings(props: AppearanceProps, window: &Window, cx: &App
                             create_action(AppearanceAction::CreateTheme, window, cx)
                         }),
                     ),
+                )
+                .child(
+                    Tooltip::new(
+                        "appearance-browse-themes-tooltip",
+                        TooltipProps {
+                            placement: TooltipPlacement::Top,
+                            ..tooltip::props(t("settings:appearance.browseThemes"))
+                        },
+                    )
+                    .child(
+                        IconButton::new(
+                            "appearance-browse-themes",
+                            Icon::new(IconName::MagnifyingGlass).weight(Weight::Bold),
+                            IconButtonProps {
+                                variant: Variant::Soft,
+                                size: SizeValue::Size(Size::Sm),
+                                ..icon_button::default_props(cx)
+                            },
+                        )
+                        .aria_label(t("settings:appearance.browseThemes"))
+                        .on_click(move |_event, window, cx| {
+                            browse_action(AppearanceAction::BrowseThemes, window, cx)
+                        }),
+                    ),
                 ),
         )
         .child(ThemeList(ThemeListProps {
@@ -134,6 +162,8 @@ pub fn app_appearance_settings(props: AppearanceProps, window: &Window, cx: &App
             none_label: t("settings:appearance.syncWithSystem"),
             none_theme: system_theme(window),
             custom_themes: values.user_themes,
+            removed_theme_ids: values.removed_theme_ids,
+            saved_themes: values.saved_themes,
             custom_label: t("settings:appearance.yourThemes"),
             custom_empty_label: None,
             on_select: Rc::new(move |theme_id, window, cx| {

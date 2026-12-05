@@ -36,6 +36,8 @@ pub struct ReadyPayload {
     #[serde(default)]
     pub themes: Vec<ApiTheme>,
     #[serde(default)]
+    pub saved_themes: Vec<ApiTheme>,
+    #[serde(default)]
     pub voice_states: Option<Vec<crate::VoiceState>>,
     #[serde(default)]
     pub calls: Option<Vec<crate::ApiCall>>,
@@ -116,6 +118,41 @@ pub struct ApiTheme {
     pub background_image: Option<String>,
     #[serde(default)]
     pub wallpaper: Option<serde_json::Value>,
+    #[serde(default, skip_serializing)]
+    pub visibility: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub use_count: Option<u64>,
+    #[serde(default, skip_serializing)]
+    pub remixed_from_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub author: Option<ApiThemeAuthor>,
+}
+
+impl ApiTheme {
+    pub fn is_public(&self) -> bool {
+        self.visibility.as_deref() == Some("public")
+    }
+
+    pub fn is_removed(&self) -> bool {
+        self.status.as_deref() == Some("removed")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiThemeAuthor {
+    pub id: String,
+    pub username: String,
+    #[serde(default)]
+    pub global_name: Option<String>,
+}
+
+impl ApiThemeAuthor {
+    pub fn display_name(&self) -> &str {
+        self.global_name.as_deref().unwrap_or(&self.username)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -345,6 +382,8 @@ pub struct UserSettings {
     pub current_icon: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_present")]
     pub onboarding_step: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present")]
+    pub last_seen_changelog_id: Option<Option<String>>,
     #[serde(default)]
     pub reduced_motion: Option<bool>,
     #[serde(default)]
