@@ -173,6 +173,13 @@ impl RenderOnce for Textarea {
                 root.opacity(DISABLED_OPACITY)
                     .cursor(CursorStyle::OperationNotAllowed)
             })
+            .when(!props.disabled, |root| {
+                root.on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
+                    if !window.default_prevented() {
+                        window.focus(&focus_handle, cx);
+                    }
+                })
+            })
             .child(
                 div()
                     .relative()
@@ -188,13 +195,7 @@ impl RenderOnce for Textarea {
                     .min_w_0()
                     .py(px(font_size * PADDING_BLOCK_RATIO))
                     .px(px(font_size * PADDING_INLINE_RATIO))
-                    .when(!props.disabled, |input| {
-                        input
-                            .cursor(CursorStyle::IBeam)
-                            .on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
-                                window.focus(&focus_handle, cx)
-                            })
-                    })
+                    .when(!props.disabled, |input| input.cursor(CursorStyle::IBeam))
                     .child(self.state)
                     .when(resizable, |input| {
                         let recorder_bounds = inner_bounds.clone();

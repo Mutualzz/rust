@@ -93,6 +93,7 @@ pub struct PopoverProps {
     pub full_width: bool,
     pub padding: Pixels,
     pub border_radius: Pixels,
+    pub priority: usize,
 }
 
 impl Default for PopoverProps {
@@ -111,6 +112,7 @@ impl Default for PopoverProps {
             full_width: false,
             padding: px(0.0),
             border_radius: px(POPOVER_RADIUS),
+            priority: POPOVER_PRIORITY,
         }
     }
 }
@@ -317,7 +319,7 @@ impl RenderOnce for Popover {
                                 .child(surface),
                         ),
                 )
-                .with_priority(POPOVER_PRIORITY)
+                .with_priority(props.priority)
             });
 
         let toggle = set_open;

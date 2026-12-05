@@ -165,6 +165,9 @@ fn decorator_wrapper(element: AnyElement, is_start: bool, spacing: f32) -> impl 
         .justify_center()
         .when(is_start, |wrapper| wrapper.ml(px(spacing)))
         .when(!is_start, |wrapper| wrapper.mr(px(spacing)))
+        .on_mouse_down(gpui::MouseButton::Left, |_event, window, _cx| {
+            window.prevent_default();
+        })
         .child(element)
 }
 
@@ -191,7 +194,6 @@ impl RenderOnce for Input {
         let radius = px(resolve_shape_value(props.shape));
         let decorator_spacing = TypographyLevel::BodyMd.style().font_size * DECORATOR_SPACING_EM;
         let focus_handle = self.state.focus_handle(cx);
-        let root_focus_handle = focus_handle.clone();
         let focused = focus_handle.contains_focused(window, cx);
         let is_password = self.state.is_password(cx);
         let is_text = matches!(
@@ -291,11 +293,18 @@ impl RenderOnce for Input {
                 root.opacity(DISABLED_OPACITY)
                     .cursor(CursorStyle::OperationNotAllowed)
             })
-            .when(!props.disabled && self.min_height.is_some(), |root| {
-                root.when(is_text, |root| root.cursor(CursorStyle::IBeam))
-                    .on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
-                        window.focus(&root_focus_handle, cx);
-                    })
+            .when(!props.disabled, |root| {
+                root.when(is_text && self.min_height.is_some(), |root| {
+                    root.cursor(CursorStyle::IBeam)
+                })
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    move |_event, window, cx| {
+                        if !window.default_prevented() {
+                            window.focus(&focus_handle, cx);
+                        }
+                    },
+                )
             })
             .when_some(self.start_decorator, |root, decorator| {
                 root.child(decorator_wrapper(decorator, true, decorator_spacing))
@@ -315,11 +324,8 @@ impl RenderOnce for Input {
                     .text_size(px(base_size.font_size))
                     .line_height(relative(NATIVE_LINE_HEIGHT))
                     .font_weight(FontWeight::NORMAL)
-                    .when(!props.disabled, |base| {
-                        base.when(is_text, |base| base.cursor(CursorStyle::IBeam))
-                            .on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
-                                window.focus(&focus_handle, cx);
-                            })
+                    .when(!props.disabled && is_text, |base| {
+                        base.cursor(CursorStyle::IBeam)
                     })
                     .child(match self.state {
                         InputContent::Text(state) => state.into_any_element(),
