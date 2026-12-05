@@ -375,6 +375,7 @@ impl SupportPanel {
             .child(ticket_list(
                 TicketListProps {
                     id: "support-ticket-list",
+                    leading: None,
                     rows,
                     loading,
                     loading_more: self.fetching_next,

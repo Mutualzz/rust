@@ -10,7 +10,7 @@ use mutualzz_ui_core::Color;
 
 use super::*;
 use crate::components::context_item::ContextItem;
-use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu};
+use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu, group_entries};
 
 const MENU_ELEVATION: i8 = 1;
 const MENU_ELEVATION_EMBOSSED: i8 = 5;
@@ -129,15 +129,17 @@ impl ChatView {
             .any(|candidate| candidate.parent_id.as_deref() == Some(channel_id.as_str()));
         let has_read_state = state.read_states.contains_key(&channel_id);
         let name = channel.name.clone().unwrap_or_default();
-        let mut entries = Vec::new();
-        if has_read_state {
-            entries.extend(self.read_state_entries(&channel_id, cx));
-        }
+        let read_group = if has_read_state {
+            self.read_state_entries(&channel_id, cx)
+        } else {
+            Vec::new()
+        };
+        let mut manage_group = Vec::new();
         if !is_category && can_invite {
             let invite_space = space_id.clone();
             let invite_channel = channel_id.clone();
             let invite_chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            manage_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.inviteToChannel"), move |_window, cx| {
                     let invite_space = invite_space.clone();
                     let invite_channel = invite_channel.clone();
@@ -148,20 +150,11 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
-        if !is_category {
-            let url = mutualzz_client::app_url::build_channel_url(&space_id, &channel_id);
-            entries.push(ContextMenuEntry::Item(
-                ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
-                })
-                .end_icon(IconName::Link, Weight::Fill),
-            ));
-        }
         if can_open_settings {
             let settings_space = space_id.clone();
             let settings_channel = channel_id.clone();
             let settings_chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            manage_group.push(ContextMenuEntry::Item(
                 ContextItem::new(
                     if is_category {
                         t("chat:contextMenu.editCategory")
@@ -179,6 +172,19 @@ impl ChatView {
                 .end_icon(IconName::Gear, Weight::Fill),
             ));
         }
+        let mut copy_group = Vec::new();
+        if !is_category {
+            let url = mutualzz_client::app_url::build_channel_url(&space_id, &channel_id);
+            let mut copy_submenu = ContextSubmenu::new(t("chat:actions.copy"));
+            copy_submenu.items = vec![
+                ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
+                })
+                .end_icon(IconName::Link, Weight::Fill),
+            ];
+            copy_group.push(ContextMenuEntry::Submenu(copy_submenu));
+        }
+        let mut danger_group = Vec::new();
         if can_modify {
             let delete_chat = cx.weak_entity();
             let delete_state = ChannelDeleteState {
@@ -188,7 +194,7 @@ impl ChatView {
                 category_with_children: is_category && has_children,
                 pending: false,
             };
-            entries.push(ContextMenuEntry::Item(
+            danger_group.push(ContextMenuEntry::Item(
                 ContextItem::new(
                     if is_category {
                         t("chat:contextMenu.deleteCategory")
@@ -207,6 +213,7 @@ impl ChatView {
                 .end_icon(IconName::Trash, Weight::Fill),
             ));
         }
+        let entries = group_entries(vec![read_group, manage_group, copy_group, danger_group]);
         if entries.is_empty() {
             return;
         }
@@ -263,10 +270,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         let permissions = self.state.read(cx).own_space_permissions(&space_id);
-        let mut entries = Vec::new();
+        let mut create_group = Vec::new();
         if has_permission(permissions, PERMISSION_MANAGE_CHANNELS) {
             let channel_space = space_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            create_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.createChannel"), move |window, cx| {
                     open_channel_create(channel_space.clone(), None, window, cx);
                 })
@@ -274,7 +281,7 @@ impl ChatView {
             ));
             let create_chat = cx.weak_entity();
             let create_space = space_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            create_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.createCategory"), move |_window, cx| {
                     let create_space = create_space.clone();
                     let _ = create_chat.update(cx, |chat, cx| {
@@ -285,10 +292,11 @@ impl ChatView {
                 .end_icon(IconName::Clipboard, Weight::Fill),
             ));
         }
+        let mut invite_group = Vec::new();
         if has_permission(permissions, PERMISSION_CREATE_INVITES) {
             let invite_chat = cx.weak_entity();
             let invite_space = space_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            invite_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.inviteToSpace"), move |_window, cx| {
                     let invite_space = invite_space.clone();
                     let _ = invite_chat.update(cx, |chat, cx| {
@@ -298,6 +306,7 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
+        let entries = group_entries(vec![create_group, invite_group]);
         if entries.is_empty() {
             return;
         }
@@ -430,8 +439,8 @@ impl ChatView {
             start_icon: None,
             on_click: None,
             divider_before: None,
+            submenus: Vec::new(),
         }));
-        entries.push(ContextMenuEntry::Divider);
         entries
     }
 

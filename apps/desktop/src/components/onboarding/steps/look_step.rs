@@ -35,6 +35,8 @@ impl OnboardingView {
             none_label: t("settings:appearance.syncWithSystem"),
             none_theme: system_theme(window),
             custom_themes,
+            removed_theme_ids: Vec::new(),
+            saved_themes: Vec::new(),
             custom_label: t("settings:appearance.yourThemes"),
             custom_empty_label: None,
             on_select: Rc::new(move |theme_id, window, cx| {

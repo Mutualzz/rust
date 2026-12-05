@@ -270,6 +270,14 @@ impl QueryCache {
         self.data(key, now)?.downcast_ref::<T>()
     }
 
+    pub fn data_with_prefix<T: 'static>(&self, prefix: &[&str]) -> Vec<&T> {
+        self.entries
+            .iter()
+            .filter(|(key, _entry)| key.starts_with(prefix))
+            .filter_map(|(_key, entry)| entry.data.as_ref()?.downcast_ref::<T>())
+            .collect()
+    }
+
     pub fn state(&self, key: &QueryKey) -> QueryState {
         self.entries
             .get(key)

@@ -63,6 +63,14 @@ impl ChatView {
                     SpaceSettingsEvent::CreateTheme => {
                         chat.open_theme_creator(Some(event_space_id.clone()), true, window, cx)
                     }
+                    SpaceSettingsEvent::BrowseThemes => {
+                        crate::stores::theme_creator_store::update(cx, |state| {
+                            state.set_start_page(Some(
+                                mutualzz_client::theme_creator::ThemeCreatorPage::Library,
+                            ))
+                        });
+                        chat.open_theme_creator(Some(event_space_id.clone()), true, window, cx)
+                    }
                     SpaceSettingsEvent::DeleteSpace => chat.confirm_space_action(
                         SpaceConfirmAction::Delete,
                         event_space_id.clone(),

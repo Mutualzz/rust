@@ -213,6 +213,7 @@ pub struct ClientState {
     pub prefer_embossed: bool,
     pub current_icon: Option<String>,
     onboarding_step: Option<OnboardingStep>,
+    last_seen_changelog_id: Option<String>,
     pub reduced_motion: bool,
     pub high_contrast: bool,
     pub default_member_list_visible: bool,
@@ -243,9 +244,11 @@ pub struct ClientState {
     pub space_notification_settings: HashMap<String, SpaceNotificationSettings>,
     pub space_invites: HashMap<String, Vec<crate::Invite>>,
     pub custom_themes: Vec<mutualzz_protocol::ApiTheme>,
+    pub saved_theme_ids: Vec<String>,
     pub space_bans: HashMap<String, Vec<mutualzz_protocol::SpaceBan>>,
     pending_inbox_alerts: Vec<crate::inbox::InboxAlert>,
     pending_space_removals: Vec<SpaceRemovalNotice>,
+    pending_user_fetches: Vec<String>,
     typing: HashMap<String, Vec<(String, Instant)>>,
     created_space_id: Option<String>,
 }
@@ -352,6 +355,7 @@ impl ClientState {
                 }
             }
             "USER_SETTINGS_UPDATE" => self.apply_settings(serde_json::from_value(data)?),
+            "THEME_UPDATE" => self.add_custom_theme(serde_json::from_value(data)?),
             "USER_UPDATE" => {
                 let has_email = data.get("email").is_some();
                 self.apply_user_update(serde_json::from_value(data)?, has_email);
@@ -617,6 +621,7 @@ impl ClientState {
         self.channels.clear();
         self.expressions.clear();
         self.custom_themes.clear();
+        self.saved_theme_ids.clear();
         let call_effects = self.calls.hydrate(ready.calls.clone().unwrap_or_default());
         self.apply_call_effects(call_effects);
         if let Some(voice_states) = ready.voice_states.clone() {
@@ -624,6 +629,9 @@ impl ClientState {
         }
         for theme in ready.themes.iter().cloned() {
             self.add_custom_theme(theme);
+        }
+        for theme in ready.saved_themes.iter().cloned() {
+            self.add_saved_theme(theme);
         }
         for theme in ready.spaces.iter().filter_map(|space| space.theme.clone()) {
             self.add_custom_theme(theme);
@@ -698,6 +706,7 @@ impl ClientState {
                 .flatten()
                 .as_deref()
                 .and_then(OnboardingStep::parse);
+            self.last_seen_changelog_id = settings.last_seen_changelog_id.flatten();
             self.reduced_motion = settings.reduced_motion.unwrap_or_default();
             self.high_contrast = settings.high_contrast.unwrap_or_default();
             self.default_member_list_visible = settings.default_member_list_visible.unwrap_or(true);
@@ -734,15 +743,33 @@ impl ClientState {
             .relationship_position(&relationship.user_id, &relationship.other_user_id)
             .is_none()
         {
+            self.queue_relationship_user_fetch(&relationship);
             self.relationships.push(relationship);
         }
     }
 
     fn update_relationship(&mut self, relationship: Relationship) {
+        self.queue_relationship_user_fetch(&relationship);
         match self.relationship_position(&relationship.user_id, &relationship.other_user_id) {
             Some(index) => self.relationships[index] = relationship,
             None => self.relationships.push(relationship),
         }
+    }
+
+    fn queue_relationship_user_fetch(&mut self, relationship: &Relationship) {
+        let Some(other_user_id) = self.relationship_other_user_id(relationship) else {
+            return;
+        };
+        if self.find_user(other_user_id).is_some()
+            || self
+                .pending_user_fetches
+                .iter()
+                .any(|user_id| user_id == other_user_id)
+        {
+            return;
+        }
+        let other_user_id = other_user_id.to_owned();
+        self.pending_user_fetches.push(other_user_id);
     }
 
     fn remove_relationship(&mut self, payload: RelationshipDeletePayload) {
@@ -1082,6 +1109,20 @@ impl ClientState {
         }
     }
 
+    pub fn last_seen_changelog_id(&self) -> Option<&str> {
+        self.last_seen_changelog_id.as_deref()
+    }
+
+    pub fn mark_changelog_seen(&mut self, changelog_id: &str) {
+        let is_newer = match self.last_seen_changelog_id.as_deref() {
+            Some(watermark) => crate::changelogs::is_newer_changelog(changelog_id, Some(watermark)),
+            None => true,
+        };
+        if is_newer {
+            self.last_seen_changelog_id = Some(changelog_id.to_owned());
+        }
+    }
+
     fn apply_settings(&mut self, settings: UserSettings) {
         if let Some(theme_id) = settings.current_theme {
             self.current_theme_id = theme_id;
@@ -1097,6 +1138,9 @@ impl ClientState {
         }
         if let Some(onboarding_step) = settings.onboarding_step {
             self.set_onboarding_step(onboarding_step.as_deref().and_then(OnboardingStep::parse));
+        }
+        if let Some(Some(changelog_id)) = settings.last_seen_changelog_id {
+            self.mark_changelog_seen(&changelog_id);
         }
         if let Some(reduced_motion) = settings.reduced_motion {
             self.reduced_motion = reduced_motion;
@@ -1966,6 +2010,42 @@ impl ClientState {
         self.custom_themes.retain(|theme| theme.id != theme_id);
     }
 
+    pub fn is_theme_saved(&self, theme_id: &str) -> bool {
+        self.saved_theme_ids
+            .iter()
+            .any(|saved_id| saved_id == theme_id)
+    }
+
+    pub fn saved_themes(&self) -> Vec<&mutualzz_protocol::ApiTheme> {
+        self.saved_theme_ids
+            .iter()
+            .filter_map(|saved_id| {
+                self.custom_themes
+                    .iter()
+                    .find(|theme| &theme.id == saved_id)
+            })
+            .filter(|theme| !theme.is_removed())
+            .collect()
+    }
+
+    pub fn add_saved_theme(&mut self, theme: mutualzz_protocol::ApiTheme) {
+        let theme_id = theme.id.clone();
+        if !self
+            .custom_themes
+            .iter()
+            .any(|existing| existing.id == theme_id)
+        {
+            self.custom_themes.push(theme);
+        }
+        if !self.is_theme_saved(&theme_id) {
+            self.saved_theme_ids.push(theme_id);
+        }
+    }
+
+    pub fn remove_saved_theme(&mut self, theme_id: &str) {
+        self.saved_theme_ids.retain(|saved_id| saved_id != theme_id);
+    }
+
     pub fn space_theme_id(&self, space_id: &str) -> Option<&str> {
         self.spaces
             .iter()
@@ -2295,6 +2375,10 @@ impl ClientState {
 
     pub fn take_space_removals(&mut self) -> Vec<SpaceRemovalNotice> {
         std::mem::take(&mut self.pending_space_removals)
+    }
+
+    pub fn take_user_fetches(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending_user_fetches)
     }
 
     pub fn take_inbox_alerts(&mut self) -> Vec<crate::inbox::InboxAlert> {
@@ -3490,6 +3574,83 @@ mod tests {
         assert_eq!(ids(&collapsed, &state), ["1", "2", "5"]);
     }
 
+    fn library_theme(theme_id: &str, status: &str) -> serde_json::Value {
+        json!({
+            "id": theme_id,
+            "name": format!("Theme {theme_id}"),
+            "type": "dark",
+            "style": "normal",
+            "authorId": "99",
+            "status": status,
+            "visibility": "public",
+            "useCount": 4,
+            "colors": {
+                "common": { "white": "#ffffff", "black": "#000000" },
+                "primary": "#ff0000",
+                "neutral": "#808080",
+                "background": "#000000",
+                "surface": "#111111",
+                "danger": "#ff0000",
+                "warning": "#ffaa00",
+                "info": "#0000ff",
+                "success": "#00ff00"
+            },
+            "typography": {
+                "colors": {
+                    "primary": "#ffffff",
+                    "secondary": "#dddddd",
+                    "accent": "#bbbbbb",
+                    "muted": "#999999"
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn saved_themes_come_from_ready_and_follow_theme_updates() {
+        let mut state = ClientState::default();
+        state
+            .apply(dispatch(
+                "READY",
+                json!({
+                    "sessionId": "session",
+                    "user": { "id": "1", "username": "me" },
+                    "spaces": [],
+                    "channels": [],
+                    "savedThemes": [library_theme("50", "active"), library_theme("60", "active")]
+                }),
+            ))
+            .unwrap();
+        assert!(state.is_theme_saved("50"));
+        assert_eq!(state.saved_themes().len(), 2);
+        assert_eq!(state.saved_themes()[0].use_count, Some(4));
+
+        state
+            .apply(dispatch("THEME_UPDATE", library_theme("60", "removed")))
+            .unwrap();
+        let saved: Vec<&str> = state
+            .saved_themes()
+            .into_iter()
+            .map(|theme| theme.id.as_str())
+            .collect();
+        assert_eq!(saved, ["50"]);
+        assert!(
+            state
+                .custom_themes
+                .iter()
+                .any(|theme| theme.id == "60" && theme.is_removed())
+        );
+
+        state.remove_saved_theme("50");
+        assert!(state.saved_themes().is_empty());
+        assert!(
+            serde_json::to_value(&state.custom_themes[0])
+                .unwrap()
+                .get("status")
+                .is_none()
+        );
+    }
+
     #[test]
     fn spaces_follow_saved_positions_then_the_rest() {
         let mut state = ClientState::default();
@@ -3533,6 +3694,40 @@ mod tests {
         assert_eq!(order(&state), ["30", "10", "20"]);
         assert_eq!(state.move_space(1, 1), None);
         assert_eq!(state.move_space(0, 3), None);
+    }
+
+    #[test]
+    fn the_changelog_watermark_only_moves_forward() {
+        let mut state = ClientState::default();
+        state
+            .apply(dispatch(
+                "READY",
+                json!({
+                    "sessionId": "session",
+                    "user": { "id": "1", "username": "alice", "accentColor": "#fff", "defaultAvatar": { "type": 0 } },
+                    "spaces": [],
+                    "channels": [],
+                    "settings": { "lastSeenChangelogId": "20" }
+                }),
+            ))
+            .unwrap();
+        assert_eq!(state.last_seen_changelog_id(), Some("20"));
+        state.mark_changelog_seen("10");
+        assert_eq!(state.last_seen_changelog_id(), Some("20"));
+        state
+            .apply(dispatch(
+                "USER_SETTINGS_UPDATE",
+                json!({ "lastSeenChangelogId": "30" }),
+            ))
+            .unwrap();
+        assert_eq!(state.last_seen_changelog_id(), Some("30"));
+        state
+            .apply(dispatch(
+                "USER_SETTINGS_UPDATE",
+                json!({ "lastSeenChangelogId": null }),
+            ))
+            .unwrap();
+        assert_eq!(state.last_seen_changelog_id(), Some("30"));
     }
 
     #[test]

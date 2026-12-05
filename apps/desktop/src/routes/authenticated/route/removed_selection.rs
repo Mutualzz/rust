@@ -33,7 +33,7 @@ pub(super) fn show_space_removal(notice: SpaceRemovalNotice, cx: &mut App) {
 }
 
 enum RemovalAction {
-    SpaceGone,
+    PickSpace,
     ChannelGone(AppRoute),
 }
 
@@ -52,7 +52,7 @@ impl ChatView {
             match &self.selected_section {
                 Section::Space(space_id) => {
                     if !state.spaces.iter().any(|space| &space.id == space_id) {
-                        Some(RemovalAction::SpaceGone)
+                        Some(RemovalAction::PickSpace)
                     } else if channel_gone {
                         Some(RemovalAction::ChannelGone(AppRoute::SpaceHome(
                             space_id.clone(),
@@ -60,6 +60,9 @@ impl ChatView {
                     } else {
                         None
                     }
+                }
+                Section::SpacesList => {
+                    (!state.spaces.is_empty()).then_some(RemovalAction::PickSpace)
                 }
                 Section::DirectMessages => {
                     channel_gone.then_some(RemovalAction::ChannelGone(AppRoute::DirectMessagesHome))
@@ -74,7 +77,7 @@ impl ChatView {
                 self.navigate(route, window, cx);
                 cx.notify();
             }
-            Some(RemovalAction::SpaceGone) => {
+            Some(RemovalAction::PickSpace) => {
                 self.stash_open_channel(cx);
                 self.selected_channel_id = None;
                 let most_recent_space_id = self.route_memory_space(cx);
@@ -83,9 +86,7 @@ impl ChatView {
                     most_recent_by_space: &self.most_recent_by_space,
                 };
                 let route = resolve_mode_route(self.state.read(cx), &memory, ModeKey::Spaces);
-                if route != AppRoute::SpacesList {
-                    self.navigate(route, window, cx);
-                }
+                self.navigate(route, window, cx);
                 cx.notify();
             }
         }

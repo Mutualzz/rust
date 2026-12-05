@@ -54,6 +54,25 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(super) fn fetch_missing_users(&mut self, user_ids: Vec<String>, cx: &mut Context<Self>) {
+        for user_id in user_ids {
+            let rest = self.rest.clone();
+            let request =
+                Tokio::spawn_result(cx, async move { rest.user_by_identifier(&user_id).await });
+            cx.spawn(async move |chat, cx| {
+                let Ok(Some(user)) = request.await else {
+                    return;
+                };
+                let _ = chat.update(cx, |chat, cx| {
+                    chat.state
+                        .update(cx, |state, _cx| state.add_users(vec![user]));
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
     pub(super) fn friends_data(&self, cx: &App) -> FriendsData {
         let state = self.state.read(cx);
         let entries = |relationships: Vec<&Relationship>| -> Vec<FriendEntry> {

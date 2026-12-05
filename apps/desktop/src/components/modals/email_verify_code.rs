@@ -67,15 +67,10 @@ pub fn email_verify_code(
                     let on_done = on_done.clone();
                     submit_form.update(cx, |form, cx| {
                         let code = form.value(CODE, cx);
-                        let done_form = cx.weak_entity();
-                        let finish: FormDone = Rc::new(move |cx| {
-                            let _ = done_form.update(cx, |form, _cx| form.error = None);
-                            on_done(cx);
-                        });
                         form.submit(
                             async move { rest.verify_email(&code).await },
                             FormErrorMode::Message,
-                            finish,
+                            on_done,
                             cx,
                         );
                     });

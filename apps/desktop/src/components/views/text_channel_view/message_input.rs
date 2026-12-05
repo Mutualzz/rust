@@ -1253,6 +1253,7 @@ impl MessagePane {
                 start_icon: Some((IconName::CalendarPlus, Weight::Fill)),
                 on_click: Some(open_custom),
                 divider_before: Some(divider_index),
+                submenus: Vec::new(),
             },
         ));
         let elevation = paper::embossed(COMPOSER_ELEVATION_EMBOSSED, COMPOSER_ELEVATION);

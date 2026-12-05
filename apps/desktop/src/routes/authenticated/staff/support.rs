@@ -260,6 +260,7 @@ impl StaffSupport {
         ticket_list(
             TicketListProps {
                 id: "staff-ticket-list",
+                leading: None,
                 rows,
                 loading,
                 loading_more: self.fetching_next.as_ref() == Some(&filter),

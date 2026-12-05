@@ -21,7 +21,7 @@ const MAX_DM_CALL_VIDEO_HEIGHT: f32 = 1200.0;
 pub const DEFAULT_VOICE_CHAT_WIDTH: f32 = 500.0;
 const MIN_VOICE_CHAT_WIDTH: f32 = 380.0;
 const MAX_VOICE_CHAT_WIDTH: f32 = 1000.0;
-pub const DEFAULT_SCREEN_SHARE_QUALITY: &str = "1080p30";
+pub const DEFAULT_SCREEN_SHARE_QUALITY: &str = "720p30";
 pub const SCREEN_SHARE_QUALITY_OPTIONS: [(&str, &str); 5] = [
     ("720p15", "settings:desktop.screenShareQuality720p15"),
     ("720p30", "settings:desktop.screenShareQuality720p30"),

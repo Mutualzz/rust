@@ -147,6 +147,7 @@ const REGISTERED_APPLICATION_TTL: std::time::Duration = std::time::Duration::fro
 #[derive(Clone, PartialEq, Eq)]
 enum Section {
     DirectMessages,
+    SpacesList,
     Space(String),
 }
 
@@ -182,6 +183,11 @@ struct ProfilePopoutState {
     space_id: Option<String>,
     show_main: bool,
     view_switch_focus: gpui::FocusHandle,
+    roles_expanded: bool,
+    role_picker_open: bool,
+    role_search: Entity<mutualzz_ui::InputState>,
+    role_search_focused: bool,
+    role_overrides: HashMap<String, bool>,
     _tick: Task<()>,
 }
 
@@ -255,7 +261,7 @@ pub struct ChatView {
     )>,
     shortcuts_help_open: bool,
     guarded_lockdown_space: Option<String>,
-    changelog: Option<mutualzz_client::Changelog>,
+    changelog: Option<mutualzz_client::changelogs::UnseenChangelog>,
     changelog_in_flight: bool,
     shown_changelog_ids: std::collections::HashSet<String>,
     _keystroke_interceptor: gpui::Subscription,
@@ -725,6 +731,7 @@ impl ChatView {
                             inbox_alerts,
                             space_removals,
                             call_effects,
+                            user_fetches,
                         ) = event_state.update(cx, |state, cx| {
                             if let Err(error) = state.apply(event) {
                                 eprintln!("failed to apply gateway event: {error:#}");
@@ -763,6 +770,7 @@ impl ChatView {
                                 state.take_inbox_alerts(),
                                 state.take_space_removals(),
                                 state.take_call_effects(),
+                                state.take_user_fetches(),
                             )
                         });
                         chat.update(cx, |chat, cx| chat.apply_status_events(cx))?;
@@ -790,6 +798,15 @@ impl ChatView {
                                     });
                                 }
                                 mutualzz_client::inbox::InboxAlert::Notification(notification) => {
+                                    if notification.notification_type == "theme_font_removed" {
+                                        let message =
+                                            mutualzz_client::inbox::theme_font_removed_text(
+                                                &notification,
+                                            );
+                                        cx.update(|cx| {
+                                            crate::components::toast::show_info(message, cx)
+                                        });
+                                    }
                                     chat.update(cx, |chat, cx| {
                                         chat.note_inbox_notification(notification.id, cx)
                                     })?;
@@ -819,6 +836,9 @@ impl ChatView {
                             chat.update(cx, |chat, cx| chat.apply_call_effects(call_effects, cx))?;
                         }
                         chat.update(cx, |chat, cx| chat.drain_voice_effects(cx))?;
+                        if !user_fetches.is_empty() {
+                            chat.update(cx, |chat, cx| chat.fetch_missing_users(user_fetches, cx))?;
+                        }
                         for removal in space_removals {
                             cx.update(|cx| removed_selection::show_space_removal(removal, cx));
                         }
@@ -1097,7 +1117,7 @@ impl ChatView {
         }
         match self.selected_section {
             Section::DirectMessages => ModeKey::Dms,
-            Section::Space(_) => ModeKey::Spaces,
+            Section::SpacesList | Section::Space(_) => ModeKey::Spaces,
         }
     }
 
@@ -1681,6 +1701,7 @@ impl Render for ChatView {
         };
 
         let channel_list = match &self.selected_section {
+            Section::SpacesList => div().flex_1().min_w_0().into_any_element(),
             Section::Space(space_id) => {
                 let collapsed = cx.global::<ChannelStore>().collapsed_categories(space_id);
                 let selected_space = state.spaces.iter().find(|space| space.id == *space_id);
@@ -2424,6 +2445,7 @@ impl Render for ChatView {
             })
             .children(self.screen_share_picker_element(window, cx))
             .children(self.incoming_call_elements(window, cx))
+            .children(crate::components::font_picker::font_modals::overlay(window, cx))
             .into_any_element()
     }
 }

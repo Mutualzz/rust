@@ -259,6 +259,7 @@ impl ChatView {
                 avatar_hash_override,
                 pronouns_override: Some(profile.pronouns.clone().unwrap_or_default()),
                 view_switch: None,
+                roles: None,
             };
             let rest = rest.clone();
             mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {

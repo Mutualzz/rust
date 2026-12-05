@@ -8,7 +8,9 @@ use mutualzz_ui_core::Color;
 
 use super::*;
 use crate::components::context_item::ContextItem;
-use crate::components::context_menu::{ContextMenuElement, ContextMenuEntry, ContextSubmenu};
+use crate::components::context_menu::{
+    ContextMenuElement, ContextMenuEntry, ContextSubmenu, entries_as_elements, group_entries,
+};
 use crate::components::modals::report_content_modal::{ReportClosed, ReportContentModal};
 use crate::stores::voice_store::VoiceStore;
 use mutualzz_client::MemberListRow;
@@ -394,10 +396,10 @@ impl ChatView {
                 .collect()
         };
 
-        let mut entries = Vec::new();
+        let mut read_group = Vec::new();
         if let Some((channel_id, is_unread, is_muted)) = dm_read {
             let read_channel = channel_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            read_group.push(ContextMenuEntry::Item(
                 self.user_menu_item(
                     &t("chat:contextMenu.markAsRead"),
                     cx,
@@ -405,7 +407,7 @@ impl ChatView {
                 )
                 .disabled(!is_unread),
             ));
-            entries.push(ContextMenuEntry::Item(self.user_menu_item(
+            read_group.push(ContextMenuEntry::Item(self.user_menu_item(
                 &if is_muted {
                     t("chat:contextMenu.unmuteNotifications")
                 } else {
@@ -420,14 +422,14 @@ impl ChatView {
                     )
                 },
             )));
-            entries.push(ContextMenuEntry::Divider);
         }
+
         let username = user.username.clone();
         let profile_space_id = target
             .space_member
             .as_ref()
             .map(|space_member| space_member.space_id.clone());
-        entries.push(ContextMenuEntry::Item(self.user_menu_item(
+        let mut profile_group = vec![ContextMenuEntry::Item(self.user_menu_item(
             &t("chat:contextMenu.viewProfile"),
             cx,
             move |chat, window, cx| {
@@ -437,23 +439,34 @@ impl ChatView {
                     cx,
                 )
             },
-        )));
-        let profile_url = mutualzz_client::app_url::build_profile_url(&user.username);
-        entries.push(ContextMenuEntry::Item(
-            ContextItem::new(t("chat:contextMenu.copyProfileLink"), move |_window, cx| {
-                crate::components::copy_link::copy_link(&profile_url, cx)
-            })
-            .end_icon(IconName::Link, Weight::Fill),
-        ));
+        ))];
+        if !is_self && !target.inside_dms {
+            let message_user = user_id.clone();
+            profile_group.push(ContextMenuEntry::Item(
+                self.user_menu_item(
+                    &t("chat:contextMenu.message"),
+                    cx,
+                    move |chat, window, cx| {
+                        chat.handle_friend_action(
+                            FriendAction::Message,
+                            message_user.clone(),
+                            window,
+                            cx,
+                        )
+                    },
+                )
+                .disabled(i_blocked_them || they_blocked_me),
+            ));
+        }
         if is_self {
-            entries.push(ContextMenuEntry::Item(self.user_menu_item(
+            profile_group.push(ContextMenuEntry::Item(self.user_menu_item(
                 &t("chat:contextMenu.editProfile"),
                 cx,
                 |chat, window, cx| chat.navigate(AppRoute::ProfileEditor(None), window, cx),
             )));
             if let Some(space_member) = target.space_member.as_ref() {
                 let space_id = space_member.space_id.clone();
-                entries.push(ContextMenuEntry::Item(self.user_menu_item(
+                profile_group.push(ContextMenuEntry::Item(self.user_menu_item(
                     &t("space:spaceProfile.menuEdit"),
                     cx,
                     move |chat, window, cx| {
@@ -461,52 +474,72 @@ impl ChatView {
                     },
                 )));
             }
-        } else {
-            if let Some(space_member) = target.space_member.as_ref()
-                && member_permission(
-                    self,
-                    &user_id,
-                    space_member,
-                    PERMISSION_MANAGE_NICKNAMES,
-                    cx,
-                )
-            {
-                let space_id = space_member.space_id.clone();
-                let nickname = space_member.nickname.clone();
-                let member_user = user.clone();
-                entries.push(ContextMenuEntry::Item(self.user_menu_item(
-                    &t("space:spaceProfile.changeNickname"),
-                    cx,
-                    move |chat, _window, cx| {
-                        chat.open_member_modal(
-                            MemberModal::Nickname {
-                                space_id: space_id.clone(),
-                                user: member_user.clone(),
-                                nickname: nickname.clone(),
-                            },
-                            cx,
-                        )
-                    },
-                )));
-            }
-            if !target.inside_dms {
-                let message_user = user_id.clone();
-                entries.push(ContextMenuEntry::Item(
-                    self.user_menu_item(
-                        &t("chat:contextMenu.message"),
+        }
+        let profile_url = mutualzz_client::app_url::build_profile_url(&user.username);
+        profile_group.push(ContextMenuEntry::Item(
+            ContextItem::new(t("chat:contextMenu.copyProfileLink"), move |_window, cx| {
+                crate::components::copy_link::copy_link(&profile_url, cx)
+            })
+            .end_icon(IconName::Link, Weight::Fill),
+        ));
+
+        let in_same_voice_channel = {
+            let state = self.state.read(cx);
+            let current_channel_id = state
+                .voice
+                .target
+                .as_ref()
+                .map(|voice_target| voice_target.channel_id.as_str());
+            state.voice_states.get(&user_id).is_some_and(|voice_state| {
+                voice_state.channel_id.is_some()
+                    && voice_state.channel_id.as_deref() == current_channel_id
+            })
+        };
+        let (sharing_screen, watching_stream) = {
+            let video = &self.state.read(cx).voice.video;
+            (
+                !is_self && video.is_remote_screen_sharing(&user_id),
+                video.is_watching(&user_id),
+            )
+        };
+        let mut voice_group = Vec::new();
+        if !is_self && in_same_voice_channel {
+            voice_group.extend(self.user_voice_mix_entries(&user_id, false, cx));
+            if sharing_screen {
+                if watching_stream {
+                    let stop_user_id = user_id.clone();
+                    voice_group.push(ContextMenuEntry::Item(self.user_menu_item(
+                        &t("chat:voice.stopWatching"),
                         cx,
-                        move |chat, window, cx| {
-                            chat.handle_friend_action(
-                                FriendAction::Message,
-                                message_user.clone(),
-                                window,
+                        move |chat, _window, cx| chat.stop_watching_screen_share(&stop_user_id, cx),
+                    )));
+                    let mut stream_submenu = ContextSubmenu::new(t("chat:contextMenu.stream"));
+                    stream_submenu.arrow = (IconName::ArrowLeft, Weight::Regular);
+                    stream_submenu.elements = entries_as_elements(
+                        self.user_voice_mix_entries(&user_id, true, cx),
+                        "user-menu-stream",
+                    );
+                    voice_group.push(ContextMenuEntry::Submenu(stream_submenu));
+                } else {
+                    let watch_user_id = user_id.clone();
+                    voice_group.push(ContextMenuEntry::Item(self.user_menu_item(
+                        &t("chat:voice.watchStream"),
+                        cx,
+                        move |chat, _window, cx| {
+                            chat.watch_screen_share(
+                                &watch_user_id,
+                                super::voice::WatchSource::ContextMenu,
                                 cx,
                             )
                         },
-                    )
-                    .disabled(i_blocked_them || they_blocked_me),
-                ));
+                    )));
+                }
             }
+        }
+
+        let mut social_group = Vec::new();
+        let mut safety_group = Vec::new();
+        if !is_self {
             let invite_items = invitable_spaces
                 .iter()
                 .map(|(space_id, space_name)| {
@@ -520,41 +553,14 @@ impl ChatView {
                     })
                 })
                 .collect();
-            entries.push(ContextMenuEntry::Submenu(ContextSubmenu {
-                label: SharedString::from(t("chat:contextMenu.inviteToSpace")),
-                arrow: (IconName::ArrowLeft, Weight::Regular),
-                items: invite_items,
-                elements: Vec::new(),
-                disabled: i_blocked_them || they_blocked_me,
-                max_height: Some(INVITE_SUBMENU_MAX_HEIGHT),
-                empty_text: Some(SharedString::from(t("chat:contextMenu.noSpacesToInvite"))),
-                start_icon: None,
-                on_click: None,
-                divider_before: None,
-            }));
-            if let Some(channel_id) = dm_channel_id.clone() {
-                entries.push(ContextMenuEntry::Item(self.user_menu_item(
-                    &t("chat:contextMenu.closeDm"),
-                    cx,
-                    move |chat, window, cx| {
-                        chat.close_direct_message(channel_id.clone(), window, cx)
-                    },
-                )));
-            }
-            if let (true, Some(group_id)) = (can_remove_from_group, active_group_id) {
-                let removed_user = user_id.clone();
-                entries.push(ContextMenuEntry::Item(
-                    self.user_menu_item(
-                        &t("chat:contextMenu.removeFromGroup"),
-                        cx,
-                        move |chat, _window, cx| {
-                            chat.remove_group_recipient(group_id.clone(), removed_user.clone(), cx)
-                        },
-                    )
-                    .color(Color::Danger)
-                    .end_icon(IconName::UserMinus, Weight::Fill),
-                ));
-            }
+            let mut invite_submenu = ContextSubmenu::new(t("chat:contextMenu.inviteToSpace"));
+            invite_submenu.arrow = (IconName::ArrowLeft, Weight::Regular);
+            invite_submenu.items = invite_items;
+            invite_submenu.disabled = i_blocked_them || they_blocked_me;
+            invite_submenu.max_height = Some(INVITE_SUBMENU_MAX_HEIGHT);
+            invite_submenu.empty_text =
+                Some(SharedString::from(t("chat:contextMenu.noSpacesToInvite")));
+            social_group.push(ContextMenuEntry::Submenu(invite_submenu));
             let relationship_item =
                 |label: &str,
                  action: UserMenuAction,
@@ -570,7 +576,7 @@ impl ChatView {
                     )
                 };
             if !is_friend && !is_incoming && !is_outgoing {
-                entries.push(relationship_item(
+                social_group.push(relationship_item(
                     &t("auth:invite.addFriend"),
                     UserMenuAction::AddFriend,
                     i_blocked_them,
@@ -579,14 +585,14 @@ impl ChatView {
                 ));
             }
             if is_incoming {
-                entries.push(relationship_item(
+                social_group.push(relationship_item(
                     &t("chat:contextMenu.acceptFriendRequest"),
                     UserMenuAction::AcceptFriend,
                     i_blocked_them,
                     self,
                     cx,
                 ));
-                entries.push(relationship_item(
+                social_group.push(relationship_item(
                     &t("chat:contextMenu.declineFriendRequest"),
                     UserMenuAction::DeclineFriend,
                     i_blocked_them,
@@ -595,7 +601,7 @@ impl ChatView {
                 ));
             }
             if is_outgoing {
-                entries.push(relationship_item(
+                social_group.push(relationship_item(
                     &t("chat:contextMenu.cancelFriendRequest"),
                     UserMenuAction::DeclineFriend,
                     i_blocked_them,
@@ -604,7 +610,7 @@ impl ChatView {
                 ));
             }
             if is_friend {
-                entries.push(relationship_item(
+                social_group.push(relationship_item(
                     &t("chat:contextMenu.removeFriend"),
                     UserMenuAction::RemoveFriend,
                     i_blocked_them,
@@ -612,7 +618,30 @@ impl ChatView {
                     cx,
                 ));
             }
-            entries.push(if i_blocked_them {
+            if let Some(channel_id) = dm_channel_id.clone() {
+                social_group.push(ContextMenuEntry::Item(self.user_menu_item(
+                    &t("chat:contextMenu.closeDm"),
+                    cx,
+                    move |chat, window, cx| {
+                        chat.close_direct_message(channel_id.clone(), window, cx)
+                    },
+                )));
+            }
+            if let (true, Some(group_id)) = (can_remove_from_group, active_group_id) {
+                let removed_user = user_id.clone();
+                social_group.push(ContextMenuEntry::Item(
+                    self.user_menu_item(
+                        &t("chat:contextMenu.removeFromGroup"),
+                        cx,
+                        move |chat, _window, cx| {
+                            chat.remove_group_recipient(group_id.clone(), removed_user.clone(), cx)
+                        },
+                    )
+                    .color(Color::Danger)
+                    .end_icon(IconName::UserMinus, Weight::Fill),
+                ));
+            }
+            safety_group.push(if i_blocked_them {
                 relationship_item(
                     &t("chat:contextMenu.unblock"),
                     UserMenuAction::Unblock,
@@ -630,7 +659,7 @@ impl ChatView {
                 )
             });
             let reported_user = user_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            safety_group.push(ContextMenuEntry::Item(
                 self.user_menu_item(
                     &t("chat:contextMenu.reportUser"),
                     cx,
@@ -639,98 +668,87 @@ impl ChatView {
                 .color(Color::Danger)
                 .end_icon(IconName::Flag, Weight::Fill),
             ));
-            entries.push(ContextMenuEntry::Divider);
         }
-        if let Some(space_member) = target.space_member.as_ref()
-            && let Some(roles) = self.roles_submenu(&user_id, space_member, cx)
-        {
-            entries.push(ContextMenuEntry::Submenu(roles));
-        }
-        let in_same_voice_channel = {
-            let state = self.state.read(cx);
-            let current_channel_id = state
-                .voice
-                .target
-                .as_ref()
-                .map(|voice_target| voice_target.channel_id.as_str());
-            state.voice_states.get(&user_id).is_some_and(|voice_state| {
-                voice_state.channel_id.is_some()
-                    && voice_state.channel_id.as_deref() == current_channel_id
-            })
-        };
-        if !is_self && in_same_voice_channel {
-            entries.push(ContextMenuEntry::Divider);
-            entries.extend(self.user_voice_mix_entries(&user_id, false, cx));
-        }
-        let (sharing_screen, watching_stream) = {
-            let video = &self.state.read(cx).voice.video;
-            (
-                !is_self && video.is_remote_screen_sharing(&user_id),
-                video.is_watching(&user_id),
-            )
-        };
-        if sharing_screen && in_same_voice_channel {
-            entries.push(ContextMenuEntry::Divider);
-            if watching_stream {
-                let stop_user_id = user_id.clone();
-                entries.push(ContextMenuEntry::Item(self.user_menu_item(
-                    &t("chat:voice.stopWatching"),
+
+        let mut space_group = Vec::new();
+        if let Some(space_member) = target.space_member.as_ref() {
+            if !is_self
+                && member_permission(
+                    self,
+                    &user_id,
+                    space_member,
+                    PERMISSION_MANAGE_NICKNAMES,
                     cx,
-                    move |chat, _window, cx| chat.stop_watching_screen_share(&stop_user_id, cx),
-                )));
-                entries.extend(self.user_voice_mix_entries(&user_id, true, cx));
-            } else {
-                let watch_user_id = user_id.clone();
-                entries.push(ContextMenuEntry::Item(self.user_menu_item(
-                    &t("chat:voice.watchStream"),
+                )
+            {
+                let space_id = space_member.space_id.clone();
+                let nickname = space_member.nickname.clone();
+                let member_user = user.clone();
+                space_group.push(ContextMenuEntry::Item(self.user_menu_item(
+                    &t("space:spaceProfile.changeNickname"),
                     cx,
                     move |chat, _window, cx| {
-                        chat.watch_screen_share(
-                            &watch_user_id,
-                            super::voice::WatchSource::ContextMenu,
+                        chat.open_member_modal(
+                            MemberModal::Nickname {
+                                space_id: space_id.clone(),
+                                user: member_user.clone(),
+                                nickname: nickname.clone(),
+                            },
                             cx,
                         )
                     },
                 )));
             }
-        }
-        if let Some(space_member) = target.space_member.as_ref() {
-            entries.extend(self.voice_moderation_entries(&user_id, &space_member.space_id, cx));
-        }
-        if let Some(space_member) = target.space_member.as_ref()
-            && !is_self
-        {
-            for (permission, label, kick) in [
-                (PERMISSION_KICK_MEMBERS, "chat:contextMenu.kickMember", true),
-                (PERMISSION_BAN_MEMBERS, "chat:contextMenu.banMember", false),
-            ] {
-                if !member_permission(self, &user_id, space_member, permission, cx) {
-                    continue;
+            if let Some(roles) = self.roles_submenu(&user_id, space_member, cx) {
+                space_group.push(ContextMenuEntry::Submenu(roles));
+            }
+            let voice_moderation =
+                self.voice_moderation_entries(&user_id, &space_member.space_id, cx);
+            let mut member_moderation = Vec::new();
+            if !is_self {
+                for (permission, label, kick) in [
+                    (PERMISSION_KICK_MEMBERS, "chat:contextMenu.kickMember", true),
+                    (PERMISSION_BAN_MEMBERS, "chat:contextMenu.banMember", false),
+                ] {
+                    if !member_permission(self, &user_id, space_member, permission, cx) {
+                        continue;
+                    }
+                    let space_id = space_member.space_id.clone();
+                    let member_user = user.clone();
+                    member_moderation.push(ContextMenuEntry::Item(
+                        ContextItem::new(t_args(label, &[("username", &user.username)]), {
+                            let chat = cx.weak_entity();
+                            move |_window, cx| {
+                                let modal = if kick {
+                                    MemberModal::Kick {
+                                        space_id: space_id.clone(),
+                                        user: member_user.clone(),
+                                    }
+                                } else {
+                                    MemberModal::Ban {
+                                        space_id: space_id.clone(),
+                                        user: member_user.clone(),
+                                    }
+                                };
+                                let _ =
+                                    chat.update(cx, |chat, cx| chat.open_member_modal(modal, cx));
+                            }
+                        })
+                        .color(Color::Danger),
+                    ));
                 }
-                let space_id = space_member.space_id.clone();
-                let member_user = user.clone();
-                entries.push(ContextMenuEntry::Item(
-                    ContextItem::new(t_args(label, &[("username", &user.username)]), {
-                        let chat = cx.weak_entity();
-                        move |_window, cx| {
-                            let modal = if kick {
-                                MemberModal::Kick {
-                                    space_id: space_id.clone(),
-                                    user: member_user.clone(),
-                                }
-                            } else {
-                                MemberModal::Ban {
-                                    space_id: space_id.clone(),
-                                    user: member_user.clone(),
-                                }
-                            };
-                            let _ = chat.update(cx, |chat, cx| chat.open_member_modal(modal, cx));
-                        }
-                    })
-                    .color(Color::Danger),
-                ));
+            }
+            let moderation_entries = group_entries(vec![voice_moderation, member_moderation]);
+            if !moderation_entries.is_empty() {
+                let mut moderation_submenu = ContextSubmenu::new(t("chat:contextMenu.moderation"));
+                moderation_submenu.arrow = (IconName::ArrowLeft, Weight::Regular);
+                moderation_submenu.elements =
+                    entries_as_elements(moderation_entries, "user-menu-moderation");
+                space_group.push(ContextMenuEntry::Submenu(moderation_submenu));
             }
         }
+
+        let mut staff_group = Vec::new();
         let viewer_is_staff = self
             .state
             .read(cx)
@@ -739,8 +757,7 @@ impl ChatView {
             .is_some_and(mutualzz_client::staff::is_staff);
         if viewer_is_staff && !is_self {
             let staff_user_id = user_id.clone();
-            entries.push(ContextMenuEntry::Divider);
-            entries.push(ContextMenuEntry::Item(self.user_menu_item(
+            staff_group.push(ContextMenuEntry::Item(self.user_menu_item(
                 &t("chat:contextMenu.openInStaffPanel"),
                 cx,
                 move |chat, window, cx| {
@@ -754,6 +771,16 @@ impl ChatView {
                 },
             )));
         }
+
+        let entries = group_entries(vec![
+            read_group,
+            profile_group,
+            voice_group,
+            social_group,
+            space_group,
+            safety_group,
+            staff_group,
+        ]);
         (entries, unknown_membership)
     }
 
@@ -1251,6 +1278,7 @@ impl ChatView {
             start_icon: None,
             on_click: None,
             divider_before: None,
+            submenus: Vec::new(),
         })
     }
 

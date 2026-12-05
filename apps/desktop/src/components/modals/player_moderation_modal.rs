@@ -146,6 +146,11 @@ impl PlayerModerationModal {
                 },
             ));
         }
+        if self.target.action == PlayerModerationAction::Ban
+            && !results.iter().any(|result| result.ok)
+        {
+            lines.push(line(t("settings:minecraftBridge.banInGameLater"), muted));
+        }
         div()
             .flex()
             .flex_col()
@@ -161,6 +166,10 @@ impl Render for PlayerModerationModal {
         let danger = cx.theme().colors.danger;
         let is_ban = self.target.action == PlayerModerationAction::Ban;
         let name = self.target.minecraft_name.clone();
+        let in_game_ban_later = is_ban
+            && self.results.is_none()
+            && query_client::data::<BridgeDetail>(&bridge_key(&self.target.bridge_id), cx)
+                .is_some_and(|detail| detail.moderation_servers.is_empty());
         let small = |props: ButtonProps| ButtonProps {
             size: SizeValue::Size(Size::Sm),
             ..props
@@ -267,7 +276,15 @@ impl Render for PlayerModerationModal {
                                 } else {
                                     t("settings:minecraftBridge.kickDescription")
                                 }),
-                        ),
+                        )
+                        .when(in_game_ban_later, |column| {
+                            column.child(
+                                div()
+                                    .typography(TypographyLevel::BodySm)
+                                    .text_color(muted)
+                                    .child(t("settings:minecraftBridge.banInGameLater")),
+                            )
+                        }),
                 )
                 .child(body)
                 .when_some(self.error.clone(), |card, error| {

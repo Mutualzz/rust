@@ -1,5 +1,6 @@
 pub mod bridge_inventory_editing;
 pub mod bridge_inventory_modal;
+pub mod browse_fonts_modal;
 pub mod change_password;
 pub mod channel_action_confirm;
 pub mod confirm_dialog;
@@ -17,6 +18,7 @@ pub mod member_nickname_modal;
 pub mod modal_form;
 pub mod pick_time_modal;
 pub mod player_moderation_modal;
+pub mod publish_font_modal;
 pub mod report_content_modal;
 pub mod role_action_confirm;
 pub mod space_action_confirm;

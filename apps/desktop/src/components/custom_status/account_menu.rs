@@ -72,9 +72,17 @@ const STATUS_OPTIONS: [(&str, &str, Option<&str>); 4] = [
 pub struct AccountMenu {
     chat: WeakEntity<ChatView>,
     anchor: Bounds<Pixels>,
+    status_panel_open: bool,
+    current_row_hovered: bool,
+    status_panel_hovered: bool,
+    duration_panel_hovered: bool,
+    hovered_row: Option<&'static str>,
     hovered_status: Option<&'static str>,
     close_generation: usize,
+    current_row_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     row_bounds: Vec<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    status_panel_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    duration_panel_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl EventEmitter<AccountMenuClosed> for AccountMenu {}
@@ -84,8 +92,16 @@ impl AccountMenu {
         Self {
             chat,
             anchor,
+            status_panel_open: false,
+            current_row_hovered: false,
+            status_panel_hovered: false,
+            duration_panel_hovered: false,
+            hovered_row: None,
             hovered_status: None,
             close_generation: 0,
+            current_row_bounds: Rc::new(Cell::new(None)),
+            status_panel_bounds: Rc::new(Cell::new(None)),
+            duration_panel_bounds: Rc::new(Cell::new(None)),
             row_bounds: STATUS_OPTIONS
                 .iter()
                 .map(|_| Rc::new(Cell::new(None)))
@@ -97,16 +113,54 @@ impl AccountMenu {
         cx.emit(AccountMenuClosed);
     }
 
-    fn open_submenu(&mut self, status: &'static str, cx: &mut Context<Self>) {
-        self.close_generation += 1;
-        if self.hovered_status != Some(status) {
-            self.hovered_status = Some(status);
-            cx.notify();
+    fn set_current_row_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.current_row_hovered = hovered;
+        if hovered {
+            self.close_generation += 1;
+            if !self.status_panel_open {
+                self.status_panel_open = true;
+                cx.notify();
+            }
+        } else {
+            self.schedule_submenu_close(cx);
         }
     }
 
-    fn cancel_submenu_close(&mut self) {
-        self.close_generation += 1;
+    fn set_status_row_hovered(
+        &mut self,
+        status: &'static str,
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if hovered {
+            self.close_generation += 1;
+            self.hovered_row = Some(status);
+            if self.hovered_status != Some(status) {
+                self.hovered_status = Some(status);
+                self.duration_panel_hovered = false;
+                self.duration_panel_bounds.set(None);
+                cx.notify();
+            }
+        } else {
+            if self.hovered_row == Some(status) {
+                self.hovered_row = None;
+            }
+            self.schedule_submenu_close(cx);
+        }
+    }
+
+    fn set_status_panel_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.status_panel_hovered = hovered;
+        if !hovered {
+            self.schedule_submenu_close(cx);
+        }
+    }
+
+    fn set_duration_panel_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.duration_panel_hovered = hovered;
+        if !hovered {
+            self.schedule_submenu_close(cx);
+        }
     }
 
     fn schedule_submenu_close(&mut self, cx: &mut Context<Self>) {
@@ -116,12 +170,29 @@ impl AccountMenu {
             cx.background_executor().timer(SUBMENU_CLOSE_DELAY).await;
             let _ = menu.update(cx, |menu, cx| {
                 if menu.close_generation == generation {
-                    menu.hovered_status = None;
-                    cx.notify();
+                    menu.close_unhovered_panels(cx);
                 }
             });
         })
         .detach();
+    }
+
+    fn close_unhovered_panels(&mut self, cx: &mut Context<Self>) {
+        let keep_durations = self.duration_panel_hovered
+            || (self.hovered_row.is_some() && self.hovered_row == self.hovered_status);
+        if !keep_durations {
+            self.hovered_status = None;
+            self.duration_panel_hovered = false;
+            self.duration_panel_bounds.set(None);
+        }
+        let keep_status_panel =
+            keep_durations || self.status_panel_hovered || self.current_row_hovered;
+        if !keep_status_panel {
+            self.status_panel_open = false;
+            self.status_panel_hovered = false;
+            self.status_panel_bounds.set(None);
+        }
+        cx.notify();
     }
 
     fn choose(&mut self, status: &str, duration_ms: Option<i64>, cx: &mut Context<Self>) {
@@ -160,11 +231,7 @@ impl AccountMenu {
                         row.hover(move |style| style.bg(hover_background))
                     })
                     .on_hover(cx.listener(move |menu, hovered: &bool, _window, cx| {
-                        if *hovered {
-                            menu.open_submenu(status, cx);
-                        } else {
-                            menu.schedule_submenu_close(cx);
-                        }
+                        menu.set_status_row_hovered(status, *hovered, cx)
                     }))
                     .on_click(
                         cx.listener(move |menu, _event, _window, cx| menu.choose(status, None, cx)),
@@ -220,6 +287,117 @@ impl AccountMenu {
             .into_any_element()
     }
 
+    fn current_status_row(&self, current_status: &str, cx: &mut Context<Self>) -> AnyElement {
+        let (status, label, _description) = STATUS_OPTIONS
+            .iter()
+            .copied()
+            .find(|(option, _, _)| *option == current_status)
+            .unwrap_or(STATUS_OPTIONS[0]);
+        let theme = cx.theme().clone();
+        let hover_background = with_alpha(theme.colors.neutral, ROW_HOVER_ALPHA);
+        let surface = theme.colors.surface.solid();
+        let bounds_cell = self.current_row_bounds.clone();
+        div()
+            .on_children_prepainted(move |children_bounds, _window, _cx| {
+                bounds_cell.set(children_bounds.first().copied());
+            })
+            .child(
+                div()
+                    .id("account-current-status")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(1.0))
+                    .px(theme_spacing(1.0))
+                    .py(theme_spacing(0.5))
+                    .rounded(px(ROW_RADIUS))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover_background))
+                    .on_hover(cx.listener(|menu, hovered: &bool, _window, cx| {
+                        menu.set_current_row_hovered(*hovered, cx)
+                    }))
+                    .child(status_picker_badge(status, BADGE_SIZE, surface, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .typography(TypographyLevel::BodySm)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t(label)),
+                    )
+                    .child(
+                        Icon::new(IconName::CaretRight)
+                            .weight(Weight::Bold)
+                            .size(px(ARROW_SIZE))
+                            .color(theme.typography.colors.primary),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn status_panel(&self, current_status: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.status_panel_open {
+            return None;
+        }
+        let anchor = self.current_row_bounds.get()?;
+        let rows: Vec<AnyElement> = (0..STATUS_OPTIONS.len())
+            .map(|index| self.status_row(index, current_status, cx))
+            .collect();
+        let panel_bounds = self.status_panel_bounds.clone();
+        Some(
+            deferred(
+                anchored()
+                    .position(point(
+                        anchor.right() + theme_spacing(SUBMENU_SIDE_OFFSET),
+                        anchor.top() - theme_spacing(SUBMENU_TOP_OFFSET),
+                    ))
+                    .anchor(gpui::Anchor::TopLeft)
+                    .snap_to_window()
+                    .child(
+                        div()
+                            .on_children_prepainted(move |children_bounds, _window, _cx| {
+                                panel_bounds.set(children_bounds.first().copied());
+                            })
+                            .child(
+                                paper(
+                                    PaperProps {
+                                        variant: PaperVariant::Plain,
+                                        elevation: paper::embossed(
+                                            MENU_ELEVATION_EMBOSSED,
+                                            MENU_ELEVATION,
+                                        ),
+                                        surface_role: Some(SurfaceRole::Overlay(
+                                            OverlaySurfaceRole::Menu,
+                                        )),
+                                        ..PaperProps::default()
+                                    },
+                                    cx,
+                                )
+                                .id("account-status-panel")
+                                .transition_properties(
+                                    &[gpui::TransitionProperty::Background],
+                                    mutualzz_ui::QUICK_TRANSITION,
+                                    gpui::css_ease,
+                                )
+                                .on_hover(cx.listener(|menu, hovered: &bool, _window, cx| {
+                                    menu.set_status_panel_hovered(*hovered, cx)
+                                }))
+                                .flex_col()
+                                .gap(theme_spacing(0.5))
+                                .p(theme_spacing(2.0))
+                                .w(px(MENU_WIDTH))
+                                .rounded(px(MENU_RADIUS))
+                                .occlude()
+                                .child(mutualzz_ui::occluder())
+                                .children(rows),
+                            ),
+                    ),
+            )
+            .with_priority(SUBMENU_PRIORITY)
+            .into_any_element(),
+        )
+    }
+
     fn nav_item(
         &self,
         id: &'static str,
@@ -265,6 +443,7 @@ impl AccountMenu {
             .upgrade()
             .is_some_and(|chat| chat.read(cx).own_status(cx) == status);
         let primary_text = cx.theme().typography.colors.primary;
+        let panel_bounds = self.duration_panel_bounds.clone();
         let items: Vec<AnyElement> = STATUS_DURATION_OPTIONS
             .iter()
             .enumerate()
@@ -300,44 +479,51 @@ impl AccountMenu {
                     .anchor(gpui::Anchor::TopLeft)
                     .snap_to_window()
                     .child(
-                        paper(
-                            PaperProps {
-                                variant: PaperVariant::Plain,
-                                elevation: paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION),
-                                color: if active {
-                                    Color::Primary.into()
-                                } else {
-                                    Color::Neutral.into()
-                                },
-                                surface_role: Some(SurfaceRole::Overlay(OverlaySurfaceRole::Menu)),
-                                ..PaperProps::default()
-                            },
-                            cx,
-                        )
-                        .id("account-status-submenu")
-                        .transition_properties(
-                            &[gpui::TransitionProperty::Background],
-                            mutualzz_ui::QUICK_TRANSITION,
-                            gpui::css_ease,
-                        )
-                        .on_hover(cx.listener(|menu, hovered: &bool, _window, cx| {
-                            if *hovered {
-                                menu.cancel_submenu_close();
-                            } else {
-                                menu.schedule_submenu_close(cx);
-                            }
-                        }))
-                        .flex_col()
-                        .gap(theme_spacing(1.0))
-                        .p(theme_spacing(2.0))
-                        .min_w(px(SUBMENU_MIN_WIDTH))
-                        .rounded(px(MENU_RADIUS))
-                        .occlude()
-                        .child(mutualzz_ui::occluder())
-                        .children(items),
+                        div()
+                            .on_children_prepainted(move |children_bounds, _window, _cx| {
+                                panel_bounds.set(children_bounds.first().copied());
+                            })
+                            .child(
+                                paper(
+                                    PaperProps {
+                                        variant: PaperVariant::Plain,
+                                        elevation: paper::embossed(
+                                            MENU_ELEVATION_EMBOSSED,
+                                            MENU_ELEVATION,
+                                        ),
+                                        color: if active {
+                                            Color::Primary.into()
+                                        } else {
+                                            Color::Neutral.into()
+                                        },
+                                        surface_role: Some(SurfaceRole::Overlay(
+                                            OverlaySurfaceRole::Menu,
+                                        )),
+                                        ..PaperProps::default()
+                                    },
+                                    cx,
+                                )
+                                .id("account-status-submenu")
+                                .transition_properties(
+                                    &[gpui::TransitionProperty::Background],
+                                    mutualzz_ui::QUICK_TRANSITION,
+                                    gpui::css_ease,
+                                )
+                                .on_hover(cx.listener(|menu, hovered: &bool, _window, cx| {
+                                    menu.set_duration_panel_hovered(*hovered, cx)
+                                }))
+                                .flex_col()
+                                .gap(theme_spacing(1.0))
+                                .p(theme_spacing(2.0))
+                                .min_w(px(SUBMENU_MIN_WIDTH))
+                                .rounded(px(MENU_RADIUS))
+                                .occlude()
+                                .child(mutualzz_ui::occluder())
+                                .children(items),
+                            ),
                     ),
             )
-            .with_priority(SUBMENU_PRIORITY)
+            .with_priority(SUBMENU_PRIORITY + 1)
             .into_any_element(),
         )
     }
@@ -390,9 +576,8 @@ impl Render for AccountMenu {
             window,
             cx,
         );
-        let rows: Vec<AnyElement> = (0..STATUS_OPTIONS.len())
-            .map(|index| self.status_row(index, &status, cx))
-            .collect();
+        let current_status_row = self.current_status_row(&status, cx);
+        let status_panel = self.status_panel(&status, cx);
         let username = account.username.clone();
         let nav_items = vec![
             self.nav_item(
@@ -470,6 +655,10 @@ impl Render for AccountMenu {
         });
         let submenu = self.submenu(cx);
         let close_menu = menu.clone();
+        let open_panel_bounds = [
+            self.status_panel_bounds.clone(),
+            self.duration_panel_bounds.clone(),
+        ];
         let anchor = self.anchor;
         div()
             .child(
@@ -502,7 +691,14 @@ impl Render for AccountMenu {
                             .w(px(MENU_WIDTH))
                             .rounded(px(MENU_RADIUS))
                             .occlude()
-                            .on_mouse_down_out(move |_event, _window, cx| {
+                            .on_mouse_down_out(move |event: &gpui::MouseDownEvent, _window, cx| {
+                                if open_panel_bounds.iter().any(|bounds| {
+                                    bounds
+                                        .get()
+                                        .is_some_and(|bounds| bounds.contains(&event.position))
+                                }) {
+                                    return;
+                                }
                                 close_menu.update(cx, |menu, cx| menu.close(cx));
                             })
                             .child(mutualzz_ui::occluder())
@@ -530,7 +726,7 @@ impl Render for AccountMenu {
                                             )),
                                     ),
                             )
-                            .children(rows)
+                            .child(current_status_row)
                             .child(
                                 div()
                                     .my(px(NAV_DIVIDER_MARGIN))
@@ -552,6 +748,7 @@ impl Render for AccountMenu {
                 )
                 .with_priority(MENU_PRIORITY),
             )
+            .children(status_panel)
             .children(submenu)
             .into_any_element()
     }

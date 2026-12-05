@@ -1104,6 +1104,7 @@ fn open_favorite_menu(
         position,
         vec![
             ContextMenuEntry::Element(header),
+            ContextMenuEntry::Divider,
             ContextMenuEntry::Item(item),
         ],
         window,

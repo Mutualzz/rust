@@ -14,9 +14,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod bridges;
+mod changelogs;
+mod fonts;
 mod role_members;
 mod staff;
 mod support;
+pub mod theme_library;
 
 pub use support::NewSupportTicket;
 
@@ -1308,6 +1311,10 @@ impl RestClient {
         )
     }
 
+    pub fn font_url(&self, font_id: &str) -> String {
+        format!("{}/fonts/{font_id}", self.cdn_url)
+    }
+
     pub async fn game_icon(&self, name: &str) -> Result<Option<GameIcon>> {
         let response = self
             .http
@@ -2571,25 +2578,6 @@ impl RestClient {
             .send()
             .await?;
         read_json(response).await
-    }
-
-    pub async fn unseen_changelog(&self, version: &str) -> Result<Option<Changelog>> {
-        let url = reqwest::Url::parse_with_params(
-            &format!("{}/changelogs/unseen", self.base_url),
-            [("platform", "desktopRust"), ("version", version)],
-        )?;
-        let response = self.http.get(url).send().await?;
-        read_json(response).await
-    }
-
-    pub async fn ack_changelog(&self, changelog_id: &str) -> Result<()> {
-        let response = self
-            .http
-            .post(format!("{}/changelogs/{changelog_id}/ack", self.base_url))
-            .json(&serde_json::json!({}))
-            .send()
-            .await?;
-        ensure_success(response).await
     }
 
     pub async fn channel_pins(&self, channel_id: &str) -> Result<Vec<mutualzz_protocol::Message>> {

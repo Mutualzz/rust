@@ -211,7 +211,8 @@ impl ChatView {
         match route {
             AppRoute::Feed(tab) => Some(AppRoute::Feed(tab)),
             AppRoute::FeedPost(post_id) => Some(AppRoute::FeedPost(post_id)),
-            AppRoute::SpacesList
+            AppRoute::SpacesList => Some(resolve_mode_route(state, &memory, ModeKey::Spaces)),
+            AppRoute::Changelog(_)
             | AppRoute::DirectMessageJump { .. }
             | AppRoute::SpaceChannelJump { .. } => None,
             AppRoute::Friends => Some(AppRoute::Friends),
@@ -440,7 +441,7 @@ impl ChatView {
         match route {
             AppRoute::Feed(_)
             | AppRoute::FeedPost(_)
-            | AppRoute::SpacesList
+            | AppRoute::Changelog(_)
             | AppRoute::DirectMessageJump { .. }
             | AppRoute::SpaceChannelJump { .. }
             | AppRoute::Avatar(_)
@@ -470,6 +471,10 @@ impl ChatView {
                 self.most_recent_by_space
                     .insert(DMS_SPACE_KEY.to_owned(), channel_id.clone());
                 self.show_channel(channel_id, window, cx);
+            }
+            AppRoute::SpacesList => {
+                self.set_section(Section::SpacesList);
+                self.clear_open_channel(cx);
             }
             AppRoute::SpaceHome(space_id) => {
                 self.set_section(Section::Space(space_id.clone()));
@@ -548,6 +553,10 @@ impl ChatView {
                 message_id,
             } => {
                 self.open_channel_message(&channel_id, Some(message_id), true, window, cx);
+                return;
+            }
+            AppRoute::Changelog(changelog_id) => {
+                self.open_whats_new(Some(changelog_id), cx);
                 return;
             }
             route => route,

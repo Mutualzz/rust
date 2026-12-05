@@ -206,13 +206,13 @@ fn open_sticker_menu(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .typography(TypographyLevel::BodySm)
+                                .typography(TypographyLevel::LabelSm)
                                 .font_weight(FontWeight::BOLD)
                                 .child(name.clone()),
                         )
                         .child(
                             div()
-                                .typography(TypographyLevel::BodyXs)
+                                .typography(TypographyLevel::LabelXs)
                                 .text_color(muted)
                                 .child(detail.clone()),
                         ),
@@ -252,6 +252,7 @@ fn open_sticker_menu(
         position,
         vec![
             ContextMenuEntry::Element(header),
+            ContextMenuEntry::Divider,
             ContextMenuEntry::Item(item),
         ],
         window,

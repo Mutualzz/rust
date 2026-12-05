@@ -20,6 +20,7 @@ use crate::routes::authenticated::{
     MenuSpaceMember, SpaceMenuAnchor, UserMenuTarget, open_channel_menu, open_channel_message,
     open_space_menu, open_user_menu,
 };
+use crate::stores::query_client;
 use crate::stores::{client_state_store, link_resolver_store, post_store};
 
 const PILL_RADIUS: f32 = 4.0;
@@ -359,6 +360,47 @@ fn post_link(
     )
 }
 
+fn changelog_link(
+    id: SharedString,
+    changelog_id: &str,
+    interactive: bool,
+    rest: &RestClient,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    crate::components::changelog::ensure_changelog(rest, changelog_id, cx);
+    let label = query_client::data::<mutualzz_client::Changelog>(
+        &crate::components::changelog::changelog_key(changelog_id),
+        cx,
+    )
+    .map(|changelog| changelog.title.clone())
+    .unwrap_or_else(|| t("chat:mentions.changelog"));
+    let changelog_id = changelog_id.to_owned();
+    link_pill(
+        id,
+        LinkPill {
+            content: vec![
+                pill_icon(
+                    Icon::new(IconName::Sparkle).weight(Weight::Fill),
+                    PILL_ICON_SIZE,
+                ),
+                pill_text(label, cx.theme().typography.colors.primary),
+            ],
+            on_open: Some(Rc::new(move |window, cx| {
+                open_path(
+                    AppRoute::Changelog(changelog_id.clone()).to_path(),
+                    window,
+                    cx,
+                )
+            })),
+            on_context_menu: None,
+        },
+        interactive,
+        window,
+        cx,
+    )
+}
+
 fn profile_link(
     id: SharedString,
     username: &str,
@@ -461,6 +503,9 @@ pub fn app_link(
         ),
         ParsedAppUrl::Space { space_id } => space_link(id, space_id, interactive, rest, window, cx),
         ParsedAppUrl::Post { post_id } => post_link(id, post_id, interactive, rest, window, cx),
+        ParsedAppUrl::Changelog { changelog_id } => {
+            changelog_link(id, changelog_id, interactive, rest, window, cx)
+        }
         ParsedAppUrl::Profile { username, space_id } => profile_link(
             id,
             username,

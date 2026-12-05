@@ -77,7 +77,7 @@ impl ChatView {
         };
         let chat_mode = match self.selected_section {
             Section::DirectMessages => ModeKey::Dms,
-            Section::Space(_) => ModeKey::Spaces,
+            Section::SpacesList | Section::Space(_) => ModeKey::Spaces,
         };
         let chat_label = match chat_mode {
             ModeKey::Dms => t("space:sidebar.directMessages"),

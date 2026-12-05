@@ -388,6 +388,7 @@ impl OnboardingView {
             avatar_hash_override: None,
             pronouns_override: Some(draft.pronouns.clone()),
             view_switch: None,
+            roles: None,
         };
         let rest = self.rest.clone();
         mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {

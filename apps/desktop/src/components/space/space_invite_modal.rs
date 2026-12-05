@@ -95,6 +95,7 @@ pub enum SpaceInviteModalEvent {
         channel_id: Option<String>,
     },
     FriendInvite(String),
+    OpenDiscordImport,
 }
 
 pub struct SpaceInviteModal {
@@ -330,11 +331,12 @@ impl SpaceInviteModal {
             .into_any_element()
     }
 
-    fn switch_link(
+    fn footer_link(
         &self,
+        id: &'static str,
         prompt: &str,
         label: &str,
-        creating: bool,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let success = cx.theme().colors.success;
@@ -352,23 +354,52 @@ impl SpaceInviteModal {
             )
             .child(
                 div()
-                    .id(if creating {
-                        "switch-to-create"
-                    } else {
-                        "switch-to-join"
-                    })
+                    .id(id)
                     .typography(TypographyLevel::BodyMd)
                     .text_color(success)
                     .underline()
                     .when(pending, |link| link.opacity(0.5))
                     .when(!pending, |link| {
-                        link.cursor_pointer().on_click(cx.listener(
-                            move |modal, _event, _window, cx| modal.set_creating(creating, cx),
-                        ))
+                        link.cursor_pointer().on_click(
+                            cx.listener(move |modal, _event, _window, cx| on_click(modal, cx)),
+                        )
                     })
                     .child(label.to_owned()),
             )
             .into_any_element()
+    }
+
+    fn switch_link(&self, creating: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (id, prompt, label) = if creating {
+            (
+                "switch-to-create",
+                "auth:onboarding.joinSpace.preferCreate",
+                "auth:onboarding.joinSpace.backToCreating",
+            )
+        } else {
+            (
+                "switch-to-join",
+                "auth:onboarding.createSpace.alreadyHaveInvite",
+                "auth:onboarding.createSpace.backToJoin",
+            )
+        };
+        self.footer_link(
+            id,
+            &t(prompt),
+            &t(label),
+            move |modal, cx| modal.set_creating(creating, cx),
+            cx,
+        )
+    }
+
+    fn discord_import_link(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.footer_link(
+            "open-discord-import",
+            &t("auth:onboarding.discordImport.movingFromDiscord"),
+            &t("auth:onboarding.discordImport.importServer"),
+            |_modal, cx| cx.emit(SpaceInviteModalEvent::OpenDiscordImport),
+            cx,
+        )
     }
 
     fn render_join(&mut self, breakpoint: Breakpoint, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -433,12 +464,8 @@ impl SpaceInviteModal {
                     .on_click(cx.listener(|modal, _event, _window, cx| modal.join(cx))),
                 )
                 .into_any_element(),
-            self.switch_link(
-                &t("auth:onboarding.joinSpace.preferCreate"),
-                &t("auth:onboarding.joinSpace.backToCreating"),
-                true,
-                cx,
-            ),
+            self.switch_link(true, cx),
+            self.discord_import_link(cx),
         ]
     }
 
@@ -584,12 +611,8 @@ impl SpaceInviteModal {
                 .into_any_element(),
         ];
         if !self.create_only {
-            children.push(self.switch_link(
-                &t("auth:onboarding.createSpace.alreadyHaveInvite"),
-                &t("auth:onboarding.createSpace.backToJoin"),
-                false,
-                cx,
-            ));
+            children.push(self.switch_link(false, cx));
+            children.push(self.discord_import_link(cx));
         }
         children
     }

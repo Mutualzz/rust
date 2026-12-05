@@ -329,8 +329,9 @@ impl Render for BridgeInventoryModal {
                 )
             })
             .collect();
-        let delete_action =
-            matches!(self.target, BridgeInventoryTarget::Player { .. }) && !inventories.is_empty();
+        let delete_action = matches!(self.target, BridgeInventoryTarget::Player { .. })
+            && !live
+            && !inventories.is_empty();
         let confirming = self.confirming;
         let weak = cx.weak_entity();
         let on_close: mutualzz_ui::ModalCloseHandler = Rc::new(move |_window, cx| {

@@ -4,6 +4,7 @@ pub mod applications;
 pub mod auth;
 pub mod avatar;
 pub mod bridges;
+pub mod changelogs;
 pub mod channel_order;
 pub mod channel_overwrites;
 pub mod channel_suggestions;
@@ -77,6 +78,7 @@ pub use preferences::{
     PRIVACY_OPTIONS, PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS,
     favorite_emoji_key, parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
 };
+pub use rest::theme_library::{THEME_LIBRARY_PAGE_SIZE, ThemeLibraryPage};
 pub use rest::{
     AvatarFile, Changelog, CreateChannelRequest, DefaultAvatarVersion, FriendRequestError,
     GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, LoginOutcome, MeSession,

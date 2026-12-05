@@ -6,10 +6,10 @@ use gpui::{
 use mutualzz_ui_core::{hex, with_alpha};
 
 const DIAGONAL: f32 = std::f32::consts::FRAC_1_SQRT_2;
-const GLOW_ALPHA: u8 = 80;
 const SHADOW_ALPHA: u8 = 70;
 const SHADOW_OFFSET: f32 = 2.0;
 const OUTLINE_WIDTH: f32 = 1.0;
+const SAME_COLOR_DISTANCE: f32 = 0.02;
 const SHINE_PEAK_ALPHA: f32 = 0.85;
 const SHINE_HALF_WIDTH: f32 = 0.2;
 const SHIMMER_DURATION: Duration = Duration::from_millis(2800);
@@ -17,7 +17,7 @@ const RAINBOW_DURATION: Duration = Duration::from_millis(4000);
 const RAINBOW_STOPS: [&str; 7] = [
     "#ff4d4d", "#ffb84d", "#fff34d", "#4dff88", "#4dc3ff", "#b84dff", "#ff4d4d",
 ];
-const GLOW_DEVIATION: f32 = 4.0;
+const GLOW_DEVIATIONS: [f32; 2] = [2.0, 6.0];
 const NEON_DEVIATIONS: [f32; 3] = [2.0, 6.0, 14.0];
 const NEON_STAGE_OPACITY: [f32; 3] = [0.94, 0.94, 0.65];
 const RING_DIRECTIONS: [(f32, f32); 8] = [
@@ -130,13 +130,21 @@ impl EffectPaint {
                 let offset = animation_fraction(self.animating(), SHIMMER_DURATION)
                     .map_or(0.0, |fraction| -2.0 + 3.0 * fraction);
                 let intensity = shine_intensity(position, offset);
-                Some(mix(
-                    self.base_text_color,
-                    hsla(0.0, 0.0, 1.0, 1.0),
-                    intensity,
-                ))
+                Some(mix(self.base_text_color, self.shine_color(), intensity))
             }
             _ => None,
+        }
+    }
+
+    pub fn shine_color(&self) -> Hsla {
+        let effect = self.effect_color.to_rgb();
+        let base = self.base_text_color.to_rgb();
+        let channel_distance =
+            (effect.r - base.r).abs() + (effect.g - base.g).abs() + (effect.b - base.b).abs();
+        if channel_distance < SAME_COLOR_DISTANCE {
+            hsla(0.0, 0.0, 1.0, 1.0)
+        } else {
+            self.effect_color
         }
     }
 
@@ -160,11 +168,16 @@ impl EffectPaint {
                 0.0,
                 with_alpha(self.effect_color, SHADOW_ALPHA),
             )],
-            TextEffectKind::Glow => vec![drop_shadow(
-                0.0,
-                GLOW_DEVIATION,
-                with_alpha(self.effect_color, GLOW_ALPHA),
-            )],
+            TextEffectKind::Glow => chained_deviations(&GLOW_DEVIATIONS)
+                .into_iter()
+                .map(|(deviation, stage)| {
+                    drop_shadow(
+                        0.0,
+                        deviation,
+                        self.effect_color.opacity(NEON_STAGE_OPACITY[stage]),
+                    )
+                })
+                .collect(),
             TextEffectKind::Neon => chained_deviations(&NEON_DEVIATIONS)
                 .into_iter()
                 .map(|(deviation, stage)| {
@@ -300,6 +313,39 @@ mod tests {
             drop_shadow(0.0, 14.0, hsla(0.0, 0.0, 1.0, 1.0)).blur,
             px(28.0)
         );
+    }
+
+    #[test]
+    fn shine_uses_the_effect_color_unless_it_matches_the_text() {
+        let white = hsla(0.0, 0.0, 1.0, 1.0);
+        let primary = hex("#7c5cff");
+        let paint = |effect_color, base_text_color| EffectPaint {
+            kind: TextEffectKind::Shimmer,
+            effect_color,
+            base_text_color,
+            reduced_motion: false,
+            hovered_since: None,
+        };
+        assert_eq!(paint(primary, white).shine_color(), primary);
+        assert_eq!(paint(primary, primary).shine_color(), white);
+    }
+
+    #[test]
+    fn glow_is_two_chained_drop_shadows() {
+        let paint = EffectPaint {
+            kind: TextEffectKind::Glow,
+            effect_color: hex("#7c5cff"),
+            base_text_color: hsla(0.0, 0.0, 1.0, 1.0),
+            reduced_motion: false,
+            hovered_since: None,
+        };
+        let blurs: Vec<f32> = paint
+            .text_shadows()
+            .iter()
+            .map(|shadow| f32::from(shadow.blur))
+            .collect();
+        assert_eq!(blurs.len(), 3);
+        assert!((blurs[2] - 2.0 * 40f32.sqrt()).abs() < 0.01);
     }
 
     #[test]

@@ -89,7 +89,10 @@ impl ModalFormState {
             let _ = form.update(cx, |form, cx| {
                 form.pending = false;
                 match result {
-                    Ok(()) => on_done(cx),
+                    Ok(()) => {
+                        form.error = None;
+                        on_done(cx);
+                    }
                     Err(error) => form.apply_error(&error, error_mode),
                 }
                 cx.notify();

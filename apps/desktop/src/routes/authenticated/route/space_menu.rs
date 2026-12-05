@@ -7,7 +7,7 @@ use mutualzz_client::permissions::{PERMISSION_CREATE_INVITES, has_permission};
 
 use super::*;
 use crate::components::context_item::ContextItem;
-use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu};
+use crate::components::context_menu::{ContextMenuEntry, ContextSubmenu, group_entries};
 use crate::components::modals::space_action_confirm::SpaceConfirmAction;
 use crate::components::space::space_invite_to_space_modal::SpaceInviteToSpaceModal;
 use mutualzz_ui_core::Color;
@@ -212,23 +212,23 @@ impl ChatView {
                 .get(channel_id)
                 .is_some_and(|channel| state.channel_unread(channel).is_unread)
         });
-        let mut entries = Vec::new();
+        let mut read_group = Vec::new();
         if from_sidebar {
             let read_ids = channel_ids.clone();
             let chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            read_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.markAsRead"), move |_window, cx| {
                     let read_ids = read_ids.clone();
                     let _ = chat.update(cx, |chat, cx| chat.mark_space_read(read_ids, cx));
                 })
                 .disabled(!has_unread),
             ));
-            entries.push(ContextMenuEntry::Divider);
         }
+        let mut member_group = Vec::new();
         if can_invite {
             let invite_space = space_id.clone();
             let chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            member_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.inviteToSpace"), move |_window, cx| {
                     let invite_space = invite_space.clone();
                     let _ = chat.update(cx, |chat, cx| {
@@ -238,29 +238,10 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
-        let space_url = mutualzz_client::app_url::build_space_url(&space_id);
-        entries.push(ContextMenuEntry::Item(
-            ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
-                crate::components::copy_link::copy_link(&space_url, cx);
-            })
-            .end_icon(IconName::Link, Weight::Bold),
-        ));
-        if let Some(vanity_code) = vanity_code {
-            entries.push(ContextMenuEntry::Item(
-                ContextItem::new(t("space:vanity.copyLink"), move |_window, cx| {
-                    crate::components::invite_table::copy_invite_url(&vanity_code, cx);
-                    crate::components::toast::show_success(
-                        t("space:invites.copiedToClipboard"),
-                        cx,
-                    );
-                })
-                .end_icon(IconName::Link, Weight::Bold),
-            ));
-        }
         if is_member {
             let profile_space = space_id.clone();
             let chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(ContextItem::new(
+            member_group.push(ContextMenuEntry::Item(ContextItem::new(
                 t("space:spaceProfile.menuEdit"),
                 move |window, cx| {
                     let profile_space = profile_space.clone();
@@ -276,12 +257,37 @@ impl ChatView {
                 },
             )));
         }
-        entries.extend(self.space_notification_entries(&space_id, cx));
-        entries.extend(self.space_settings_entries(&space_id, cx));
+        let mut settings_group = self.space_notification_entries(&space_id, cx);
+        if let Some(settings_submenu) = self.space_settings_submenu(&space_id, cx) {
+            settings_group.push(ContextMenuEntry::Submenu(settings_submenu));
+        }
+        let space_url = mutualzz_client::app_url::build_space_url(&space_id);
+        let mut copy_items = vec![
+            ContextItem::new(t("chat:contextMenu.copyLink"), move |_window, cx| {
+                crate::components::copy_link::copy_link(&space_url, cx);
+            })
+            .end_icon(IconName::Link, Weight::Bold),
+        ];
+        if let Some(vanity_code) = vanity_code {
+            copy_items.push(
+                ContextItem::new(t("space:vanity.copyLink"), move |_window, cx| {
+                    crate::components::invite_table::copy_invite_url(&vanity_code, cx);
+                    crate::components::toast::show_success(
+                        t("space:invites.copiedToClipboard"),
+                        cx,
+                    );
+                })
+                .end_icon(IconName::Link, Weight::Bold),
+            );
+        }
+        let mut copy_submenu = ContextSubmenu::new(t("chat:actions.copy"));
+        copy_submenu.items = copy_items;
+        let copy_group = vec![ContextMenuEntry::Submenu(copy_submenu)];
+        let mut danger_group = Vec::new();
         if !is_owner {
             let report_space = space_id.clone();
             let report_chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            danger_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.reportSpace"), move |_window, cx| {
                     let report_space = report_space.clone();
                     let _ = report_chat.update(cx, |chat, cx| {
@@ -298,7 +304,7 @@ impl ChatView {
             ));
             let leave_chat = cx.weak_entity();
             let leave_space = space_id.clone();
-            entries.push(ContextMenuEntry::Item(
+            danger_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.leaveSpace"), move |_window, cx| {
                     let leave_space = leave_space.clone();
                     let _ = leave_chat.update(cx, |chat, cx| {
@@ -309,6 +315,13 @@ impl ChatView {
                 .end_icon(IconName::DoorOpen, Weight::Regular),
             ));
         }
+        let entries = group_entries(vec![
+            read_group,
+            member_group,
+            settings_group,
+            copy_group,
+            danger_group,
+        ]);
         let elevation = crate::components::paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION);
         let position = match anchor {
             SpaceMenuAnchor::Mouse(position) => position,
@@ -322,17 +335,19 @@ impl ChatView {
         });
     }
 
-    fn space_settings_entries(
+    fn space_settings_submenu(
         &self,
         space_id: &str,
         cx: &mut Context<Self>,
-    ) -> Vec<ContextMenuEntry> {
+    ) -> Option<ContextSubmenu> {
         use crate::components::space_settings::space_settings_categories::space_settings_categories;
         let permissions = self.state.read(cx).own_space_permissions(space_id);
-        space_settings_categories(permissions)
+        let categories = space_settings_categories(permissions);
+        let first_page = categories.first()?.pages.first()?.id;
+        let category_submenus = categories
             .into_iter()
             .map(|category| {
-                let first_page = category.pages[0].id;
+                let category_first_page = category.pages[0].id;
                 let items = category
                     .pages
                     .iter()
@@ -354,32 +369,34 @@ impl ChatView {
                         .end_icon(page.icon, Weight::Fill)
                     })
                     .collect();
-                let chat = cx.weak_entity();
-                let category_space = space_id.to_owned();
-                ContextMenuEntry::Submenu(ContextSubmenu {
-                    label: category.title_key.map(t).unwrap_or_default().into(),
-                    arrow: (IconName::ArrowRight, Weight::Fill),
-                    items,
-                    elements: Vec::new(),
-                    disabled: false,
-                    max_height: None,
-                    empty_text: None,
-                    start_icon: None,
-                    on_click: Some(Rc::new(move |window, cx| {
-                        let space_id = category_space.clone();
-                        let _ = chat.update(cx, |chat, cx| {
-                            chat.show_space_settings(
-                                space_id,
-                                Some(first_page.to_owned()),
-                                window,
-                                cx,
-                            )
-                        });
-                    })),
-                    divider_before: None,
-                })
+                let mut category_submenu =
+                    ContextSubmenu::new(category.title_key.map(t).unwrap_or_default());
+                category_submenu.items = items;
+                category_submenu.on_click =
+                    Some(self.open_space_settings_action(space_id, category_first_page, cx));
+                category_submenu
             })
-            .collect()
+            .collect();
+        let mut settings_submenu = ContextSubmenu::new(t("space:menu.spaceSettings"));
+        settings_submenu.submenus = category_submenus;
+        settings_submenu.on_click = Some(self.open_space_settings_action(space_id, first_page, cx));
+        Some(settings_submenu)
+    }
+
+    fn open_space_settings_action(
+        &self,
+        space_id: &str,
+        page_id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> crate::components::context_item::ContextItemAction {
+        let chat = cx.weak_entity();
+        let space_id = space_id.to_owned();
+        Rc::new(move |window, cx| {
+            let space_id = space_id.clone();
+            let _ = chat.update(cx, |chat, cx| {
+                chat.show_space_settings(space_id, Some(page_id.to_owned()), window, cx)
+            });
+        })
     }
 
     fn space_notification_entries(
@@ -469,6 +486,7 @@ impl ChatView {
                     });
                 })),
                 divider_before: None,
+                submenus: Vec::new(),
             }));
         }
         let settings_items = vec![
@@ -514,8 +532,8 @@ impl ChatView {
             start_icon: None,
             on_click: None,
             divider_before: Some(3),
+            submenus: Vec::new(),
         }));
-        entries.push(ContextMenuEntry::Divider);
         entries
     }
 
@@ -656,6 +674,10 @@ impl ChatView {
                         }
                     }
                     SpaceInviteModalEvent::FriendInvite(code) => chat.open_invite(code.clone(), cx),
+                    SpaceInviteModalEvent::OpenDiscordImport => {
+                        chat.user_settings_initial_address = "connections/discord-import";
+                        chat.user_settings_open = true;
+                    }
                 }
                 chat.space_invite_create = None;
                 cx.notify();
@@ -790,14 +812,16 @@ impl ChatView {
                 == state.current_user.as_ref().map(|user| user.id.as_str());
         let has_read_state = state.read_states.contains_key(&channel_id);
         let pending = self.group_dm_pending;
-        let mut entries = Vec::new();
-        if has_read_state {
-            entries.extend(self.read_state_entries(&channel_id, cx));
-        }
+        let read_group = if has_read_state {
+            self.read_state_entries(&channel_id, cx)
+        } else {
+            Vec::new()
+        };
+        let mut manage_group = Vec::new();
         if is_owner {
             let edit_channel = channel_id.clone();
             let edit_chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            manage_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.editGroup"), move |window, cx| {
                     let edit_channel = edit_channel.clone();
                     let _ = edit_chat.update(cx, |chat, cx| {
@@ -809,7 +833,7 @@ impl ChatView {
         }
         let leave_channel = channel_id.clone();
         let leave_chat = cx.weak_entity();
-        entries.push(ContextMenuEntry::Item(
+        let mut danger_group = vec![ContextMenuEntry::Item(
             ContextItem::new(t("chat:contextMenu.leaveGroup"), move |window, cx| {
                 let leave_channel = leave_channel.clone();
                 let _ = leave_chat.update(cx, |chat, cx| {
@@ -817,12 +841,13 @@ impl ChatView {
                 });
             })
             .disabled(pending)
+            .color(Color::Danger)
             .end_icon(IconName::SignOut, Weight::Fill),
-        ));
+        )];
         if is_owner {
             let delete_channel = channel_id.clone();
             let delete_chat = cx.weak_entity();
-            entries.push(ContextMenuEntry::Item(
+            danger_group.push(ContextMenuEntry::Item(
                 ContextItem::new(t("chat:contextMenu.deleteGroup"), move |window, cx| {
                     let delete_channel = delete_channel.clone();
                     let _ = delete_chat.update(cx, |chat, cx| {
@@ -834,6 +859,7 @@ impl ChatView {
                 .end_icon(IconName::Trash, Weight::Fill),
             ));
         }
+        let entries = group_entries(vec![read_group, manage_group, danger_group]);
         let elevation = crate::components::paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION);
         self.space_menu.update(cx, |menu, cx| {
             menu.show(position, elevation, entries, window, cx)

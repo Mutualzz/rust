@@ -215,6 +215,12 @@ pub fn data<'app, T: 'static>(key: &QueryKey, cx: &'app App) -> Option<&'app T> 
         .data_ref::<T>(key, Instant::now())
 }
 
+pub fn data_with_prefix<'app, T: 'static>(prefix: &[&str], cx: &'app App) -> Vec<&'app T> {
+    cx.global::<QueryClient>()
+        .cache
+        .data_with_prefix::<T>(prefix)
+}
+
 pub fn state(key: &QueryKey, cx: &App) -> QueryState {
     cx.global::<QueryClient>().cache.state(key)
 }

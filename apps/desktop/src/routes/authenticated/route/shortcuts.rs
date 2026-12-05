@@ -117,7 +117,7 @@ impl ChatView {
         let active_channel_id = self.selected_channel_id.clone();
         let active_space_id = match &self.selected_section {
             Section::Space(space_id) => Some(space_id.clone()),
-            Section::DirectMessages => None,
+            Section::DirectMessages | Section::SpacesList => None,
         };
         let switcher = cx.new(|cx| {
             QuickSwitcher::new(client_state, rest, active_channel_id, active_space_id, cx)

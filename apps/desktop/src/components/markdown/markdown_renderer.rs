@@ -527,8 +527,8 @@ impl<'a, 'b> Flow<'a, 'b> {
                     let theme = cx.theme();
                     let paint = EffectPaint {
                         kind,
-                        effect_color: theme.colors.primary,
-                        base_text_color: theme.typography.colors.primary,
+                        effect_color: style.color.unwrap_or(theme.colors.primary),
+                        base_text_color: style.color.unwrap_or(theme.typography.colors.primary),
                         reduced_motion: mutualzz_ui::reduced_motion(),
                         hovered_since: hover.read(cx).since,
                     };
