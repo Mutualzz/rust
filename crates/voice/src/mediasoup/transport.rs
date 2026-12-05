@@ -179,6 +179,17 @@ impl Transport {
         }
     }
 
+    pub async fn set_degradation_preference(
+        &self,
+        producer: &Producer,
+        preference: libwebrtc::rtp_parameters::DegradationPreference,
+    ) -> HandlerResult<()> {
+        self.handler
+            .lock()
+            .await
+            .set_degradation_preference(&producer.local_id, preference)
+    }
+
     pub async fn close_producer(&self, producer: &Producer) -> HandlerResult<()> {
         self.handler
             .lock()

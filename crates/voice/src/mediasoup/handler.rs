@@ -6,7 +6,9 @@ use libwebrtc::MediaType;
 use libwebrtc::media_stream_track::MediaStreamTrack;
 use libwebrtc::peer_connection::{AnswerOptions, OfferOptions, PeerConnection};
 use libwebrtc::peer_connection_factory::{IceServer, PeerConnectionFactory, RtcConfiguration};
-use libwebrtc::rtp_parameters::RtpEncodingParameters as NativeEncodingParameters;
+use libwebrtc::rtp_parameters::{
+    DegradationPreference, RtpEncodingParameters as NativeEncodingParameters,
+};
 use libwebrtc::rtp_transceiver::{RtpTransceiver, RtpTransceiverDirection, RtpTransceiverInit};
 use libwebrtc::session_description::{SdpType, SessionDescription};
 use serde_json::Value;
@@ -434,6 +436,22 @@ impl Handler {
             rtp_parameters: sending_rtp_parameters,
             transceiver,
         })
+    }
+
+    pub fn set_degradation_preference(
+        &self,
+        local_id: &str,
+        preference: DegradationPreference,
+    ) -> HandlerResult<()> {
+        let transceiver = self
+            .transceivers
+            .get(local_id)
+            .ok_or_else(|| HandlerError::NotFound("associated RTCRtpTransceiver".to_owned()))?;
+        let sender = transceiver.sender();
+        let mut parameters = sender.parameters();
+        parameters.set_degradation_preference(preference);
+        sender.set_parameters(parameters)?;
+        Ok(())
     }
 
     pub async fn stop_sending(&mut self, local_id: &str) -> HandlerResult<()> {

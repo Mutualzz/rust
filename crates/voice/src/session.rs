@@ -1056,6 +1056,16 @@ impl VoiceSession {
             let _ = self.inner.send_transport.close_producer(&producer).await;
             return Ok(false);
         }
+        if quality != "720p15" {
+            let _ = self
+                .inner
+                .send_transport
+                .set_degradation_preference(
+                    &producer,
+                    libwebrtc::rtp_parameters::DegradationPreference::MaintainFramerate,
+                )
+                .await;
+        }
         let producer_id = producer.id.clone();
         if let Ok(mut feeds) = self.inner.video_feeds.lock() {
             feeds.insert(producer_id.clone(), capture.preview());
