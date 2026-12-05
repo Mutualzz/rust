@@ -362,10 +362,23 @@ impl RestClient {
     }
 
     pub async fn staff_publish_changelog(&self, draft: &ChangelogDraft) -> Result<Changelog> {
+        let mut form = reqwest::multipart::Form::new();
+        for (name, value) in draft.publish_fields() {
+            form = form.text(name, value);
+        }
+        if let Some(path) = &draft.image_path {
+            let image = crate::theme_creator::background_file(path)?;
+            form = form.part(
+                "image",
+                reqwest::multipart::Part::bytes(image.bytes)
+                    .file_name(image.filename)
+                    .mime_str(&image.content_type)?,
+            );
+        }
         let response = self
             .http
             .post(format!("{}/staff/changelogs", self.base_url))
-            .json(&draft.publish_body())
+            .multipart(form)
             .send()
             .await?;
         read_json(response).await

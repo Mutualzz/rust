@@ -1,21 +1,17 @@
-use mutualzz_i18n::t_args;
+use std::path::PathBuf;
 
-use super::{DATE_TIME_FORMAT, format_staff_date};
+use mutualzz_i18n::t;
+
 use crate::Changelog;
 
 pub const CHANGELOG_PAGE_LIMIT: usize = 25;
 pub const PREVIEW_CHANGELOG_ID: &str = "changelog-preview";
-const PREVIEW_TITLE: &str = "What’s new in this release";
-const PREVIEW_BODY: &str =
-    "## Highlights\n- Something shiny\n- Something fixed\n\nThanks for updating!";
-const PREVIEW_DESKTOP_VERSION: &str = "6.26.0";
-const PREVIEW_DESKTOP_RUST_VERSION: &str = "7.0.0";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChangelogDraft {
     pub title: String,
     pub body: String,
-    pub image_url: String,
+    pub image_path: Option<PathBuf>,
     pub desktop_version: String,
     pub desktop_rust_version: String,
     pub mobile_version: String,
@@ -36,70 +32,34 @@ impl ChangelogDraft {
         trimmed(&self.title).is_some() && trimmed(&self.body).is_some() && self.has_version()
     }
 
-    pub fn publish_body(&self) -> serde_json::Value {
-        serde_json::json!({
-            "title": self.title.trim(),
-            "body": self.body.trim(),
-            "imageUrl": trimmed(&self.image_url),
-            "desktopVersion": trimmed(&self.desktop_version),
-            "desktopRustVersion": trimmed(&self.desktop_rust_version),
-            "mobileVersion": trimmed(&self.mobile_version),
-        })
+    pub fn publish_fields(&self) -> Vec<(&'static str, String)> {
+        [
+            ("title", trimmed(&self.title)),
+            ("body", trimmed(&self.body)),
+            ("desktopVersion", trimmed(&self.desktop_version)),
+            ("desktopRustVersion", trimmed(&self.desktop_rust_version)),
+            ("mobileVersion", trimmed(&self.mobile_version)),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name, value)))
+        .collect()
     }
 
     pub fn preview(&self, now_iso: String) -> Changelog {
         Changelog {
             id: PREVIEW_CHANGELOG_ID.to_owned(),
-            title: trimmed(&self.title).unwrap_or_else(|| PREVIEW_TITLE.to_owned()),
-            body: trimmed(&self.body).unwrap_or_else(|| PREVIEW_BODY.to_owned()),
-            image_url: trimmed(&self.image_url),
-            desktop_version: Some(
-                trimmed(&self.desktop_version)
-                    .unwrap_or_else(|| PREVIEW_DESKTOP_VERSION.to_owned()),
-            ),
-            desktop_rust_version: Some(
-                trimmed(&self.desktop_rust_version)
-                    .unwrap_or_else(|| PREVIEW_DESKTOP_RUST_VERSION.to_owned()),
-            ),
+            title: trimmed(&self.title).unwrap_or_else(|| t("staff:changelogs.titlePlaceholder")),
+            body: trimmed(&self.body).unwrap_or_else(|| t("staff:changelogs.bodyPlaceholder")),
+            image_url: self
+                .image_path
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            desktop_version: trimmed(&self.desktop_version),
+            desktop_rust_version: trimmed(&self.desktop_rust_version),
             mobile_version: trimmed(&self.mobile_version),
             published_at: now_iso,
         }
     }
-}
-
-pub fn changelog_meta_line(changelog: &Changelog) -> String {
-    let mut line = format_staff_date(&changelog.published_at, DATE_TIME_FORMAT);
-    if let Some(version) = changelog
-        .desktop_version
-        .as_deref()
-        .filter(|version| !version.is_empty())
-    {
-        line.push_str(" · ");
-        line.push_str(&t_args(
-            "staff:changelogs.desktop",
-            &[("version", &version)],
-        ));
-    }
-    if let Some(version) = changelog
-        .desktop_rust_version
-        .as_deref()
-        .filter(|version| !version.is_empty())
-    {
-        line.push_str(" · ");
-        line.push_str(&t_args(
-            "staff:changelogs.desktopRust",
-            &[("version", &version)],
-        ));
-    }
-    if let Some(version) = changelog
-        .mobile_version
-        .as_deref()
-        .filter(|version| !version.is_empty())
-    {
-        line.push_str(" · ");
-        line.push_str(&t_args("staff:changelogs.mobile", &[("version", &version)]));
-    }
-    line
 }
 
 pub fn next_changelog_page_before(page: &[Changelog]) -> Option<String> {
@@ -130,35 +90,34 @@ mod tests {
     }
 
     #[test]
-    fn publish_body_sends_null_for_empty_optional_fields() {
+    fn publish_fields_leave_out_empty_values() {
         let draft = ChangelogDraft {
             title: " Title ".to_owned(),
             body: "Body".to_owned(),
             desktop_version: "6.0.0".to_owned(),
             ..ChangelogDraft::default()
         };
-        let body = draft.publish_body();
-        assert_eq!(body["title"], "Title");
-        assert_eq!(body["desktopVersion"], "6.0.0");
-        assert!(body["imageUrl"].is_null());
-        assert!(body["mobileVersion"].is_null());
-        assert!(body["desktopRustVersion"].is_null());
+        assert_eq!(
+            draft.publish_fields(),
+            vec![
+                ("title", "Title".to_owned()),
+                ("body", "Body".to_owned()),
+                ("desktopVersion", "6.0.0".to_owned()),
+            ]
+        );
     }
 
     #[test]
-    fn preview_fills_in_placeholder_content() {
-        let preview = ChangelogDraft::default().preview("2025-01-01T00:00:00Z".to_owned());
+    fn preview_shows_the_chosen_image_and_only_real_versions() {
+        let draft = ChangelogDraft {
+            image_path: Some(PathBuf::from("hero.png")),
+            mobile_version: "3.0.0".to_owned(),
+            ..ChangelogDraft::default()
+        };
+        let preview = draft.preview("2025-01-01T00:00:00Z".to_owned());
         assert_eq!(preview.id, PREVIEW_CHANGELOG_ID);
-        assert_eq!(preview.title, PREVIEW_TITLE);
-        assert_eq!(
-            preview.desktop_version.as_deref(),
-            Some(PREVIEW_DESKTOP_VERSION)
-        );
-        assert_eq!(
-            preview.desktop_rust_version.as_deref(),
-            Some(PREVIEW_DESKTOP_RUST_VERSION)
-        );
-        assert_eq!(preview.mobile_version, None);
-        assert_eq!(preview.image_url, None);
+        assert_eq!(preview.image_url.as_deref(), Some("hero.png"));
+        assert_eq!(preview.desktop_version, None);
+        assert_eq!(preview.mobile_version.as_deref(), Some("3.0.0"));
     }
 }
