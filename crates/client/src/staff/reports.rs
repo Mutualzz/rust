@@ -1,12 +1,15 @@
-use mutualzz_protocol::User;
+use mutualzz_protocol::{ApiTheme, User};
 use serde::Deserialize;
 
 use super::StaffPerson;
+use crate::fonts::library::ApiFont;
 
 pub const ANY_REPORT_FILTER: &str = "any";
 pub const DEFAULT_REPORT_STATUS: &str = "pending";
 pub const REPORT_STATUSES: [&str; 4] = ["pending", "reviewed", "dismissed", "actioned"];
-pub const REPORT_TARGET_TYPES: [&str; 5] = ["message", "post", "comment", "user", "space"];
+pub const REPORT_TARGET_TYPES: [&str; 7] = [
+    "message", "post", "comment", "user", "space", "theme", "font",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +118,20 @@ pub struct ReportedSpaceContent {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedThemeContent {
+    pub theme: ApiTheme,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedFontContent {
+    pub font: ApiFont,
+    #[serde(default)]
+    pub owner: Option<StaffPerson>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ReportContent {
     Message {
@@ -131,6 +148,12 @@ pub enum ReportContent {
     },
     Space {
         data: ReportedSpaceContent,
+    },
+    Theme {
+        data: Box<ReportedThemeContent>,
+    },
+    Font {
+        data: ReportedFontContent,
     },
     Unavailable {
         message: String,
@@ -171,6 +194,7 @@ pub fn report_reason_key(reason: &str) -> Option<&'static str> {
         "self_harm" => Some("common:report.reasons.self_harm"),
         "impersonation" => Some("common:report.reasons.impersonation"),
         "misinformation" => Some("common:report.reasons.misinformation"),
+        "copyright" => Some("common:report.reasons.copyright"),
         "other" => Some("common:report.reasons.other"),
         _ => None,
     }

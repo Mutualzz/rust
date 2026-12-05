@@ -15,7 +15,7 @@ const MODAL_ELEVATION: i8 = 1;
 const MODAL_ELEVATION_EMBOSSED: i8 = 5;
 const MODAL_WIDTH_FRACTION: f32 = 0.25;
 const DESCRIPTION_ROWS: usize = 3;
-const REPORT_REASONS: [(&str, &str); 8] = [
+const REPORT_REASONS: [(&str, &str); 9] = [
     ("spam", "common:report.reasons.spam"),
     ("harassment", "common:report.reasons.harassment"),
     ("hate_speech", "common:report.reasons.hate_speech"),
@@ -23,6 +23,7 @@ const REPORT_REASONS: [(&str, &str); 8] = [
     ("self_harm", "common:report.reasons.self_harm"),
     ("impersonation", "common:report.reasons.impersonation"),
     ("misinformation", "common:report.reasons.misinformation"),
+    ("copyright", "common:report.reasons.copyright"),
     ("other", "common:report.reasons.other"),
 ];
 

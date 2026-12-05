@@ -1,9 +1,10 @@
-use gpui::{AnyElement, App, Div, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Div, FontWeight, SharedString, Window, div, prelude::*, px};
 use mutualzz_client::RestClient;
+use mutualzz_client::fonts::library::format_custom_font_id_ref;
 use mutualzz_client::staff::{
     DATE_TIME_FORMAT, ReportContent, ReportedMessage, format_staff_date, user_display_name,
 };
-use mutualzz_i18n::{t, t_count};
+use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::User;
 use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
@@ -11,7 +12,9 @@ use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 use crate::components::paper;
 use crate::components::space::space_icon::space_icon;
 use crate::components::staff::shadowless_paper;
+use crate::components::theme_list::{ThemeRow, theme_row};
 use crate::components::user::user_avatar::user_avatar;
+use crate::stores::{font_store, theme_store};
 
 const CONTEXT_DATE_FORMAT: &str = "MMM D, h:mm A";
 const CONTEXT_AVATAR_SIZE: f32 = 20.0;
@@ -157,7 +160,8 @@ pub fn staff_report_content(
     content: &ReportContent,
     reported_message_id: Option<&str>,
     rest: &RestClient,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Option<AnyElement> {
     match content {
         ReportContent::Unavailable { message } => {
@@ -271,6 +275,72 @@ pub fn staff_report_content(
                     .when_some(space.description.clone(), |column, description| {
                         column.child(text(TypographyLevel::BodySm, description))
                     })
+                    .into_any_element(),
+            )
+        }
+        ReportContent::Theme { data } => {
+            let theme = &data.theme;
+            let author = theme.author.as_ref().map_or_else(
+                || t("staff:report.content.unknown"),
+                |author| author.display_name().to_owned(),
+            );
+            let row = theme_row(
+                ThemeRow {
+                    id: SharedString::from(format!("staff-report-theme-{}", theme.id)),
+                    name: theme.name.clone().into(),
+                    description: SharedString::default(),
+                    theme: Some(theme_store::build_custom_theme(theme)),
+                    selected: false,
+                    detail: None,
+                },
+                |_window, _cx| {},
+                None,
+                window,
+                cx,
+            );
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(1.0))
+                    .child(row)
+                    .child(muted(
+                        TypographyLevel::BodyXs,
+                        t_args("staff:report.content.byAuthor", &[("author", &author)]),
+                        cx,
+                    ))
+                    .when_some(theme.description.clone(), |column, description| {
+                        column.child(text(TypographyLevel::BodySm, description))
+                    })
+                    .into_any_element(),
+            )
+        }
+        ReportContent::Font { data } => {
+            let font_ref = format_custom_font_id_ref(&data.font.id);
+            font_store::ensure_font(Some(&font_ref), None, rest, cx);
+            let family = font_store::resolved_family(Some(&font_ref), None, cx);
+            let owner = data.owner.as_ref().map_or_else(
+                || t("staff:report.content.unknown"),
+                |owner| owner.display_name().to_owned(),
+            );
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(0.5))
+                    .child(
+                        text(TypographyLevel::TitleMd, data.font.display_name.clone())
+                            .when_some(family, |title, family| title.font_family(family)),
+                    )
+                    .child(muted(
+                        TypographyLevel::BodyXs,
+                        format!(
+                            "{} · {}",
+                            t_args("staff:report.content.byAuthor", &[("author", &owner)]),
+                            t(data.font.license_kind.label_key())
+                        ),
+                        cx,
+                    ))
                     .into_any_element(),
             )
         }

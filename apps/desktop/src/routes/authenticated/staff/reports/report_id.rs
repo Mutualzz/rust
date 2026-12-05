@@ -149,7 +149,12 @@ impl StaffReportDetail {
         cx.notify();
     }
 
-    fn report_card(&self, detail: &ReportDetail, cx: &mut Context<Self>) -> AnyElement {
+    fn report_card(
+        &self,
+        detail: &ReportDetail,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let report = &detail.report;
         let muted = cx.theme().typography.colors.muted;
         let reported_message_id =
@@ -241,6 +246,7 @@ impl StaffReportDetail {
                     &detail.content,
                     reported_message_id,
                     &self.rest,
+                    window,
                     cx,
                 )),
         )
@@ -318,7 +324,9 @@ impl Render for StaffReportDetail {
             cx,
         );
 
-        let card = detail.as_ref().map(|detail| self.report_card(detail, cx));
+        let card = detail
+            .as_ref()
+            .map(|detail| self.report_card(detail, window, cx));
         let content = div()
             .flex()
             .flex_col()
