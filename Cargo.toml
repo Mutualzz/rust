@@ -17,14 +17,14 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c", features = [
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440", features = [
   "font-kit",
   "wayland",
   "x11",
 ] }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
 gpui-phosphor = { version = "0.1", features = [
   "regular",
   "fill",
@@ -260,6 +260,7 @@ miniz_oxide = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "41ed28abac3dbd35a158c86feef341afa1c7437c", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }
+
