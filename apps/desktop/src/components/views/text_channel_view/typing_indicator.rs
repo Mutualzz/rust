@@ -1,5 +1,6 @@
 use super::*;
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use crate::components::user_typing_trio::{UserTypingTrioProps, user_typing_trio};
 use mutualzz_i18n::t;
 
 impl MessagePane {
@@ -42,12 +43,14 @@ impl MessagePane {
             .filter_map(|user_id| users.get(user_id).cloned())
             .collect();
         let segments = typing_segments(typists.len())?;
+        let space_id = self
+            .client_state
+            .read(cx)
+            .channels
+            .get(&self.channel_id)
+            .and_then(|channel| channel.space_id.clone());
         let member_styles: Vec<Option<mutualzz_protocol::DisplayNameStyle>> = {
             let state = self.client_state.read(cx);
-            let space_id = state
-                .channels
-                .get(&self.channel_id)
-                .and_then(|channel| channel.space_id.clone());
             typists
                 .iter()
                 .map(|user| {
@@ -68,7 +71,22 @@ impl MessagePane {
                     let Some(user) = typists.get(index) else {
                         continue;
                     };
-                    text_parts.push(user_display_name(
+                    let trio = user_typing_trio(
+                        UserTypingTrioProps {
+                            id: SharedString::from(format!(
+                                "typing-trio-{}-{}",
+                                self.channel_id, user.id
+                            )),
+                            user: Some(user),
+                            space_id: space_id.as_deref(),
+                            emoji_size: 16.0,
+                            dot_size: 5.0,
+                        },
+                        self.client_state.read(cx),
+                        &self.rest,
+                        cx,
+                    );
+                    let name = user_display_name(
                         UserDisplayNameProps {
                             id: SharedString::from(format!(
                                 "typing-name-{}-{}",
@@ -85,27 +103,20 @@ impl MessagePane {
                         div,
                         window,
                         cx,
-                    ));
+                    );
+                    text_parts.push(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(trio)
+                            .child(name)
+                            .into_any_element(),
+                    );
                 }
             }
         }
-        let avatars =
-            typists
-                .iter()
-                .take(TYPING_MAX_AVATARS)
-                .enumerate()
-                .map(|(position, user)| {
-                    div()
-                        .flex_none()
-                        .when(position > 0, |avatar| avatar.ml(theme_spacing(-2.5)))
-                        .child(avatar::user_avatar(
-                            Some(user),
-                            &self.rest,
-                            TYPING_AVATAR_SIZE,
-                            false,
-                            cx,
-                        ))
-                });
         Some(
             paper(
                 PaperProps {
@@ -122,7 +133,6 @@ impl MessagePane {
             .gap(theme_spacing(0.75))
             .p(theme_spacing(1.25))
             .rounded_t(px(COMPOSER_RADIUS))
-            .child(div().flex().flex_row().items_center().children(avatars))
             .child(
                 div()
                     .flex()

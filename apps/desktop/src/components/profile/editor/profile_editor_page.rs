@@ -233,6 +233,8 @@ pub struct ProfileEditorState {
     pub selected_space_id: Option<String>,
     pub route_space_id: Option<String>,
     pub(crate) uploading_space_avatar: bool,
+    pub(crate) typing_emoji_picker:
+        crate::components::profile::editor::profile_typing_emojis_panel::TypingEmojiPickerState,
 }
 
 impl Focusable for ProfileEditorState {
@@ -290,6 +292,7 @@ impl ProfileEditorState {
             selected_space_id: None,
             route_space_id: None,
             uploading_space_avatar: false,
+            typing_emoji_picker: Default::default(),
         }
     }
 
@@ -575,6 +578,10 @@ impl ProfileEditorState {
     ) {
         self.history.update(Instant::now(), change);
         cx.notify();
+    }
+
+    pub(crate) fn viewport(&self) -> Option<Size<Pixels>> {
+        self.viewport
     }
 
     pub(crate) fn rest(&self) -> &RestClient {

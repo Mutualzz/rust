@@ -28,8 +28,9 @@ use crate::components::user_settings::pages::app::app_privacy_settings::{
     PrivacyAction, PrivacyHandler,
 };
 use crate::components::user_settings::settings_field::{
-    SliderFieldProps, settings_action_row, settings_section, settings_select_field_owned,
-    settings_slider_field, settings_toggle_row,
+    SliderFieldProps, ToggleRowProps, settings_action_row, settings_section,
+    settings_select_field_owned, settings_slider_field, settings_toggle_row,
+    settings_toggle_row_with,
 };
 use crate::stores::app_store::AppStore;
 use crate::stores::expression_store::{self, ExpressionLookup};
@@ -230,6 +231,25 @@ fn display_rows(props: &MessagesProps, window: &mut Window, cx: &mut App) -> Vec
             },
             cx,
         ),
+        settings_toggle_row_with(
+            "show-custom-typing-emojis",
+            ToggleRowProps {
+                title: t("settings:textAndChat.showCustomTypingEmojis").into(),
+                description: Some(
+                    t("settings:textAndChat.showCustomTypingEmojisDescription").into(),
+                ),
+                checked: values.show_custom_typing_emojis,
+                disabled: !values.show_typing_indicators,
+                before_switch: None,
+                description_danger: None,
+            },
+            patch_handler(on_action, |checked| MessagePreferencesPatch {
+                show_custom_typing_emojis: Some(checked),
+                ..MessagePreferencesPatch::default()
+            }),
+            cx,
+        )
+        .into_any_element(),
     ]
 }
 

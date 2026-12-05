@@ -2,7 +2,7 @@ use mutualzz_client::profile::space::{SpaceProfileMemberFields, merge_space_prof
 use mutualzz_i18n::t_count;
 use mutualzz_protocol::{
     BadgeSettings, DisplayNameStyle, ProfileBlock, SpaceMember, SpaceMemberProfile,
-    SpaceMemberProfileSnapshot, UserProfile,
+    SpaceMemberProfileSnapshot, TypingEmojis, UserProfile,
 };
 use serde::Serialize;
 
@@ -21,6 +21,7 @@ pub enum SpaceProfileSetting {
     Bio,
     Pronouns,
     NameStyle,
+    TypingEmojis,
     Theme,
     Background,
     PageFont,
@@ -29,11 +30,12 @@ pub enum SpaceProfileSetting {
     Layout,
 }
 
-pub const SPACE_PROFILE_SETTINGS: [SpaceProfileSetting; 10] = [
+pub const SPACE_PROFILE_SETTINGS: [SpaceProfileSetting; 11] = [
     SpaceProfileSetting::Banner,
     SpaceProfileSetting::Bio,
     SpaceProfileSetting::Pronouns,
     SpaceProfileSetting::NameStyle,
+    SpaceProfileSetting::TypingEmojis,
     SpaceProfileSetting::Theme,
     SpaceProfileSetting::Background,
     SpaceProfileSetting::PageFont,
@@ -49,6 +51,7 @@ impl SpaceProfileSetting {
             Self::Bio => "settings:profile.spaceProfile.settings.bio",
             Self::Pronouns => "settings:profile.spaceProfile.settings.pronouns",
             Self::NameStyle => "settings:profile.spaceProfile.settings.nameStyle",
+            Self::TypingEmojis => "settings:profile.spaceProfile.settings.typingEmojis",
             Self::Theme => "settings:profile.spaceProfile.settings.theme",
             Self::Background => "settings:profile.spaceProfile.settings.background",
             Self::PageFont => "settings:profile.spaceProfile.settings.pageFont",
@@ -79,6 +82,10 @@ pub fn is_space_setting_overridden(
         SpaceProfileSetting::Bio => draft.bio != main_draft.bio,
         SpaceProfileSetting::Pronouns => draft.pronouns != main_draft.pronouns,
         SpaceProfileSetting::NameStyle => draft.display_name_style != main_draft.display_name_style,
+        SpaceProfileSetting::TypingEmojis => {
+            draft.typing_emojis != main_draft.typing_emojis
+                || draft.typing_emoji_animation != main_draft.typing_emoji_animation
+        }
         SpaceProfileSetting::Theme => draft.theme != main_draft.theme,
         SpaceProfileSetting::Background => {
             draft.background_color != main_draft.background_color
@@ -103,6 +110,10 @@ pub fn reset_space_setting(
         SpaceProfileSetting::Pronouns => draft.pronouns = main_draft.pronouns.clone(),
         SpaceProfileSetting::NameStyle => {
             draft.display_name_style = main_draft.display_name_style.clone();
+        }
+        SpaceProfileSetting::TypingEmojis => {
+            draft.typing_emojis = main_draft.typing_emojis.clone();
+            draft.typing_emoji_animation = main_draft.typing_emoji_animation.clone();
         }
         SpaceProfileSetting::Theme => draft.theme = main_draft.theme.clone(),
         SpaceProfileSetting::Background => {
@@ -191,6 +202,8 @@ pub struct SpaceProfileSavePayload {
     pub bio: Option<String>,
     pub pronouns: Option<String>,
     pub display_name_style: Option<DisplayNameStyle>,
+    pub typing_emojis: Option<TypingEmojis>,
+    pub typing_emoji_animation: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub background_color: Option<String>,
     pub background_image: Option<String>,
@@ -228,6 +241,12 @@ pub fn space_profile_save_payload(
             .flatten(),
         display_name_style: overridden(SpaceProfileSetting::NameStyle)
             .then(|| draft.display_name_style.clone())
+            .flatten(),
+        typing_emojis: overridden(SpaceProfileSetting::TypingEmojis)
+            .then(|| draft.typing_emojis.clone())
+            .flatten(),
+        typing_emoji_animation: overridden(SpaceProfileSetting::TypingEmojis)
+            .then(|| draft.typing_emoji_animation.clone())
             .flatten(),
         theme: overridden(SpaceProfileSetting::Theme)
             .then(|| draft.theme.clone())

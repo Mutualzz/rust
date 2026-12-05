@@ -4,6 +4,7 @@ use std::rc::Rc;
 use gpui::{App, Entity, SharedString, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
+use mutualzz_client::typing_emojis::ResolvedTypingEmojis;
 use mutualzz_protocol::SpaceMemberPayload;
 use mutualzz_ui::{
     ActiveTheme, PaperProps, PaperVariant, StyledTypography, Tooltip, icon_slot, paper,
@@ -12,6 +13,9 @@ use mutualzz_ui_core::{TypographyLevel, theme_spacing, with_alpha};
 
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use crate::components::user_typing_trio::{
+    DEFAULT_DOT_SIZE, DEFAULT_EMOJI_SIZE, resolved_typing_trio,
+};
 
 const ITEM_MAX_WIDTH: f32 = 224.0;
 const ITEM_RADIUS: f32 = 8.0;
@@ -27,6 +31,7 @@ pub struct MemberListItemData {
     pub status: Option<String>,
     pub summary: Option<crate::components::presence::ActivitySummary>,
     pub is_owner: bool,
+    pub typing: Option<Option<ResolvedTypingEmojis>>,
 }
 
 pub fn member_list_item(
@@ -83,6 +88,16 @@ pub fn member_list_item(
         window,
         cx,
     );
+    let typing_trio = data.typing.map(|resolved| {
+        resolved_typing_trio(
+            SharedString::from(format!("member-typing-{}", member.user_id)),
+            resolved.as_ref(),
+            DEFAULT_EMOJI_SIZE,
+            DEFAULT_DOT_SIZE,
+            rest,
+            cx,
+        )
+    });
     let is_offline = data.status.as_deref() == Some("offline");
     let status = data.status.unwrap_or_else(|| "offline".to_owned());
     let hover_id = member.user_id.clone();
@@ -181,14 +196,24 @@ pub fn member_list_item(
                     .min_w_0()
                     .child(
                         div()
+                            .flex()
+                            .flex_row()
                             .flex_1()
                             .min_w_0()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .typography(TypographyLevel::LabelSm)
-                            .text_color(name_color)
-                            .child(name_element),
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .flex_initial()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .typography(TypographyLevel::LabelSm)
+                                    .text_color(name_color)
+                                    .child(name_element),
+                            )
+                            .children(typing_trio),
                     )
                     .when(data.is_owner, |row| {
                         row.child(

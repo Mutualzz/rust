@@ -178,13 +178,16 @@ impl MessagePane {
         let cooling_down = self
             .last_typing_sent
             .is_some_and(|sent_at| sent_at.elapsed() < TYPING_SEND_COOLDOWN);
-        self.last_typing_sent = Some(Instant::now());
         if cooling_down {
             return;
         }
-        let rest = self.rest.clone();
-        let channel_id = self.channel_id.clone();
-        Tokio::spawn_result(cx, async move { rest.trigger_typing(&channel_id).await }).detach();
+        self.last_typing_sent = Some(Instant::now());
+        crate::stores::gateway_requests::send(
+            mutualzz_client::GatewayCommand::StartTyping {
+                channel_id: self.channel_id.clone(),
+            },
+            cx,
+        );
     }
 
     pub(super) fn convert_emoticons(

@@ -40,8 +40,8 @@ pub use models::{
 };
 pub use models::{
     DisplayNameStyle, ProfileConnection, ProfileConnections, SpaceMemberProfile,
-    SpaceMemberProfileSaveResult, SpaceMemberProfileSnapshot, USER_BADGE_FLAGS, USER_FLAG_SYSTEM,
-    USER_FLAG_VERIFIED, UserProfile,
+    SpaceMemberProfileSaveResult, SpaceMemberProfileSnapshot, TYPING_EMOJI_ANIMATIONS, TypingEmoji,
+    TypingEmojis, USER_BADGE_FLAGS, USER_FLAG_SYSTEM, USER_FLAG_VERIFIED, UserProfile,
 };
 pub use models::{
     EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, ExpressionDeletePayload, MemberRoleChange,

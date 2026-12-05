@@ -8,3 +8,4 @@ pub mod pasted_files;
 pub mod pinch;
 pub mod quick_reactions;
 pub mod system_motion;
+pub mod typing_emojis;

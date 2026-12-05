@@ -278,6 +278,19 @@ impl RestClient {
         }
     }
 
+    pub fn typing_emoji_url(
+        &self,
+        expression_id: &str,
+        animated: bool,
+        asset_hash: &str,
+    ) -> String {
+        let animated_query = if animated { "&animated=true" } else { "" };
+        format!(
+            "{}/expressions/{expression_id}/{asset_hash}.webp?format=webp&size=64{animated_query}",
+            self.cdn_url
+        )
+    }
+
     pub fn expression_url(&self, expression: &Expression) -> String {
         let animated_query = if expression.animated {
             "&animated=true"

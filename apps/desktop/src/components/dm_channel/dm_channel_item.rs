@@ -15,6 +15,10 @@ use crate::components::small_activity_status::small_activity_status;
 use crate::components::unread_indicator::unread_indicator;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use crate::components::user_typing_trio::{
+    DEFAULT_DOT_SIZE, DEFAULT_EMOJI_SIZE, resolved_typing_trio,
+};
+use mutualzz_client::typing_emojis::ResolvedTypingEmojis;
 
 pub const DM_AVATAR_SIZE: f32 = 40.0;
 const GROUP_AVATAR_SIZE: f32 = 36.0;
@@ -55,6 +59,7 @@ pub struct DmChannelEntry {
     pub notification_muted: bool,
     pub blocked: bool,
     pub active: bool,
+    pub typing: Option<Option<ResolvedTypingEmojis>>,
 }
 
 pub type DmClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
@@ -140,6 +145,16 @@ pub fn dm_channel_item(
         _ => entry.title.clone().into_any_element(),
     };
 
+    let typing_trio = entry.typing.map(|resolved| {
+        resolved_typing_trio(
+            SharedString::from(format!("dm-typing-{}", entry.id)),
+            resolved.as_ref(),
+            DEFAULT_EMOJI_SIZE,
+            DEFAULT_DOT_SIZE,
+            rest,
+            cx,
+        )
+    });
     let preview = entry.preview.and_then(|preview| match preview {
         DmPreview::Text(text) => Some(
             div()
@@ -248,17 +263,28 @@ pub fn dm_channel_item(
                     .flex_1()
                     .child(
                         div()
-                            .typography(TypographyLevel::LabelSm)
-                            .text_color(text_colors.secondary)
-                            .font_weight(FontWeight(if entry.is_unread || active {
-                                EMPHASIZED_WEIGHT
-                            } else {
-                                REGULAR_WEIGHT
-                            }))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(title_element),
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_initial()
+                                    .min_w_0()
+                                    .typography(TypographyLevel::LabelSm)
+                                    .text_color(text_colors.secondary)
+                                    .font_weight(FontWeight(if entry.is_unread || active {
+                                        EMPHASIZED_WEIGHT
+                                    } else {
+                                        REGULAR_WEIGHT
+                                    }))
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(title_element),
+                            )
+                            .children(typing_trio),
                     )
                     .children(preview),
             ),

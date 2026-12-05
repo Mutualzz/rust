@@ -49,6 +49,7 @@ pub fn has_space_profile_overrides(
                 || space_profile.page_font_family.is_some()
                 || space_profile.theme.is_some()
                 || space_profile.display_name_style.is_some()
+                || space_profile.typing_emojis.is_some()
                 || space_profile.badge_settings.is_some()
                 || space_profile.profile_music.is_some()
                 || space_profile.blocks.is_some()
@@ -96,6 +97,15 @@ pub fn merge_space_profile(
         display_name_style: space_profile
             .and_then(|space_profile| space_profile.display_name_style.clone())
             .or_else(|| main_profile.display_name_style.clone()),
+        typing_emojis: space_profile
+            .and_then(|space_profile| space_profile.typing_emojis.clone())
+            .or_else(|| main_profile.typing_emojis.clone()),
+        typing_emoji_animation: match space_profile {
+            Some(space_profile) if space_profile.typing_emojis.is_some() => {
+                space_profile.typing_emoji_animation.clone()
+            }
+            _ => main_profile.typing_emoji_animation.clone(),
+        },
         badge_settings: space_profile
             .and_then(|space_profile| space_profile.badge_settings.clone())
             .or_else(|| main_profile.badge_settings.clone()),

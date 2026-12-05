@@ -155,7 +155,10 @@ pub struct EmojiPicker {
     rows_key: Option<RowsKey>,
     media: Option<PickerMedia>,
     custom_source: Option<CustomSource>,
+    custom_emoji_filter: Option<CustomEmojiFilter>,
 }
+
+pub type CustomEmojiFilter = std::rc::Rc<dyn Fn(&Expression, &ClientState) -> bool>;
 
 type RowsKey = (
     String,
@@ -221,7 +224,13 @@ impl EmojiPicker {
             rows_key: None,
             media: None,
             custom_source: None,
+            custom_emoji_filter: None,
         }
+    }
+
+    pub fn with_custom_emoji_filter(mut self, filter: CustomEmojiFilter) -> Self {
+        self.custom_emoji_filter = Some(filter);
+        self
     }
 
     pub fn with_custom_emojis(
@@ -273,13 +282,17 @@ impl EmojiPicker {
             can_use_external,
             joined_space_ids: &joined_space_ids,
         };
+        let is_usable = |expression: &Expression| match self.custom_emoji_filter.as_ref() {
+            Some(filter) => filter(expression, state),
+            None => can_use_custom_emoji(expression, &usage),
+        };
         let mine = state
             .expressions
             .iter()
             .filter(|expression| expression.space_id.is_none())
             .filter(|expression| expression.author_id.as_deref() == Some(current_user_id.as_str()))
             .filter(|expression| expression.expression_type == EXPRESSION_TYPE_EMOJI)
-            .filter(|expression| can_use_custom_emoji(expression, &usage))
+            .filter(|expression| is_usable(expression))
             .cloned()
             .collect();
         let spaces = state
@@ -294,7 +307,7 @@ impl EmojiPicker {
                     .iter()
                     .flatten()
                     .filter(|expression| expression.expression_type == EXPRESSION_TYPE_EMOJI)
-                    .filter(|expression| can_use_custom_emoji(expression, &usage))
+                    .filter(|expression| is_usable(expression))
                     .cloned()
                     .collect(),
             })

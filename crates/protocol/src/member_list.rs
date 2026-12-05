@@ -16,6 +16,10 @@ pub struct SpaceMemberPayload {
     #[serde(default)]
     pub display_name_style: Option<crate::DisplayNameStyle>,
     #[serde(default)]
+    pub typing_emojis: Option<crate::TypingEmojis>,
+    #[serde(default)]
+    pub typing_emoji_animation: Option<String>,
+    #[serde(default)]
     pub banner: Option<String>,
     #[serde(default)]
     pub bio: Option<String>,

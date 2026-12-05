@@ -89,8 +89,6 @@ actions!(
 const COMPOSER_PICKER_LEFT_OFFSET: f32 = 350.0;
 const JUMP_MAX_HISTORY_PAGES: usize = 20;
 const TYPING_SEND_COOLDOWN: Duration = Duration::from_secs(8);
-const TYPING_MAX_AVATARS: usize = 3;
-const TYPING_AVATAR_SIZE: f32 = 28.0;
 const TYPING_ELEVATION: i8 = 1;
 const TYPING_ELEVATION_EMBOSSED: i8 = 5;
 pub(crate) const QUICK_DIVIDER_OPACITY: f32 = 0.5;

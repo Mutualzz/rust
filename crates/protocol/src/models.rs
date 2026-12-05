@@ -444,6 +444,8 @@ pub struct MessagePreferencesPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_typing_indicators: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_custom_typing_emojis: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_typing_indicators: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_link_embeds: Option<bool>,
@@ -493,6 +495,10 @@ pub struct User {
     pub discord_id: Option<String>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub typing_emojis: Option<TypingEmojis>,
+    #[serde(default)]
+    pub typing_emoji_animation: Option<String>,
     #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
 }
@@ -627,6 +633,28 @@ pub struct DisplayNameStyle {
     pub effect_color: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum TypingEmoji {
+    Unicode {
+        value: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Expression {
+        id: String,
+        name: String,
+        animated: bool,
+        asset_hash: String,
+        #[serde(default)]
+        space_id: Option<String>,
+    },
+}
+
+pub type TypingEmojis = [TypingEmoji; 3];
+
+pub const TYPING_EMOJI_ANIMATIONS: [&str; 6] =
+    ["bounce", "shimmer", "wave", "pulse", "spin", "jelly"];
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
@@ -649,6 +677,10 @@ pub struct UserProfile {
     pub theme: Option<serde_json::Value>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub typing_emojis: Option<TypingEmojis>,
+    #[serde(default)]
+    pub typing_emoji_animation: Option<String>,
     #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
@@ -682,6 +714,10 @@ pub struct SpaceMemberProfile {
     pub theme: Option<serde_json::Value>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub typing_emojis: Option<TypingEmojis>,
+    #[serde(default)]
+    pub typing_emoji_animation: Option<String>,
     #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
@@ -851,6 +887,10 @@ pub struct SpaceMember {
     pub pronouns: Option<String>,
     #[serde(default)]
     pub display_name_style: Option<DisplayNameStyle>,
+    #[serde(default)]
+    pub typing_emojis: Option<TypingEmojis>,
+    #[serde(default)]
+    pub typing_emoji_animation: Option<String>,
     #[serde(default)]
     pub roles: Option<Vec<MemberRole>>,
 }

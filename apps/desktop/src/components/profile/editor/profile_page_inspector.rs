@@ -720,6 +720,20 @@ fn style_tab(
                 ),
             )
             .into_any_element(),
+        setting_card(cx)
+            .child(inspector_field_label(t("settings:profile.inspector.appearance.typingEmojis")))
+            .child(field_hint(&t(
+                "settings:profile.inspector.appearance.typingEmojisHint",
+            )))
+            .child(
+                crate::components::profile::editor::profile_typing_emojis_panel::profile_typing_emojis_panel(
+                    state,
+                    draft.typing_emojis.clone(),
+                    draft.typing_emoji_animation.clone(),
+                    cx,
+                ),
+            )
+            .into_any_element(),
     ]
 }
 

@@ -1508,6 +1508,8 @@ impl ClientState {
             bio: member.bio.clone(),
             pronouns: member.pronouns.clone(),
             display_name_style: member.display_name_style.clone(),
+            typing_emojis: member.typing_emojis.clone(),
+            typing_emoji_animation: member.typing_emoji_animation.clone(),
             roles: member.roles.clone(),
         };
         let window_member = || {

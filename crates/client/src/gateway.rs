@@ -96,6 +96,9 @@ pub enum GatewayCommand {
     UnsubscribeUser {
         user_id: String,
     },
+    StartTyping {
+        channel_id: String,
+    },
 }
 
 const PRESENCE_DEVICE: &str = "desktop";
@@ -396,6 +399,13 @@ async fn run_connection(
                     }
                     GatewayCommand::ClearCustomStatusSchedule => {
                         let frame = GatewayFrame::new(Opcode::CustomStatusScheduleClear, serde_json::json!({}))?;
+                        send_frame(&mut writer, &frame).await?;
+                    }
+                    GatewayCommand::StartTyping { channel_id } => {
+                        let frame = GatewayFrame::new(
+                            Opcode::TypingStart,
+                            serde_json::json!({ "channelId": channel_id }),
+                        )?;
                         send_frame(&mut writer, &frame).await?;
                     }
                     GatewayCommand::SubscribeUser { user_id } => {

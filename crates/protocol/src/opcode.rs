@@ -68,4 +68,5 @@ pub enum Opcode {
     StaffApplicationList = 62,
     StaffApplicationReview = 63,
     OnboardingUpdate = 68,
+    TypingStart = 69,
 }

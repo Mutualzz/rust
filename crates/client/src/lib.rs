@@ -59,6 +59,7 @@ pub mod support;
 pub mod theme_adaptation;
 pub mod theme_creator;
 pub mod timestamp_text;
+pub mod typing_emojis;
 pub mod updater;
 pub mod voice;
 

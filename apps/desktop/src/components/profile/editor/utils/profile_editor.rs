@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use mutualzz_client::profile::music::{MusicTrack, ProfileMusic};
 use mutualzz_protocol::{
-    BadgeSettings, DisplayNameStyle, ProfileBlock, ProfileBlockContent, UserProfile,
+    BadgeSettings, DisplayNameStyle, ProfileBlock, ProfileBlockContent, TypingEmojis, UserProfile,
 };
 use mutualzz_ui_core::profile_canvas::{BlockRect, ProfileBlockKind, clamp_block};
 use serde::Serialize;
@@ -23,6 +23,8 @@ pub struct ProfileDraft {
     pub page_font_family: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub display_name_style: Option<DisplayNameStyle>,
+    pub typing_emojis: Option<TypingEmojis>,
+    pub typing_emoji_animation: Option<String>,
     pub badge_settings: Option<BadgeSettings>,
     pub profile_music_url: Option<String>,
     pub profile_music_track_id: Option<String>,
@@ -47,6 +49,8 @@ pub struct ProfileSavePayload {
     pub page_font_family: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub display_name_style: Option<DisplayNameStyle>,
+    pub typing_emojis: Option<TypingEmojis>,
+    pub typing_emoji_animation: Option<String>,
     pub badge_settings: Option<BadgeSettings>,
     pub profile_music_url: Option<String>,
     pub profile_music_track_id: Option<String>,
@@ -168,6 +172,8 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
         page_font_family: profile.page_font_family.clone(),
         theme: profile.theme.clone(),
         display_name_style: profile.display_name_style.clone(),
+        typing_emojis: profile.typing_emojis.clone(),
+        typing_emoji_animation: profile.typing_emoji_animation.clone(),
         badge_settings: profile.badge_settings.clone(),
         profile_music_url: music_url,
         profile_music_track_id: track_id,
@@ -358,6 +364,8 @@ pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSaveP
         page_font_family: draft.page_font_family.clone(),
         theme: draft.theme.clone(),
         display_name_style: draft.display_name_style.clone(),
+        typing_emojis: draft.typing_emojis.clone(),
+        typing_emoji_animation: draft.typing_emoji_animation.clone(),
         badge_settings: draft.badge_settings.clone(),
         profile_music_url: music.profile_music_url,
         profile_music_track_id: music.profile_music_track_id,

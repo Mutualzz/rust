@@ -252,6 +252,8 @@ pub struct ChatView {
     inbox_open: bool,
     inbox_tab: crate::components::notification_center::inbox_parts::InboxTab,
     inbox_closed_at: Option<std::time::Instant>,
+    dm_typing_refresh_at: Option<std::time::Instant>,
+    _dm_typing_refresh: Task<()>,
     pub(crate) inbox_trigger_bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     pins_channel_id: Option<String>,
     pins_closed_at: Option<std::time::Instant>,
@@ -929,6 +931,8 @@ impl ChatView {
             inbox_open: false,
             inbox_tab: crate::components::notification_center::inbox_parts::InboxTab::default(),
             inbox_closed_at: None,
+            dm_typing_refresh_at: None,
+            _dm_typing_refresh: Task::ready(()),
             inbox_trigger_bounds: Rc::new(Cell::new(None)),
             pins_channel_id: None,
             pins_closed_at: None,
@@ -1207,6 +1211,19 @@ impl ChatView {
             })
             .unwrap_or_default();
         let channel_id = self.selected_channel_id.clone().unwrap_or_default();
+        let typing = state
+            .typing_user_ids(&channel_id, std::time::Instant::now())
+            .into_iter()
+            .map(|user_id| {
+                let resolved = crate::utils::typing_emojis::resolve_user_typing_emojis(
+                    state,
+                    state.users.get(&user_id),
+                    Some(space_id),
+                    cx,
+                );
+                (user_id, resolved)
+            })
+            .collect();
         let gateway_commands = self.gateway_commands.clone();
         let subscribe_space_id = space_id.clone();
         let subscribe_channel_id = channel_id.clone();
@@ -1217,6 +1234,7 @@ impl ChatView {
             statuses,
             role_colors,
             summaries,
+            typing,
             on_open_profile: None,
             rest: self.rest.clone(),
             subscribe: std::rc::Rc::new(move |chunks, _cx| {
@@ -1557,6 +1575,37 @@ impl ChatView {
         (user_ids, users, state.next_typing_expiry(channel_id, now))
     }
 
+    fn schedule_dm_typing_refresh(&mut self, cx: &mut Context<Self>) {
+        if self.selected_section != Section::DirectMessages {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let next_expiry = {
+            let state = self.state.read(cx);
+            state
+                .direct_message_channels()
+                .into_iter()
+                .filter(|channel| channel.channel_type == ChannelType::Dm)
+                .filter_map(|channel| state.next_typing_expiry(&channel.id, now))
+                .min()
+        };
+        let Some(expires_at) = next_expiry else {
+            return;
+        };
+        if self.dm_typing_refresh_at == Some(expires_at) {
+            return;
+        }
+        self.dm_typing_refresh_at = Some(expires_at);
+        self._dm_typing_refresh = cx.spawn(async move |chat, cx| {
+            let wait = expires_at.saturating_duration_since(std::time::Instant::now());
+            cx.background_executor().timer(wait).await;
+            let _ = chat.update(cx, |chat, cx| {
+                chat.dm_typing_refresh_at = None;
+                cx.notify();
+            });
+        });
+    }
+
     pub(crate) fn member_list_visible(&self, cx: &App) -> bool {
         cx.global::<AppStore>().member_list_visible
     }
@@ -1628,6 +1677,7 @@ impl Render for ChatView {
                 recorder.conflict = None;
             }
         }
+        self.schedule_dm_typing_refresh(cx);
         let state = self.state.read(cx);
         if state.current_user.is_some() {
             let total = state.total_mention_count();
@@ -1879,7 +1929,24 @@ impl Render for ChatView {
                                 &[],
                             )))
                         };
+                        let typing = recipient
+                            .as_ref()
+                            .filter(|recipient| {
+                                is_direct
+                                    && state
+                                        .typing_user_ids(&channel.id, std::time::Instant::now())
+                                        .contains(&recipient.id)
+                            })
+                            .map(|recipient| {
+                                crate::utils::typing_emojis::resolve_user_typing_emojis(
+                                    state,
+                                    Some(recipient),
+                                    None,
+                                    cx,
+                                )
+                            });
                         DmChannelEntry {
+                            typing,
                             id: channel.id.clone(),
                             title,
                             avatar,
