@@ -27,6 +27,9 @@ use crate::components::user_settings::pages::app::app_privacy_settings::{
 use crate::components::user_settings::pages::app::app_voice_video_settings::{
     VoiceVideoHandler, VoiceVideoValues,
 };
+use crate::components::user_settings::pages::app::app_whats_new_settings::{
+    WHATS_NEW_ADDRESS, has_linked_changelog,
+};
 use crate::components::user_settings::pages::user::discord_import_settings::{
     DiscordImportData, OpenImportedSpace, RunDiscordImport, has_pending_guild,
 };
@@ -90,6 +93,20 @@ fn show_pending_import(state: &Entity<SettingsState>, cx: &mut App) {
     state.update(cx, |state, cx| state.go_to(DISCORD_IMPORT_ADDRESS, cx));
 }
 
+fn show_linked_changelog(state: &Entity<SettingsState>, cx: &mut App) {
+    if !has_linked_changelog(cx) {
+        return;
+    }
+    let settings = state.read(cx);
+    let on_whats_new = settings
+        .location()
+        .is_some_and(|location| location.address() == WHATS_NEW_ADDRESS);
+    if on_whats_new || settings.is_dirty() {
+        return;
+    }
+    state.update(cx, |state, cx| state.go_to(WHATS_NEW_ADDRESS, cx));
+}
+
 impl RenderOnce for UserSettingsModal {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let initial_address = self.initial_address;
@@ -97,6 +114,7 @@ impl RenderOnce for UserSettingsModal {
             SettingsState::new(initial_address, USER_SETTINGS_ALIASES, cx)
         });
         show_pending_import(&state, cx);
+        show_linked_changelog(&state, cx);
         let location = begin_frame(&state, user_settings_categories(), window, cx);
 
         let close_for_log_out = self.on_close.clone();
@@ -127,6 +145,7 @@ impl RenderOnce for UserSettingsModal {
                 run_import: self.on_run_discord_import,
                 open_space: Some(self.on_open_imported_space),
             },
+            client_state: self.client_state.clone(),
             space_profiles: SpaceProfilesData {
                 state: self.client_state,
                 rest: self.rest.clone(),

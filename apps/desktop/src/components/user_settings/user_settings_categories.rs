@@ -160,6 +160,15 @@ pub fn user_settings_categories() -> Vec<SettingsCategory> {
                 ),
             ],
         ),
+        SettingsCategory::new(
+            "about",
+            Some("settings:about"),
+            vec![
+                SettingsPage::new("whats-new", "common:whatsNew.title", IconName::Sparkle)
+                    .description("settings:whatsNew.description")
+                    .full_width(),
+            ],
+        ),
     ]
 }
 

@@ -14,3 +14,4 @@ pub mod app_privacy_settings;
 pub mod app_registered_games_settings;
 pub mod app_screen_share_settings;
 pub mod app_voice_video_settings;
+pub mod app_whats_new_settings;

@@ -88,6 +88,7 @@ pub struct UserSettingsPageData {
     pub expressions: Vec<Expression>,
     pub discord_import: DiscordImportData,
     pub space_profiles: SpaceProfilesData,
+    pub client_state: Entity<mutualzz_client::ClientState>,
 }
 
 impl UserSettingsPageData {
@@ -280,6 +281,12 @@ pub fn user_settings_page(
         ),
         "desktop/keybinds" => app_keybinds_settings(cx),
         "games" => app_registered_games_settings(&data.rest, window, cx).into_any_element(),
+        "whats-new" => crate::components::user_settings::pages::app::app_whats_new_settings::app_whats_new_settings(
+            &data.rest,
+            &data.client_state,
+            window,
+            cx,
+        ),
         _ => Empty.into_any_element(),
     }
 }

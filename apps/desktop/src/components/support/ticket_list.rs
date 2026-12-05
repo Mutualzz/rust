@@ -16,6 +16,7 @@ const LOAD_MORE_MARGIN: f32 = 8.0;
 
 pub struct TicketListProps {
     pub id: &'static str,
+    pub leading: Option<AnyElement>,
     pub rows: Vec<AnyElement>,
     pub loading: bool,
     pub loading_more: bool,
@@ -61,6 +62,7 @@ pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
         .overflow_y_scroll()
         .p(px(PADDING))
         .gap(px(GAP))
+        .children(props.leading)
         .when(props.loading, |list| {
             list.child(list_skeleton(
                 "ticket-list-skeleton",

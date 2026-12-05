@@ -7,6 +7,7 @@ const APP_URL: &str = "https://mutualzz.com";
 const SPACE_PATH: &str = r"spaces/([0-9]+)(?:/([0-9]+)(?:/([0-9]+))?)?";
 const DM_PATH: &str = r"@me/([0-9]+)/([0-9]+)";
 const POST_PATH: &str = r"feed/posts/([0-9]+)";
+const CHANGELOG_PATH: &str = r"changelogs/([0-9]+)";
 const PROFILE_PATH: &str = r"users/((?:[A-Za-z0-9._]|%[0-9A-Fa-f]{2})*(?:[A-Za-z0-9_]|%[0-9A-Fa-f]{2}))/?(?:\?spaceId=([0-9]{1,20}))?";
 
 fn url_source(path: &str) -> String {
@@ -20,10 +21,11 @@ fn url_regex(path: &str) -> Regex {
 static SPACE_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(SPACE_PATH));
 static DM_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(DM_PATH));
 static POST_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(POST_PATH));
+static CHANGELOG_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(CHANGELOG_PATH));
 static PROFILE_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(PROFILE_PATH));
 
 pub fn app_url_source() -> String {
-    let paths = [SPACE_PATH, DM_PATH, POST_PATH, PROFILE_PATH]
+    let paths = [SPACE_PATH, DM_PATH, POST_PATH, CHANGELOG_PATH, PROFILE_PATH]
         .map(without_groups)
         .join("|");
     url_source(&format!("(?:{paths})"))
@@ -54,6 +56,9 @@ pub enum ParsedAppUrl {
     Post {
         post_id: String,
     },
+    Changelog {
+        changelog_id: String,
+    },
     Profile {
         username: String,
         space_id: Option<String>,
@@ -77,6 +82,10 @@ pub fn build_space_url(space_id: &str) -> String {
 
 pub fn build_post_url(post_id: &str) -> String {
     format!("{APP_URL}/feed/posts/{post_id}")
+}
+
+pub fn build_changelog_url(changelog_id: &str) -> String {
+    format!("{APP_URL}/changelogs/{changelog_id}")
 }
 
 pub fn build_profile_url(username: &str) -> String {
@@ -135,6 +144,11 @@ pub fn parse_app_url(url: &str) -> Option<ParsedAppUrl> {
     if let Some(captures) = POST_URL_RE.captures(url) {
         return Some(ParsedAppUrl::Post {
             post_id: group(&captures, 1)?,
+        });
+    }
+    if let Some(captures) = CHANGELOG_URL_RE.captures(url) {
+        return Some(ParsedAppUrl::Changelog {
+            changelog_id: group(&captures, 1)?,
         });
     }
     let captures = PROFILE_URL_RE.captures(url)?;

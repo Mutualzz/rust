@@ -176,12 +176,37 @@ impl ChatView {
 
     pub(super) fn appearance_values(&self, cx: &App) -> AppearanceValues {
         let state = self.state.read(cx);
+        let account_id = state.current_user.as_ref().map(|user| user.id.as_str());
+        let is_own = |theme: &mutualzz_protocol::ApiTheme| {
+            account_id.is_some()
+                && theme.author_id.as_deref() == account_id
+                && theme.space_id.is_none()
+        };
         AppearanceValues {
             current_theme_id: state.current_theme_id.clone(),
             user_themes: state
                 .custom_themes
                 .iter()
-                .filter(|theme| theme.author_id.is_some() && theme.space_id.is_none())
+                .filter(|theme| is_own(theme))
+                .map(crate::stores::theme_store::build_custom_theme)
+                .collect(),
+            removed_theme_ids: state
+                .custom_themes
+                .iter()
+                .filter(|theme| theme.is_removed() && is_own(theme))
+                .map(|theme| theme.id.clone())
+                .collect(),
+            saved_themes: state
+                .custom_themes
+                .iter()
+                .filter(|theme| {
+                    let selected_library_theme = state.current_theme_id.as_deref()
+                        == Some(theme.id.as_str())
+                        && theme.author_id.is_some();
+                    !theme.is_removed()
+                        && !is_own(theme)
+                        && (state.is_theme_saved(&theme.id) || selected_library_theme)
+                })
                 .map(crate::stores::theme_store::build_custom_theme)
                 .collect(),
             icon_themes: state
@@ -226,6 +251,14 @@ impl ChatView {
             AppearanceAction::SelectTheme(theme_id) => self.set_theme(theme_id, cx),
             AppearanceAction::DeleteTheme(theme_id) => self.delete_user_theme(theme_id, cx),
             AppearanceAction::CreateTheme => self.open_theme_creator(None, false, window, cx),
+            AppearanceAction::BrowseThemes => {
+                crate::stores::theme_creator_store::update(cx, |state| {
+                    state.set_start_page(Some(
+                        mutualzz_client::theme_creator::ThemeCreatorPage::Library,
+                    ))
+                });
+                self.open_theme_creator(None, false, window, cx)
+            }
             AppearanceAction::SetPreferEmbossed(value) => self.set_prefer_embossed(value, cx),
             AppearanceAction::SelectIcon(icon) => {
                 self.state
