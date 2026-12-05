@@ -245,7 +245,7 @@ impl ChatView {
     fn mentions_key(&self) -> mutualzz_client::inbox_mentions::MentionsKey {
         let active_space_id = match &self.selected_section {
             super::Section::Space(space_id) => Some(space_id.as_str()),
-            super::Section::DirectMessages => None,
+            super::Section::DirectMessages | super::Section::SpacesList => None,
         };
         mutualzz_client::inbox_mentions::MentionsKey::new(&self.mention_filters, active_space_id)
     }
@@ -428,7 +428,7 @@ impl ChatView {
                 .iter()
                 .find(|space| &space.id == space_id)
                 .map(|space| space.name.clone()),
-            super::Section::DirectMessages => None,
+            super::Section::DirectMessages | super::Section::SpacesList => None,
         };
         let mut rows = vec![
             MentionFilterRow {
@@ -1688,6 +1688,11 @@ impl ChatView {
                             }),
                         )
                     }
+                    "theme_font_removed" => (
+                        NotificationLeading::Icon(IconName::TextAa),
+                        mutualzz_client::inbox::theme_font_removed_text(&notification),
+                        None,
+                    ),
                     _ => return None,
                 };
                 Some(NotificationRow {

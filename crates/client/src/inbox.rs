@@ -298,6 +298,14 @@ pub fn format_inbox_time(
     crate::date_format::format_date("MMM D", &time)
 }
 
+pub fn theme_font_removed_text(notification: &InboxNotification) -> String {
+    let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
+    t_args(
+        "common:notifications.themeFontRemoved",
+        &[("font", &field("fontName")), ("theme", &field("themeName"))],
+    )
+}
+
 pub fn space_notification_text(notification: &InboxNotification) -> String {
     let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
     let space = field("spaceName");
