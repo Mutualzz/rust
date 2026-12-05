@@ -24,3 +24,4 @@ target
 
 # Local environment
 .env
+vendor/webrtc-sys/libwebrtc/prefixed-jni/.gradle/
