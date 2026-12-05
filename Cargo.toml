@@ -4,7 +4,7 @@ members = ["apps/*", "crates/*"]
 exclude = ["vendor/libwebrtc", "vendor/webrtc-sys"]
 
 [workspace.package]
-version = "7.2.0"
+version = "7.3.0"
 edition = "2024"
 publish = false
 
