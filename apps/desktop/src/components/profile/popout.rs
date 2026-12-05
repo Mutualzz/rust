@@ -89,9 +89,10 @@ pub struct PopoutProps<'props> {
     pub avatar_hash_override: Option<String>,
     pub pronouns_override: Option<String>,
     pub view_switch: Option<AnyElement>,
+    pub roles: Option<AnyElement>,
 }
 
-fn scrim(cx: &App) -> gpui::Div {
+pub(crate) fn scrim(cx: &App) -> gpui::Div {
     let theme = cx.theme();
     div()
         .flex()
@@ -573,6 +574,7 @@ pub fn user_profile_popout(
                     .px(theme_spacing(2.0))
                     .pb(theme_spacing(2.0))
                     .child(identity)
+                    .children(props.roles)
                     .children(presence_card)
                     .children(recent_card)
                     .children(connections)

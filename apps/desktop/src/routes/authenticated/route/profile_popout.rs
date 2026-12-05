@@ -1,5 +1,10 @@
 use super::*;
 use crate::components::profile::popout_composer::{PopoutComposer, PopoutMessageSubmitted};
+use crate::components::profile::user_roles_list::{RoleEntry, UserRolesListProps, user_roles_list};
+use mutualzz_client::permissions::{
+    PERMISSION_ADMINISTRATOR, PERMISSION_MANAGE_ROLES, has_permission,
+};
+use mutualzz_client::{ManageCheck, RoleHierarchy, can_manage_member, roles_by_hierarchy};
 use mutualzz_i18n::{t, t_args};
 
 impl ChatView {
@@ -40,7 +45,7 @@ impl ChatView {
         }
         let space_id = match &self.selected_section {
             Section::Space(space_id) => Some(space_id.clone()),
-            Section::DirectMessages => None,
+            Section::DirectMessages | Section::SpacesList => None,
         };
         if let Some(space_id) = space_id.as_deref() {
             crate::stores::profile_store::resolve_space_view(
@@ -94,6 +99,14 @@ impl ChatView {
             space_id,
             show_main: false,
             view_switch_focus: cx.focus_handle().tab_stop(true),
+            roles_expanded: false,
+            role_picker_open: false,
+            role_search: cx.new(|cx| {
+                mutualzz_ui::InputState::new(cx)
+                    .with_placeholder(t("space:roles.searchPlaceholder"))
+            }),
+            role_search_focused: false,
+            role_overrides: HashMap::new(),
             _tick: tick,
         });
         cx.notify();
@@ -170,11 +183,69 @@ impl ChatView {
         .detach();
     }
 
+    fn update_popout_member_role(
+        &mut self,
+        space_id: String,
+        user_id: String,
+        role_id: String,
+        add: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(popout) = self.profile_popout.as_mut() else {
+            return;
+        };
+        popout.role_overrides.insert(role_id.clone(), add);
+        cx.notify();
+        let rest = self.rest.clone();
+        let request_role = role_id.clone();
+        let request_user = user_id.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            if add {
+                rest.add_member_role(&space_id, &request_user, &request_role)
+                    .await
+            } else {
+                rest.remove_member_role(&space_id, &request_user, &request_role)
+                    .await
+            }
+        });
+        cx.spawn(async move |chat, cx| {
+            let Err(error) = request.await else {
+                return;
+            };
+            let _ = chat.update(cx, |chat, cx| {
+                if let Some(popout) = chat.profile_popout.as_mut()
+                    && popout.user.id == user_id
+                {
+                    popout.role_overrides.insert(role_id, !add);
+                }
+                cx.notify();
+                let message = error.to_string();
+                crate::components::toast::show_error(
+                    if message.is_empty() {
+                        t("space:roles.hierarchy.failedUpdateRole").to_owned()
+                    } else {
+                        message
+                    },
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn profile_popout_overlay(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if let Some(popout) = self.profile_popout.as_mut()
+            && popout.role_picker_open
+            && !popout.role_search_focused
+        {
+            popout.role_search_focused = true;
+            let search_focus = popout.role_search.focus_handle(cx);
+            window.on_next_frame(move |window, cx| window.focus(&search_focus, cx));
+        }
         let popout = self.profile_popout.as_ref()?;
         let user = popout.user.clone();
         if let Some(space_id) = popout.space_id.as_deref() {
@@ -248,6 +319,67 @@ impl ChatView {
             _ if profile_store.fetch_done(&user.id) => PopoutProfile::Restricted,
             _ => PopoutProfile::Loading,
         };
+        let role_data = popout.space_id.as_deref().and_then(|space_id| {
+            let space = state.spaces.iter().find(|space| space.id == space_id)?;
+            let member = space_view.member.as_ref()?;
+            let me = state.current_user.as_ref()?;
+            let my_role_ids = state
+                .own_space_member(&space.id)
+                .map(|member| member.role_ids())
+                .unwrap_or_default();
+            let my_permissions = state.own_space_permissions(&space.id);
+            let mut target_role_ids = member.role_ids();
+            for (role_id, has_role) in &popout.role_overrides {
+                target_role_ids.retain(|existing| existing != role_id);
+                if *has_role {
+                    target_role_ids.push(role_id.clone());
+                }
+            }
+            let can_manage = can_manage_member(
+                &ManageCheck {
+                    space,
+                    actor_id: &me.id,
+                    actor_role_ids: &my_role_ids,
+                    actor_permissions: my_permissions,
+                    target_id: &user.id,
+                    target_role_ids: &target_role_ids,
+                },
+                PERMISSION_MANAGE_ROLES,
+            );
+            let hierarchy = RoleHierarchy::new(
+                space,
+                &me.id,
+                &my_role_ids,
+                has_permission(my_permissions, PERMISSION_ADMINISTRATOR),
+            );
+            let has_role =
+                |role_id: &str| target_role_ids.iter().any(|existing| existing == role_id);
+            let entry = |role: &mutualzz_protocol::Role, removable: bool| RoleEntry {
+                id: role.id.clone(),
+                name: role.name.clone(),
+                color: role
+                    .color
+                    .as_deref()
+                    .and_then(mutualzz_ui_core::parse_color),
+                removable,
+            };
+            let ordered = roles_by_hierarchy(space);
+            let roles: Vec<RoleEntry> = ordered
+                .iter()
+                .filter(|role| has_role(&role.id))
+                .map(|role| entry(role, can_manage && hierarchy.can_assign(role)))
+                .collect();
+            let addable: Vec<RoleEntry> = if can_manage {
+                ordered
+                    .iter()
+                    .filter(|role| !has_role(&role.id) && hierarchy.can_assign(role))
+                    .map(|role| entry(role, false))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Some((space.id.clone(), roles, addable, can_manage))
+        });
         let summary = if restricted {
             None
         } else {
@@ -295,6 +427,55 @@ impl ChatView {
                 composer.update_state(placeholder, denied, sending, cx);
             });
         }
+        let roles_element = role_data.and_then(|(space_id, roles, addable, can_manage)| {
+            let expand_weak = cx.weak_entity();
+            let picker_weak = cx.weak_entity();
+            let update_weak = cx.weak_entity();
+            let update_user_id = user.id.clone();
+            user_roles_list(
+                UserRolesListProps {
+                    id: SharedString::from(format!("popout-roles-{}", user.id)),
+                    roles,
+                    addable,
+                    can_manage,
+                    expanded: popout.roles_expanded,
+                    picker_open: popout.role_picker_open,
+                    picker_priority: POPOUT_PRIORITY + 1,
+                    search: popout.role_search.clone(),
+                    on_toggle_expanded: Rc::new(move |_window, cx| {
+                        let _ = expand_weak.update(cx, |chat, cx| {
+                            if let Some(popout) = chat.profile_popout.as_mut() {
+                                popout.roles_expanded = !popout.roles_expanded;
+                            }
+                            cx.notify();
+                        });
+                    }),
+                    on_picker_open_change: Rc::new(move |open, _window, cx| {
+                        let _ = picker_weak.update(cx, |chat, cx| {
+                            if let Some(popout) = chat.profile_popout.as_mut() {
+                                popout.role_picker_open = open;
+                                popout.role_search_focused = false;
+                                if !open {
+                                    popout
+                                        .role_search
+                                        .update(cx, |search, cx| search.clear_content(cx));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    }),
+                    on_update_role: Rc::new(move |role_id, add, _window, cx| {
+                        let space_id = space_id.clone();
+                        let user_id = update_user_id.clone();
+                        let _ = update_weak.update(cx, |chat, cx| {
+                            chat.update_popout_member_role(space_id, user_id, role_id, add, cx)
+                        });
+                    }),
+                },
+                cx,
+            )
+        });
+        let role_picker_open = popout.role_picker_open;
         let props = PopoutProps {
             user: &user,
             display_name,
@@ -340,6 +521,7 @@ impl ChatView {
             avatar_hash_override,
             pronouns_override,
             view_switch,
+            roles: roles_element,
         };
         let rest = self.rest.clone();
         let card = mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {
@@ -370,9 +552,10 @@ impl ChatView {
                     .child(
                         div()
                             .on_mouse_down_out(move |event, _window, cx| {
-                                let is_over_overlay = close_composer
-                                    .as_ref()
-                                    .is_some_and(|composer| composer.read(cx).may_have_overlay(cx))
+                                let is_over_overlay = (role_picker_open
+                                    || close_composer.as_ref().is_some_and(|composer| {
+                                        composer.read(cx).may_have_overlay(cx)
+                                    }))
                                     && mutualzz_ui::occluder_bounds(cx)
                                         .iter()
                                         .any(|bounds| bounds.contains(&event.position));

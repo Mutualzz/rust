@@ -5,4 +5,5 @@ pub mod popout;
 pub mod popout_composer;
 pub mod shared;
 pub mod trigger;
+pub mod user_roles_list;
 pub mod viewer;
