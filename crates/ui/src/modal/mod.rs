@@ -4,13 +4,13 @@ use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, KeyDownEvent, MouseButton, Window,
     anchored, deferred, div, point, prelude::*, px, relative,
 };
-use mutualzz_ui_core::{Color, Variant};
+use mutualzz_ui_core::{Color, Variant, theme_spacing};
 
 use crate::button::{ButtonColor, resolve_button_container_styles};
 use crate::use_theme::ActiveTheme;
 
 const BACKDROP_BLUR: f32 = 8.0;
-const PADDING_BLOCK: f32 = 32.0;
+const PADDING_BLOCK: f32 = 8.0;
 const CLOSE_BUTTON_RADIUS: f32 = 10.0;
 const MODAL_PRIORITY: usize = 2;
 
@@ -152,7 +152,7 @@ impl RenderOnce for Modal {
                         root.flex()
                             .items_center()
                             .justify_center()
-                            .py(px(PADDING_BLOCK))
+                            .py(theme_spacing(PADDING_BLOCK))
                     })
                     .child(
                         div()

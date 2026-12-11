@@ -18,16 +18,16 @@ use crate::components::icon_button;
 const SLIDESHOW_INTERVAL: Duration = Duration::from_millis(4000);
 const SLIDESHOW_FADE: Duration = Duration::from_millis(600);
 const DEFAULT_BACKGROUND: u32 = 0x00000026;
-const GAP: f32 = 4.0;
+const GAP: f32 = 1.0;
 const DOT_SIZE: f32 = 8.0;
-const DOT_GAP: f32 = 6.0;
-const DOT_BOTTOM: f32 = 8.0;
+const DOT_GAP: f32 = 1.5;
+const DOT_BOTTOM: f32 = 2.0;
 const INACTIVE_DOT_OPACITY: f32 = 0.45;
-const ARROW_INSET: f32 = 8.0;
+const ARROW_INSET: f32 = 2.0;
 const ARROW_ICON_SIZE: f32 = 16.0;
 const EMPTY_ICON_SIZE: f32 = 28.0;
 const EMPTY_ICON_OPACITY: f32 = 0.5;
-const EMPTY_GAP: f32 = 6.0;
+const EMPTY_GAP: f32 = 1.5;
 const THUMBNAIL_RADIUS: f32 = 4.0;
 const INACTIVE_THUMBNAIL_OPACITY: f32 = 0.6;
 const FEATURED_MAIN_FLEX: f32 = 3.0;
@@ -122,13 +122,13 @@ fn dots(
 ) -> gpui::Div {
     div()
         .absolute()
-        .bottom(scale.px(DOT_BOTTOM))
+        .bottom(scale.spacing(DOT_BOTTOM))
         .left_0()
         .right_0()
         .flex()
         .flex_row()
         .justify_center()
-        .gap(scale.px(DOT_GAP))
+        .gap(scale.spacing(DOT_GAP))
         .children((0..count).map(|index| {
             let state = state.clone();
             div()
@@ -197,9 +197,9 @@ fn arrow(
     });
     let edge = div().absolute().top_0().bottom_0().flex().items_center();
     if forward {
-        edge.right(scale.px(ARROW_INSET)).child(button)
+        edge.right(scale.spacing(ARROW_INSET)).child(button)
     } else {
-        edge.left(scale.px(ARROW_INSET)).child(button)
+        edge.left(scale.spacing(ARROW_INSET)).child(button)
     }
 }
 
@@ -260,7 +260,7 @@ pub fn gallery_block(
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(scale.px(EMPTY_GAP))
+            .gap(scale.spacing(EMPTY_GAP))
             .child(
                 div()
                     .opacity(EMPTY_ICON_OPACITY)
@@ -276,7 +276,7 @@ pub fn gallery_block(
             )
             .into_any_element();
     }
-    let gap = scale.px(GAP);
+    let gap = scale.spacing(GAP);
     match layout {
         "carousel" => container
             .child(filling_media(

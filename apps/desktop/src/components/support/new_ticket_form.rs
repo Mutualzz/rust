@@ -18,21 +18,21 @@ use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, KeyTarget,
     StyledTypography, Textarea, TextareaProps,
 };
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::{spawn_ticket_request, support_category_icon};
 use crate::components::toast;
 use crate::routes::authenticated::support::{TICKETS_QUERY, ticket_key};
 use crate::stores::query_client;
 
-pub const NEW_TICKET_FORM_PADDING: f32 = 20.0;
+pub const NEW_TICKET_FORM_PADDING: f32 = 5.0;
 const TRANSITION: Duration = Duration::from_millis(120);
-const FORM_GAP: f32 = 20.0;
-const FIELD_GAP: f32 = 8.0;
+const FORM_GAP: f32 = 5.0;
+const FIELD_GAP: f32 = 2.0;
 const TILE_MIN_WIDTH: f32 = 170.0;
-const TILE_GAP: f32 = 8.0;
-const TILE_CONTENT_GAP: f32 = 10.0;
-const TILE_PADDING: f32 = 12.0;
+const TILE_GAP: f32 = 2.0;
+const TILE_CONTENT_GAP: f32 = 2.5;
+const TILE_PADDING: f32 = 3.0;
 const TILE_RADIUS: f32 = 12.0;
 const TILE_ICON_SIZE: f32 = 20.0;
 const TILE_SELECTED_ALPHA: f32 = 0.18;
@@ -58,7 +58,8 @@ pub struct NewTicketForm {
 }
 
 pub fn tile_columns(width: f32) -> u16 {
-    (((width + TILE_GAP) / (TILE_MIN_WIDTH + TILE_GAP)).floor() as u16).max(1)
+    let tile_gap = f32::from(theme_spacing(TILE_GAP));
+    (((width + tile_gap) / (TILE_MIN_WIDTH + tile_gap)).floor() as u16).max(1)
 }
 
 fn adjacent_category(category: &str, key: &str) -> Option<&'static str> {
@@ -215,8 +216,8 @@ impl NewTicketForm {
             .flex_row()
             .items_center()
             .min_w_0()
-            .gap(px(TILE_CONTENT_GAP))
-            .p(px(TILE_PADDING))
+            .gap(theme_spacing(TILE_CONTENT_GAP))
+            .p(theme_spacing(TILE_PADDING))
             .rounded(px(TILE_RADIUS))
             .cursor_pointer()
             .user_select_none()
@@ -318,7 +319,7 @@ impl Render for NewTicketForm {
                 .flex_col()
                 .flex_none()
                 .w_full()
-                .gap(px(FIELD_GAP))
+                .gap(theme_spacing(FIELD_GAP))
         };
         div()
             .id("support-new-ticket-form")
@@ -329,16 +330,19 @@ impl Render for NewTicketForm {
             .h_full()
             .min_h_0()
             .overflow_y_scroll()
-            .gap(px(FORM_GAP))
-            .p(px(NEW_TICKET_FORM_PADDING))
+            .gap(theme_spacing(FORM_GAP))
+            .p(theme_spacing(NEW_TICKET_FORM_PADDING))
             .child(
                 field()
                     .child(field_label(t("common:support.category")))
                     .child(
                         div()
                             .grid()
-                            .grid_cols(tile_columns(self.width - NEW_TICKET_FORM_PADDING * 2.0))
-                            .gap(px(TILE_GAP))
+                            .grid_cols(tile_columns(
+                                self.width
+                                    - f32::from(theme_spacing(NEW_TICKET_FORM_PADDING)) * 2.0,
+                            ))
+                            .gap(theme_spacing(TILE_GAP))
                             .children(tiles),
                     ),
             )

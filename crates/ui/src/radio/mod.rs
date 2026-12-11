@@ -1,5 +1,5 @@
 use gpui::{AnyElement, App, Div, ElementId, SharedString, Window, div, prelude::*, px};
-use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant, resolve_size};
+use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant, resolve_size, theme_spacing};
 
 use crate::checkbox::resolve_checkbox_styles;
 use crate::focus_target::FocusTarget;
@@ -12,7 +12,7 @@ const ICON_RATIO: f32 = 0.5;
 const DOT_RATIO: f32 = 16.0 / 24.0;
 const LABEL_GAP_RATIO: f32 = 0.5;
 const DISABLED_OPACITY: f32 = 0.5;
-const GROUP_SPACING: f32 = 8.0;
+const GROUP_SPACING: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadioProps {
@@ -159,7 +159,7 @@ pub fn radio_group(horizontal: bool, disabled: bool, radios: Vec<AnyElement>) ->
         .flex_wrap()
         .when(horizontal, |group| group.flex_row())
         .when(!horizontal, |group| group.flex_col())
-        .gap(px(GROUP_SPACING))
+        .gap(theme_spacing(GROUP_SPACING))
         .when(disabled, |group| group.opacity(DISABLED_OPACITY))
         .children(radios)
 }

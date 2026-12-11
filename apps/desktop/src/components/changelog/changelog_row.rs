@@ -8,15 +8,15 @@ use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::Changelog;
 use mutualzz_client::changelogs::ChangelogPlatform;
 use mutualzz_ui::{ActiveTheme, KeyTarget, StyledTypography};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::changelog_version_pills::changelog_version_pills;
 use super::{changelog_image_source, changelog_published_date};
 use crate::components::support::SupportAction;
 
 const TRANSITION: Duration = Duration::from_millis(120);
-const GAP: f32 = 12.0;
-const PADDING: f32 = 10.0;
+const GAP: f32 = 3.0;
+const PADDING: f32 = 2.5;
 const RADIUS: f32 = 12.0;
 const ACTIVE_ALPHA: f32 = 0.16;
 const HOVER_ALPHA: f32 = 0.08;
@@ -25,9 +25,9 @@ const THUMB_HEIGHT: f32 = 40.0;
 const THUMB_RADIUS: f32 = 10.0;
 const TILE_ICON_SIZE: f32 = 19.0;
 const TILE_ACTIVE_ALPHA: f32 = 0.22;
-const TEXT_GAP: f32 = 5.0;
-const TITLE_GAP: f32 = 6.0;
-const NEW_PADDING_X: f32 = 7.0;
+const TEXT_GAP: f32 = 1.25;
+const TITLE_GAP: f32 = 1.5;
+const NEW_PADDING_X: f32 = 1.75;
 const NEW_PADDING_Y: f32 = 1.0;
 const NEW_ALPHA: f32 = 0.16;
 const PILL_RADIUS: f32 = 999.0;
@@ -87,7 +87,7 @@ pub fn changelog_row(props: ChangelogRowProps, cx: &App) -> AnyElement {
     let new_tag = new_label.map(|new_label| {
         div()
             .flex_none()
-            .px(px(NEW_PADDING_X))
+            .px(theme_spacing(NEW_PADDING_X))
             .py(px(NEW_PADDING_Y))
             .rounded(px(PILL_RADIUS))
             .bg(primary.opacity(NEW_ALPHA))
@@ -113,8 +113,8 @@ pub fn changelog_row(props: ChangelogRowProps, cx: &App) -> AnyElement {
         .items_center()
         .w_full()
         .min_w_0()
-        .gap(px(GAP))
-        .p(px(PADDING))
+        .gap(theme_spacing(GAP))
+        .p(theme_spacing(PADDING))
         .rounded(px(RADIUS))
         .cursor_pointer()
         .user_select_none()
@@ -138,13 +138,13 @@ pub fn changelog_row(props: ChangelogRowProps, cx: &App) -> AnyElement {
                 .items_start()
                 .flex_1()
                 .min_w_0()
-                .gap(px(TEXT_GAP))
+                .gap(theme_spacing(TEXT_GAP))
                 .child(
                     div()
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(TITLE_GAP))
+                        .gap(theme_spacing(TITLE_GAP))
                         .max_w_full()
                         .child(
                             div()
@@ -166,7 +166,7 @@ pub fn changelog_row(props: ChangelogRowProps, cx: &App) -> AnyElement {
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .gap(px(TITLE_GAP))
+                        .gap(theme_spacing(TITLE_GAP))
                         .child(
                             div()
                                 .typography(TypographyLevel::BodyXs)

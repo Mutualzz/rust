@@ -4,7 +4,7 @@ use gpui::{
 };
 use mutualzz_ui_core::{
     Color, ColorValue, Shape, ShapeValue, Size, SizeValue, TypographyColor, TypographyColorValue,
-    TypographyLevel, Variant, resolve_shape_value,
+    TypographyLevel, Variant, resolve_shape_value, theme_spacing,
 };
 
 use crate::input_base::{InputState, InputType, resolve_input_base_size};
@@ -13,7 +13,7 @@ use crate::input_password::{password_icon_size, password_toggle, resolve_passwor
 use crate::input_root::resolve_input_root_styles;
 use crate::use_theme::ActiveTheme;
 
-const ROOT_GAP: f32 = 4.0;
+const ROOT_GAP: f32 = 1.0;
 const FOCUS_RING_WIDTH: f32 = 2.0;
 const BASE_MARGIN_TOP: f32 = 1.0;
 const NATIVE_LINE_HEIGHT: f32 = 1.2;
@@ -249,7 +249,7 @@ impl RenderOnce for Input {
                     root.items_center()
                 }
             })
-            .gap(px(ROOT_GAP))
+            .gap(theme_spacing(ROOT_GAP))
             .when(props.full_width, |root| root.w_full())
             .when_some(self.min_height, |root, min_height| root.min_h(min_height))
             .min_w_0()

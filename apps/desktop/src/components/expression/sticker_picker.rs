@@ -10,7 +10,7 @@ use mutualzz_protocol::{EXPRESSION_TYPE_STICKER, Expression};
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, InputState, StyledTypography, surface,
 };
-use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::icon_button;
 use crate::components::space::space_icon::space_icon;
@@ -20,14 +20,14 @@ const STICKER_SIZE: f32 = 72.0;
 const STICKER_PADDING: f32 = 4.0;
 const STICKER_RADIUS: f32 = 8.0;
 const STICKER_IMAGE_RADIUS: f32 = 4.0;
-const GRID_GAP: f32 = 6.0;
+const GRID_GAP: f32 = 1.5;
 const SEARCH_FONT_SIZE: f32 = 13.0;
 const SEARCH_RADIUS: f32 = 8.0;
 const SEARCH_ICON_SIZE: f32 = 14.0;
 const CLEAR_ICON_SIZE: f32 = 12.0;
 const LABEL_FONT_SIZE: f32 = 11.0;
 const SPACE_ICON_SIZE: f32 = 16.0;
-const EMPTY_PADDING: f32 = 24.0;
+const EMPTY_PADDING: f32 = 6.0;
 
 pub enum StickerPickerEvent {
     Selected(Expression),
@@ -145,7 +145,7 @@ impl StickerPicker {
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
             .children(
                 stickers
                     .iter()
@@ -265,10 +265,10 @@ fn section_label(content: impl IntoElement, cx: &App) -> gpui::Div {
         .flex()
         .flex_row()
         .items_center()
-        .gap(mutualzz_ui_core::theme_spacing(1.0))
-        .px(px(2.0))
-        .pt(px(10.0))
-        .pb(px(4.0))
+        .gap(theme_spacing(1.0))
+        .px(theme_spacing(0.5))
+        .pt(theme_spacing(2.5))
+        .pb(theme_spacing(1.0))
         .text_size(px(LABEL_FONT_SIZE))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().typography.colors.muted)
@@ -347,7 +347,7 @@ impl Render for StickerPicker {
                     .flex_1()
                     .items_center()
                     .justify_center()
-                    .p(px(EMPTY_PADDING))
+                    .p(theme_spacing(EMPTY_PADDING))
                     .child(
                         div()
                             .typography(TypographyLevel::BodySm)
@@ -390,7 +390,7 @@ impl Render for StickerPicker {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(mutualzz_ui_core::theme_spacing(1.0))
+                            .gap(theme_spacing(1.0))
                             .child(space_icon(
                                 format!("sticker-space-{}", group.space_id),
                                 &group.name,
@@ -421,9 +421,9 @@ impl Render for StickerPicker {
                     .flex_row()
                     .flex_none()
                     .items_center()
-                    .pt(px(8.0))
-                    .px(px(8.0))
-                    .pb(px(6.0))
+                    .pt(theme_spacing(2.0))
+                    .px(theme_spacing(2.0))
+                    .pb(theme_spacing(1.5))
                     .child(
                         surface(
                             div()
@@ -431,9 +431,9 @@ impl Render for StickerPicker {
                                 .flex_row()
                                 .flex_1()
                                 .items_center()
-                                .gap(px(6.0))
-                                .px(px(10.0))
-                                .py(px(6.0))
+                                .gap(theme_spacing(1.5))
+                                .px(theme_spacing(2.5))
+                                .py(theme_spacing(1.5))
                                 .rounded(px(SEARCH_RADIUS)),
                             theme.colors.surface.resolve().into(),
                         )
@@ -491,8 +491,8 @@ impl Render for StickerPicker {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .px(px(8.0))
-                    .pb(px(8.0))
+                    .px(theme_spacing(2.0))
+                    .pb(theme_spacing(2.0))
                     .children(content),
             )
     }

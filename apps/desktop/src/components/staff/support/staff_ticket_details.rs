@@ -5,20 +5,20 @@ use mutualzz_client::staff::{StaffTicketUpdate, format_staff_date, support_statu
 use mutualzz_client::support::{SupportTicket, support_category_key};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::support::ticket_split_view::ticket_divider_color;
 use crate::components::support::ticket_status_chip::ticket_status_chip;
 
 const DETAILS_WIDTH: f32 = 230.0;
-const ROW_GAP: f32 = 3.0;
-const COLUMN_GAP: f32 = 16.0;
-const COLUMN_PADDING: f32 = 18.0;
-const COMPACT_GAP_Y: f32 = 10.0;
-const COMPACT_GAP_X: f32 = 22.0;
-const COMPACT_PADDING_Y: f32 = 12.0;
-const COMPACT_PADDING_X: f32 = 20.0;
-const ACTIONS_GAP: f32 = 8.0;
+const ROW_GAP: f32 = 0.75;
+const COLUMN_GAP: f32 = 4.0;
+const COLUMN_PADDING: f32 = 4.5;
+const COMPACT_GAP_Y: f32 = 2.5;
+const COMPACT_GAP_X: f32 = 5.5;
+const COMPACT_PADDING_Y: f32 = 3.0;
+const COMPACT_PADDING_X: f32 = 5.0;
+const ACTIONS_GAP: f32 = 2.0;
 const OPENED_DATE_FORMAT: &str = "MMM D, YYYY h:mm A";
 
 pub type StaffTicketUpdateHandler = Rc<dyn Fn(StaffTicketUpdate, &mut Window, &mut App)>;
@@ -46,7 +46,7 @@ fn detail_row(label_key: &str, content: AnyElement, cx: &App) -> AnyElement {
         .flex_none()
         .items_start()
         .max_w_full()
-        .gap(px(ROW_GAP))
+        .gap(theme_spacing(ROW_GAP))
         .child(
             div()
                 .typography(TypographyLevel::BodyXs)
@@ -158,10 +158,10 @@ pub fn staff_ticket_details(props: StaffTicketDetailsProps, cx: &App) -> AnyElem
                     .flex_wrap()
                     .items_center()
                     .w_full()
-                    .gap_x(px(COMPACT_GAP_X))
-                    .gap_y(px(COMPACT_GAP_Y))
-                    .px(px(COMPACT_PADDING_X))
-                    .py(px(COMPACT_PADDING_Y))
+                    .gap_x(theme_spacing(COMPACT_GAP_X))
+                    .gap_y(theme_spacing(COMPACT_GAP_Y))
+                    .px(theme_spacing(COMPACT_PADDING_X))
+                    .py(theme_spacing(COMPACT_PADDING_Y))
                     .border_b_1()
             } else {
                 details
@@ -169,8 +169,8 @@ pub fn staff_ticket_details(props: StaffTicketDetailsProps, cx: &App) -> AnyElem
                     .w(px(DETAILS_WIDTH))
                     .h_full()
                     .overflow_y_scroll()
-                    .gap(px(COLUMN_GAP))
-                    .p(px(COLUMN_PADDING))
+                    .gap(theme_spacing(COLUMN_GAP))
+                    .p(theme_spacing(COLUMN_PADDING))
                     .border_l_1()
             }
         })
@@ -211,7 +211,7 @@ pub fn staff_ticket_details(props: StaffTicketDetailsProps, cx: &App) -> AnyElem
                         row.flex_col()
                     }
                 })
-                .gap(px(ACTIONS_GAP))
+                .gap(theme_spacing(ACTIONS_GAP))
                 .children(actions),
         )
         .into_any_element()

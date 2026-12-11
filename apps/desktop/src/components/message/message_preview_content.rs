@@ -93,13 +93,16 @@ pub fn message_preview_content(
                 rest,
                 users: &handlers.users,
                 member_names: None,
+                member_cosmetics: None,
                 roles: &handlers.roles,
                 text_color: text_colors.primary,
+                font_weight: None,
                 level: None,
                 emoji_only: false,
                 font_scale: preferences.chat_font_scale,
                 on_open_profile: None,
                 block_effect: None,
+                block_fill: None,
             },
             window,
             cx,
@@ -160,7 +163,10 @@ pub fn message_preview_content(
         .collect();
     let link_elements: Vec<AnyElement> = coded_links
         .iter()
-        .map(|link| coded_link_preview(link, rest, (handlers.coded_link_props)(link, cx), cx))
+        .map(|link| {
+            let props = (handlers.coded_link_props)(link, cx);
+            coded_link_preview(link, rest, props, window, cx)
+        })
         .collect();
 
     div()

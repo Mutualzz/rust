@@ -2,7 +2,7 @@ mod pages;
 mod preview;
 pub mod theme_creator_library_actions;
 mod theme_creator_rail;
-mod theme_creator_side_panel;
+pub(crate) mod theme_creator_side_panel;
 mod use_theme_creator_actions;
 
 use gpui::{
@@ -190,7 +190,12 @@ impl gpui::Render for ThemeCreatorPage {
         let rail = theme_creator_rail::theme_creator_rail(cx);
         let side_panel = panel_open.then(|| {
             let content = self.panel_page(window, cx);
-            theme_creator_side_panel::theme_creator_side_panel(panel_title, Some(content), cx)
+            theme_creator_side_panel::theme_creator_side_panel(
+                panel_title,
+                Some(content),
+                |cx| theme_creator_store::update(cx, |state| state.close_panel()),
+                cx,
+            )
         });
         div()
             .key_context(KEY_CONTEXT)

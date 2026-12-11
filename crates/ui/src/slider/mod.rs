@@ -16,7 +16,7 @@ use gpui::{
     point, prelude::*, px, relative,
 };
 use mutualzz_ui_core::{
-    Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, resolve_size,
+    Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, resolve_size, theme_spacing,
 };
 
 use crate::focus_target::FocusTarget;
@@ -25,8 +25,8 @@ use crate::use_theme::ActiveTheme;
 const DISABLED_OPACITY: f32 = 0.5;
 const THUMB_BORDER_WIDTH: f32 = 2.0;
 const LABEL_GAP: f32 = 20.0;
-const LABEL_PADDING_Y: f32 = 2.0;
-const LABEL_PADDING_X: f32 = 6.0;
+const LABEL_PADDING_Y: f32 = 0.5;
+const LABEL_PADDING_X: f32 = 1.5;
 const LABEL_RADIUS: f32 = 4.0;
 const LABEL_ARROW_WIDTH: f32 = 10.0;
 const LABEL_ARROW_HEIGHT: f32 = 5.0;
@@ -267,8 +267,8 @@ fn value_label(
         .text_size(px(font_size))
         .text_color(theme.typography.colors.primary)
         .bg(background)
-        .py(px(LABEL_PADDING_Y))
-        .px(px(LABEL_PADDING_X))
+        .py(theme_spacing(LABEL_PADDING_Y))
+        .px(theme_spacing(LABEL_PADDING_X))
         .rounded(px(LABEL_RADIUS))
         .whitespace_nowrap()
         .child(text);

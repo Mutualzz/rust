@@ -1,10 +1,10 @@
 use chrono::{Local, Timelike};
 use gpui::{
-    AnyElement, App, Hsla, SharedString, Window, div, linear_color_stop, linear_gradient,
-    prelude::*, px, transparent_black,
+    AnyElement, App, SharedString, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
+    transparent_black,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_client::theme_creator::preview_data::{PreviewData, PreviewPerson, PreviewPersonKey};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::{ReactionEmoji, User};
@@ -21,25 +21,25 @@ use super::super::ThemeCreatorPage;
 use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
 use crate::components::icon_button;
 use crate::components::list_section::list_section_header;
-use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
+use crate::components::markdown::markdown_renderer::{
+    MarkdownContext, MarkdownLook, markdown_renderer,
+};
 use crate::components::message::message_reaction_emoji::message_reaction_emoji;
 use crate::components::paper::{self, paper};
 use crate::components::user::user_avatar::{
     AvatarBadge, user_avatar_with_badge_without_menu, user_avatar_without_menu,
 };
+use crate::components::views::text_channel_view::message::message_layout;
 
 const HEADER_MAX_HEIGHT: f32 = 47.2;
 const HEADER_ICON_SIZE: f32 = 16.0;
-const TOPIC_DIVIDER_MARGIN: f32 = 8.0;
+const TOPIC_DIVIDER_MARGIN: f32 = 2.0;
 const SEARCH_WIDTH: f32 = 160.0;
 const MESSAGE_INFO_WIDTH: f32 = 62.0;
 const MESSAGE_INFO_PADDING_TOP: f32 = 2.0;
-const MESSAGE_PADDING_Y: f32 = 3.2;
-const MESSAGE_HEADER_MARGIN_TOP: f32 = 10.0;
-const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 48.0;
+const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 12.0;
 const MESSAGE_TIME_FONT_SIZE: f32 = 12.0;
 const MESSAGE_AVATAR_SIZE: f32 = 48.0;
-const GROUP_GAP: f32 = 6.0;
 const MENTION_GRADIENT_ANGLE: f32 = 135.0;
 const MENTION_HIGHLIGHT_ALPHA: u8 = 12;
 const REPLY_CONNECTOR_AREA_WIDTH: f32 = 62.0;
@@ -48,9 +48,9 @@ const REPLY_CONNECTOR_WIDTH: f32 = 26.0;
 const REPLY_CONNECTOR_HEIGHT: f32 = 14.0;
 const REPLY_CONNECTOR_RADIUS: f32 = 6.0;
 const REPLY_CONNECTOR_OPACITY: f32 = 0.35;
-const REPLY_CONTENT_GAP: f32 = 6.0;
+const REPLY_CONTENT_GAP: f32 = 1.5;
 const REPLY_AVATAR_SIZE: f32 = 28.0;
-const REPLY_MARGIN_BOTTOM: f32 = 2.0;
+const REPLY_MARGIN_BOTTOM: f32 = 0.5;
 const REACTION_HEIGHT: f32 = 28.0;
 const REACTION_RADIUS: f32 = 8.0;
 const REACTION_EMOJI_SIZE: f32 = 16.0;
@@ -63,9 +63,9 @@ const DATE_SEPARATOR_TEXT_PADDING: f32 = 4.0;
 const DATE_SEPARATOR_OPACITY: f32 = 0.75;
 const COMPOSER_RADIUS: f32 = 6.0;
 const TYPING_AVATAR_SIZE: f32 = 28.0;
-const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 12.0;
-const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 14.0;
-const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 14.0;
+const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 3.0;
+const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 3.5;
+const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 3.5;
 const MEMBER_LIST_WIDTH: f32 = 240.0;
 const MEMBER_ROW_MAX_WIDTH: f32 = 224.0;
 const MEMBER_AVATAR_SIZE: f32 = 36.0;
@@ -156,12 +156,16 @@ impl ThemeCreatorPage {
         &self,
         key: &str,
         content: &str,
-        text_color: Hsla,
-        level: Option<TypographyLevel>,
+        look: MarkdownLook,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let blocks = parse_markdown(content);
+        let MarkdownLook {
+            role,
+            level,
+            text_color,
+        } = look;
+        let blocks = parse_markdown_with_role(content, role);
         let users = self.client_state.read(cx).users.clone();
         markdown_renderer(
             &blocks,
@@ -170,14 +174,17 @@ impl ThemeCreatorPage {
                 rest: &self.rest,
                 users: &users,
                 member_names: None,
+                member_cosmetics: None,
                 roles: &[],
                 text_color,
+                font_weight: None,
                 level,
                 emoji_only: false,
                 font_scale: crate::stores::account_settings_store::messages(cx).chat_font_scale,
                 on_open_profile: None,
                 block_effect: None,
-                line_clamp: None,
+                block_fill: None,
+                line_clamp: role.is_inline().then_some(1),
                 line_height: None,
             },
             window,
@@ -193,6 +200,29 @@ impl ThemeCreatorPage {
     ) -> AnyElement {
         let pinned_popout =
             self.preview_pinned_popout(data.person(PreviewPersonKey::Alice), window, cx);
+        let primary_text = cx.theme().typography.colors.primary;
+        let channel_name = self.preview_markdown(
+            "theme-creator-preview-channel-name",
+            &data.channel_name,
+            MarkdownLook {
+                role: MarkdownRole::Label,
+                level: Some(TypographyLevel::LabelSm),
+                text_color: primary_text,
+            },
+            window,
+            cx,
+        );
+        let topic = self.preview_markdown(
+            "theme-creator-preview-topic",
+            &data.topic,
+            MarkdownLook {
+                role: MarkdownRole::Channel,
+                level: Some(TypographyLevel::BodyMd),
+                text_color: primary_text,
+            },
+            window,
+            cx,
+        );
         let embossed = paper::prefer_embossed();
         let theme = cx.theme();
         let has_wallpaper = mutualzz_ui::has_wallpaper();
@@ -265,7 +295,8 @@ impl ThemeCreatorPage {
                             div()
                                 .typography(TypographyLevel::LabelSm)
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child(data.channel_name.clone()),
+                                .min_w_0()
+                                .child(channel_name),
                         ),
                 )
                 .child(
@@ -277,20 +308,12 @@ impl ThemeCreatorPage {
                         .min_w_0()
                         .child(
                             div()
-                                .mx(px(TOPIC_DIVIDER_MARGIN))
+                                .mx(theme_spacing(TOPIC_DIVIDER_MARGIN))
                                 .w(px(1.0))
                                 .h(px(HEADER_ICON_SIZE))
                                 .bg(with_alpha(neutral, 50)),
                         )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .typography(TypographyLevel::BodyMd)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(data.topic.clone()),
-                        ),
+                        .child(div().flex_1().min_w_0().child(topic)),
                 ),
         )
         .child(
@@ -351,8 +374,11 @@ impl ThemeCreatorPage {
                 let reply_text = self.preview_markdown(
                     &format!("{}-reply", message.id),
                     &reply_content,
-                    text_colors.muted,
-                    Some(TypographyLevel::BodyXs),
+                    MarkdownLook {
+                        role: MarkdownRole::Preview,
+                        level: Some(TypographyLevel::BodyXs),
+                        text_color: text_colors.muted,
+                    },
                     window,
                     cx,
                 );
@@ -360,7 +386,7 @@ impl ThemeCreatorPage {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .mb(px(REPLY_MARGIN_BOTTOM))
+                    .mb(theme_spacing(REPLY_MARGIN_BOTTOM))
                     .child(
                         div()
                             .flex()
@@ -386,7 +412,7 @@ impl ThemeCreatorPage {
                             .flex_row()
                             .items_center()
                             .min_w_0()
-                            .gap(px(REPLY_CONTENT_GAP))
+                            .gap(theme_spacing(REPLY_CONTENT_GAP))
                             .child(avatar)
                             .child(
                                 div()
@@ -410,24 +436,28 @@ impl ThemeCreatorPage {
         let body = self.preview_markdown(
             message.id,
             &message.content,
-            if message.failed {
-                theme.colors.danger
-            } else {
-                text_colors.primary
+            MarkdownLook {
+                role: MarkdownRole::Chat,
+                level: None,
+                text_color: if message.failed {
+                    theme.colors.danger
+                } else {
+                    text_colors.primary
+                },
             },
-            None,
             window,
             cx,
         );
+        let layout = message_layout(cx);
         div()
             .flex()
             .flex_col()
-            .when(message.gap_after, |group| group.pb(px(GROUP_GAP)))
+            .when(message.gap_after, |group| group.pb(px(layout.group_gap)))
             .child(
                 div()
                     .relative()
-                    .when(header, |row| row.mt(px(MESSAGE_HEADER_MARGIN_TOP)))
-                    .py(px(MESSAGE_PADDING_Y))
+                    .when(header, |row| row.mt(px(layout.header_margin_top)))
+                    .py(px(layout.padding_y))
                     .flex()
                     .flex_col()
                     .when(message.mentions_you, |row| {
@@ -458,7 +488,7 @@ impl ThemeCreatorPage {
                                     .flex_col()
                                     .flex_1()
                                     .min_w_0()
-                                    .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                                    .pr(theme_spacing(MESSAGE_CONTENT_PADDING_RIGHT))
                                     .when(header, |content| {
                                         content.child(
                                             div()
@@ -510,9 +540,9 @@ impl ThemeCreatorPage {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(theme_spacing(1.5))
                     .h(px(REACTION_HEIGHT))
-                    .px(px(8.0))
+                    .px(theme_spacing(2.0))
                     .rounded(px(REACTION_RADIUS))
                     .border_1()
                     .border_color(if reaction.me {
@@ -627,8 +657,8 @@ impl ThemeCreatorPage {
         )
         .flex_none()
         .w_full()
-        .my(px(8.0))
-        .px(px(16.0))
+        .my(theme_spacing(2.0))
+        .px(theme_spacing(4.0))
         .opacity(DATE_SEPARATOR_OPACITY);
 
         let first_message = t("settings:themeCreator.mock.messages.first");
@@ -736,10 +766,11 @@ impl ThemeCreatorPage {
             window,
             cx,
         );
-        let pinned = div().pb(px(GROUP_GAP)).child(
+        let layout = message_layout(cx);
+        let pinned = div().pb(px(layout.group_gap)).child(
             div()
-                .mt(px(MESSAGE_HEADER_MARGIN_TOP))
-                .py(px(MESSAGE_PADDING_Y))
+                .mt(px(layout.header_margin_top))
+                .py(px(layout.padding_y))
                 .flex()
                 .flex_row()
                 .child(
@@ -877,9 +908,9 @@ impl ThemeCreatorPage {
         .min_h_0()
         .overflow_hidden()
         .when(has_wallpaper, |chat| {
-            chat.pl(px(WALLPAPER_CONTENT_PADDING_LEFT))
-                .pr(px(WALLPAPER_CONTENT_PADDING_RIGHT))
-                .pb(px(WALLPAPER_CONTENT_PADDING_BOTTOM))
+            chat.pl(theme_spacing(WALLPAPER_CONTENT_PADDING_LEFT))
+                .pr(theme_spacing(WALLPAPER_CONTENT_PADDING_RIGHT))
+                .pb(theme_spacing(WALLPAPER_CONTENT_PADDING_BOTTOM))
         })
         .child(
             div()
@@ -952,6 +983,8 @@ impl ThemeCreatorPage {
                         MEMBER_AVATAR_SIZE,
                         false,
                         AvatarBadge {
+                            member_cosmetics: None,
+                            member_avatar: None,
                             status: &person.status,
                             cut_color,
                             show_offline: false,
@@ -1007,17 +1040,19 @@ impl ThemeCreatorPage {
                     div()
                         .flex()
                         .flex_col()
-                        .child(div().pt(px(24.0)).px(px(8.0)).child(list_section_header(
-                            SharedString::from(format!("theme-creator-preview-{label_key}")),
-                            format!("{} - {count}", t(label_key)),
-                            true,
-                            |_window, _cx| {},
-                        )))
+                        .child(div().pt(theme_spacing(6.0)).px(theme_spacing(2.0)).child(
+                            list_section_header(
+                                SharedString::from(format!("theme-creator-preview-{label_key}")),
+                                format!("{} - {count}", t(label_key)),
+                                true,
+                                |_window, _cx| {},
+                            ),
+                        ))
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .px(px(8.0))
+                                .px(theme_spacing(2.0))
                                 .gap(theme_spacing(1.25))
                                 .children(rows),
                         ),

@@ -2,17 +2,17 @@ use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, p
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, Tooltip};
-use mutualzz_ui_core::{Size, SizeValue, TypographyLevel};
+use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, theme_spacing};
 
 use super::SupportAction;
 use super::ticket_split_view::{is_ticket_view_narrow, ticket_divider_color};
 use crate::components::{icon_button, tooltip};
 
-const GAP: f32 = 12.0;
+const GAP: f32 = 3.0;
 const MIN_HEIGHT: f32 = 64.0;
-const PADDING_Y: f32 = 10.0;
-const PADDING_X: f32 = 20.0;
-const TITLE_GAP: f32 = 2.0;
+const PADDING_Y: f32 = 2.5;
+const PADDING_X: f32 = 5.0;
+const TITLE_GAP: f32 = 0.5;
 
 pub struct TicketPaneHeaderProps {
     pub title: SharedString,
@@ -63,10 +63,10 @@ pub fn ticket_pane_header(props: TicketPaneHeaderProps, window: &Window, cx: &Ap
         .flex_none()
         .items_center()
         .w_full()
-        .gap(px(GAP))
+        .gap(theme_spacing(GAP))
         .min_h(px(MIN_HEIGHT))
-        .px(px(PADDING_X))
-        .py(px(PADDING_Y))
+        .px(theme_spacing(PADDING_X))
+        .py(theme_spacing(PADDING_Y))
         .border_b_1()
         .border_color(ticket_divider_color(cx))
         .children(back)
@@ -76,7 +76,7 @@ pub fn ticket_pane_header(props: TicketPaneHeaderProps, window: &Window, cx: &Ap
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .gap(px(TITLE_GAP))
+                .gap(theme_spacing(TITLE_GAP))
                 .child(
                     div()
                         .typography(TypographyLevel::TitleMd)

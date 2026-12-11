@@ -37,10 +37,10 @@ const SIDEBAR_ACTIVE_ALPHA: f32 = 0x25 as f32 / 255.0;
 const EMOJI_SIZE: f32 = 28.0;
 const EMOJI_BUTTON_PADDING: f32 = 3.0;
 const EMOJI_BUTTON_RADIUS: f32 = 6.0;
-const GRID_GAP: f32 = 2.0;
-const SCROLL_PADDING: f32 = 8.0;
+const GRID_GAP: f32 = 0.5;
+const SCROLL_PADDING: f32 = 2.0;
 const TAB_FONT_SIZE: f32 = 13.0;
-const TAB_PADDING_Y: f32 = 10.0;
+const TAB_PADDING_Y: f32 = 2.5;
 const TAB_BORDER: f32 = 2.0;
 const SEARCH_FONT_SIZE: f32 = 13.0;
 const SEARCH_RADIUS: f32 = 8.0;
@@ -61,10 +61,10 @@ const MY_EMOJIS_CATEGORY: &str = "my-emojis";
 const CUSTOM_IMAGE_RADIUS: f32 = 4.0;
 const SIDEBAR_SPACE_ICON_SIZE: f32 = 22.0;
 const SIDEBAR_SPACE_ICON_RADIUS: f32 = 6.0;
-const SIDEBAR_DIVIDER_MARGIN_Y: f32 = 4.0;
-const SIDEBAR_DIVIDER_MARGIN_X: f32 = 6.0;
+const SIDEBAR_DIVIDER_MARGIN_Y: f32 = 1.0;
+const SIDEBAR_DIVIDER_MARGIN_X: f32 = 1.5;
 const DIVIDER_OPACITY: f32 = 0.3;
-const LIST_DIVIDER_MARGIN: f32 = 8.0;
+const LIST_DIVIDER_MARGIN: f32 = 2.0;
 const MENU_PREVIEW_SIZE: f32 = 32.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -198,8 +198,10 @@ fn chunk_cells(cells: Vec<PickerCell>, per_row: usize, rows: &mut Vec<PickerRow>
 }
 
 fn cells_per_row(area_width: f32) -> usize {
-    let cell = EMOJI_SIZE + EMOJI_BUTTON_PADDING * 2.0 + GRID_GAP;
-    (((area_width - SCROLL_PADDING * 2.0 + GRID_GAP) / cell).floor() as usize).max(1)
+    let grid_gap = f32::from(theme_spacing(GRID_GAP));
+    let scroll_padding = f32::from(theme_spacing(SCROLL_PADDING));
+    let cell = EMOJI_SIZE + EMOJI_BUTTON_PADDING * 2.0 + grid_gap;
+    (((area_width - scroll_padding * 2.0 + grid_gap) / cell).floor() as usize).max(1)
 }
 
 impl EmojiPicker {
@@ -591,9 +593,9 @@ impl EmojiPicker {
         let hover_background = cx.theme().colors.surface.solid();
         match &self.rows[index] {
             PickerRow::Label(label) => div()
-                .px(px(2.0))
-                .pt(px(10.0))
-                .pb(px(4.0))
+                .px(theme_spacing(0.5))
+                .pt(theme_spacing(2.5))
+                .pb(theme_spacing(1.0))
                 .text_size(px(LABEL_FONT_SIZE))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(muted)
@@ -601,7 +603,7 @@ impl EmojiPicker {
                 .child(label.to_uppercase())
                 .into_any_element(),
             PickerRow::Divider => div()
-                .my(px(LIST_DIVIDER_MARGIN))
+                .my(theme_spacing(LIST_DIVIDER_MARGIN))
                 .child(
                     mutualzz_ui::divider(
                         mutualzz_ui::DividerProps {
@@ -618,8 +620,8 @@ impl EmojiPicker {
             PickerRow::Emojis(cells) => div()
                 .flex()
                 .flex_row()
-                .gap(px(GRID_GAP))
-                .pb(px(GRID_GAP))
+                .gap(theme_spacing(GRID_GAP))
+                .pb(theme_spacing(GRID_GAP))
                 .children(cells.iter().enumerate().map(|(position, cell)| {
                     let content = match cell {
                         PickerCell::Standard { emoji, tone } => {
@@ -691,7 +693,7 @@ impl EmojiPicker {
                             .flex()
                             .flex_1()
                             .justify_center()
-                            .py(px(TAB_PADDING_Y))
+                            .py(theme_spacing(TAB_PADDING_Y))
                             .border_b(px(TAB_BORDER))
                             .border_color(if active {
                                 colors.primary
@@ -776,9 +778,9 @@ impl EmojiPicker {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.0))
-                    .px(px(8.0))
-                    .py(px(4.0))
+                    .gap(theme_spacing(1.0))
+                    .px(theme_spacing(2.0))
+                    .py(theme_spacing(1.0))
                     .rounded(px(SKIN_TONE_POPOVER_RADIUS))
                     .when_some(surface_border, |popover, border_color| {
                         popover.border_1().border_color(border_color)
@@ -815,9 +817,9 @@ impl EmojiPicker {
             .flex_none()
             .items_center()
             .gap(theme_spacing(2.0))
-            .pt(px(8.0))
-            .px(px(8.0))
-            .pb(px(6.0))
+            .pt(theme_spacing(2.0))
+            .px(theme_spacing(2.0))
+            .pb(theme_spacing(1.5))
             .child(
                 mutualzz_ui::surface(
                     div()
@@ -825,9 +827,9 @@ impl EmojiPicker {
                         .flex_row()
                         .flex_1()
                         .items_center()
-                        .gap(px(6.0))
-                        .px(px(10.0))
-                        .py(px(6.0))
+                        .gap(theme_spacing(1.5))
+                        .px(theme_spacing(2.5))
+                        .py(theme_spacing(1.5))
                         .rounded(px(SEARCH_RADIUS)),
                     colors.surface.resolve().into(),
                 )
@@ -939,8 +941,8 @@ impl EmojiPicker {
             .flex_none()
             .items_center()
             .w(px(SIDEBAR_WIDTH))
-            .py(px(4.0))
-            .gap(px(2.0))
+            .py(theme_spacing(1.0))
+            .gap(theme_spacing(0.5))
             .overflow_x_hidden()
             .overflow_y_scroll()
             .border_r_1()
@@ -949,9 +951,9 @@ impl EmojiPicker {
                 let Some((category_id, label, icon)) = item else {
                     return div()
                         .flex_none()
-                        .my(px(SIDEBAR_DIVIDER_MARGIN_Y))
-                        .mx(px(SIDEBAR_DIVIDER_MARGIN_X))
-                        .w(px(SIDEBAR_WIDTH - SIDEBAR_DIVIDER_MARGIN_X * 2.0))
+                        .my(theme_spacing(SIDEBAR_DIVIDER_MARGIN_Y))
+                        .mx(theme_spacing(SIDEBAR_DIVIDER_MARGIN_X))
+                        .w(px(SIDEBAR_WIDTH) - theme_spacing(SIDEBAR_DIVIDER_MARGIN_X) * 2.0)
                         .h(px(1.0))
                         .bg(divider_color)
                         .opacity(DIVIDER_OPACITY)
@@ -1180,10 +1182,14 @@ impl Render for EmojiPicker {
                             body.child(self.render_sidebar(cx))
                         })
                         .child(
-                            div().flex_1().h_full().px(px(SCROLL_PADDING)).child(
-                                list(self.list_state.clone(), cx.processor(Self::render_row))
-                                    .size_full(),
-                            ),
+                            div()
+                                .flex_1()
+                                .h_full()
+                                .px(theme_spacing(SCROLL_PADDING))
+                                .child(
+                                    list(self.list_state.clone(), cx.processor(Self::render_row))
+                                        .size_full(),
+                                ),
                         ),
                 )
         });

@@ -1,12 +1,13 @@
-use gpui::{AnyElement, App, Entity, div, prelude::*, px};
+use gpui::{AnyElement, App, Entity, div, prelude::*};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui::{Button, ButtonProps, InputState, Textarea, TextareaProps};
+use mutualzz_ui_core::theme_spacing;
 
 use super::SupportAction;
 use super::ticket_split_view::ticket_divider_color;
 
-const GAP: f32 = 10.0;
-const PADDING: f32 = 14.0;
+const GAP: f32 = 2.5;
+const PADDING: f32 = 3.5;
 
 pub struct TicketReplyBoxProps<'reply> {
     pub id: &'static str,
@@ -26,8 +27,8 @@ pub fn ticket_reply_box(props: TicketReplyBoxProps, cx: &App) -> AnyElement {
         .flex_none()
         .items_end()
         .w_full()
-        .gap(px(GAP))
-        .p(px(PADDING))
+        .gap(theme_spacing(GAP))
+        .p(theme_spacing(PADDING))
         .border_t_1()
         .border_color(ticket_divider_color(cx))
         .child(div().flex().flex_1().min_w_0().child(Textarea::new(

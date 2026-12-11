@@ -7,7 +7,7 @@ use std::rc::Rc;
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    SharedString, Subscription, Window, div, prelude::*, px,
+    SharedString, Subscription, Window, div, prelude::*,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant, theme_spacing};
@@ -25,7 +25,7 @@ use crate::time_picker::TimePicker;
 use crate::ui_labels::{ui_labels, ui_locale};
 
 const POPOVER_ELEVATION: i8 = 5;
-const POPOVER_PADDING: f32 = 8.0;
+const POPOVER_PADDING: f32 = 2.0;
 
 pub enum DateTimeInputEvent {
     Changed,
@@ -369,7 +369,7 @@ impl DateTimeInputState {
                 elevation: POPOVER_ELEVATION,
                 placement: Some(PopoverPlacement::Bottom),
                 align: PopoverAlign::End,
-                padding: px(POPOVER_PADDING),
+                padding: theme_spacing(POPOVER_PADDING),
                 ..PopoverProps::default()
             },
         )

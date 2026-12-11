@@ -2,15 +2,15 @@ use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::SupportAction;
 use super::ticket_pane_header::support_icon_button;
 
 const ICON_SIZE: f32 = 22.0;
-const GAP: f32 = 12.0;
-const PADDING_Y: f32 = 14.0;
-const PADDING_X: f32 = 4.0;
+const GAP: f32 = 3.0;
+const PADDING_Y: f32 = 3.5;
+const PADDING_X: f32 = 1.0;
 
 pub struct SupportHeaderProps {
     pub title: SharedString,
@@ -40,9 +40,9 @@ pub fn support_header(props: SupportHeaderProps, cx: &App) -> AnyElement {
         .flex_none()
         .items_center()
         .w_full()
-        .gap(px(GAP))
-        .px(px(PADDING_X))
-        .py(px(PADDING_Y))
+        .gap(theme_spacing(GAP))
+        .px(theme_spacing(PADDING_X))
+        .py(theme_spacing(PADDING_Y))
         .child(leading)
         .child(
             div()

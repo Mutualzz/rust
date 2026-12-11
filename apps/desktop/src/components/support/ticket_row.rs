@@ -4,14 +4,14 @@ use gpui::{AnyElement, App, FontWeight, SharedString, TransitionProperty, div, p
 use gpui_phosphor::{Icon, Weight};
 use mutualzz_client::support::{SupportTicket, ticket_updated_text};
 use mutualzz_ui::{ActiveTheme, KeyTarget, StyledTypography};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::ticket_status_chip::ticket_status_chip;
 use super::{SupportAction, support_category_icon};
 
 const TRANSITION: Duration = Duration::from_millis(120);
-const GAP: f32 = 12.0;
-const PADDING: f32 = 10.0;
+const GAP: f32 = 3.0;
+const PADDING: f32 = 2.5;
 const RADIUS: f32 = 12.0;
 const ACTIVE_ALPHA: f32 = 0.16;
 const HOVER_ALPHA: f32 = 0.08;
@@ -19,7 +19,7 @@ const TILE_SIZE: f32 = 36.0;
 const TILE_RADIUS: f32 = 10.0;
 const TILE_ICON_SIZE: f32 = 19.0;
 const TILE_ACTIVE_ALPHA: f32 = 0.22;
-const TEXT_GAP: f32 = 5.0;
+const TEXT_GAP: f32 = 1.25;
 const FOCUS_RING_OFFSET: f32 = -2.0;
 
 pub struct TicketRowProps<'ticket> {
@@ -51,8 +51,8 @@ pub fn ticket_row(props: TicketRowProps, cx: &App) -> AnyElement {
         .items_start()
         .w_full()
         .min_w_0()
-        .gap(px(GAP))
-        .p(px(PADDING))
+        .gap(theme_spacing(GAP))
+        .p(theme_spacing(PADDING))
         .rounded(px(RADIUS))
         .cursor_pointer()
         .user_select_none()
@@ -99,7 +99,7 @@ pub fn ticket_row(props: TicketRowProps, cx: &App) -> AnyElement {
                 .items_start()
                 .flex_1()
                 .min_w_0()
-                .gap(px(TEXT_GAP))
+                .gap(theme_spacing(TEXT_GAP))
                 .child(
                     div()
                         .typography(TypographyLevel::BodySm)

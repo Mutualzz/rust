@@ -4,7 +4,7 @@ use mutualzz_client::navigation::AppRoute;
 use mutualzz_client::support::{TicketPages, merge_ticket_pages, pending_ticket};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use super::{exit_action, navigate_action, tickets_key, user_ticket_row};
 use crate::components::support::support_faq::support_faq;
@@ -16,18 +16,18 @@ const SUPPORT_EMAIL: &str = "contact@mutualzz.com";
 const PRIVACY_URL: &str = "https://mutualzz.com/privacy";
 const TERMS_URL: &str = "https://mutualzz.com/tos";
 const MAX_WIDTH: f32 = 760.0;
-const PAGE_GAP: f32 = 32.0;
-const PADDING_TOP: f32 = 36.0;
-const PADDING_X: f32 = 28.0;
-const PADDING_BOTTOM: f32 = 24.0;
-const HERO_GAP: f32 = 12.0;
+const PAGE_GAP: f32 = 8.0;
+const PADDING_TOP: f32 = 9.0;
+const PADDING_X: f32 = 7.0;
+const PADDING_BOTTOM: f32 = 6.0;
+const HERO_GAP: f32 = 3.0;
 const INTRO_MAX_WIDTH: f32 = 460.0;
-const ACTIONS_GAP: f32 = 10.0;
-const ACTIONS_MARGIN: f32 = 8.0;
-const SECTION_GAP: f32 = 12.0;
+const ACTIONS_GAP: f32 = 2.5;
+const ACTIONS_MARGIN: f32 = 2.0;
+const SECTION_GAP: f32 = 3.0;
 const PENDING_RADIUS: f32 = 12.0;
 const PENDING_ALPHA: f32 = 0.06;
-const FOOTER_GAP: f32 = 6.0;
+const FOOTER_GAP: f32 = 1.5;
 
 fn section(title: String, content: AnyElement) -> AnyElement {
     div()
@@ -35,7 +35,7 @@ fn section(title: String, content: AnyElement) -> AnyElement {
         .flex_col()
         .flex_none()
         .w_full()
-        .gap(px(SECTION_GAP))
+        .gap(theme_spacing(SECTION_GAP))
         .child(
             div()
                 .typography(TypographyLevel::TitleMd)
@@ -69,7 +69,7 @@ fn hero(chat: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
         .flex_none()
         .items_center()
         .w_full()
-        .gap(px(HERO_GAP))
+        .gap(theme_spacing(HERO_GAP))
         .child(
             div()
                 .typography(TypographyLevel::H3)
@@ -90,8 +90,8 @@ fn hero(chat: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
                 .flex_row()
                 .flex_wrap()
                 .justify_center()
-                .gap(px(ACTIONS_GAP))
-                .mt(px(ACTIONS_MARGIN))
+                .gap(theme_spacing(ACTIONS_GAP))
+                .mt(theme_spacing(ACTIONS_MARGIN))
                 .child(
                     Button::new(
                         "support-home-new-ticket",
@@ -124,7 +124,7 @@ fn footer(cx: &App) -> AnyElement {
         .flex_none()
         .items_center()
         .w_full()
-        .gap(px(FOOTER_GAP))
+        .gap(theme_spacing(FOOTER_GAP))
         .mt_auto()
         .child(
             div()
@@ -191,10 +191,10 @@ pub(super) fn support_home(
                 .flex_none()
                 .w_full()
                 .min_h_full()
-                .gap(px(PAGE_GAP))
-                .pt(px(PADDING_TOP))
-                .px(px(PADDING_X))
-                .pb(px(PADDING_BOTTOM))
+                .gap(theme_spacing(PAGE_GAP))
+                .pt(theme_spacing(PADDING_TOP))
+                .px(theme_spacing(PADDING_X))
+                .pb(theme_spacing(PADDING_BOTTOM))
                 .child(hero(chat, cx))
                 .children(pending)
                 .child(section(t("common:support.faq"), faq))

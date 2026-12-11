@@ -38,16 +38,16 @@ const FRAME_RADIUS: f32 = 12.0;
 const FRAME_BORDER_ALPHA: f32 = 0.1;
 const PREVIEW_BASIS: f32 = 360.0;
 const PREVIEW_MIN_HEIGHT: f32 = 160.0;
-const PREVIEW_PADDING_Y: f32 = 40.0;
-const PREVIEW_PADDING_X: f32 = 32.0;
-const PREVIEW_GAP: f32 = 16.0;
+const PREVIEW_PADDING_Y: f32 = 10.0;
+const PREVIEW_PADDING_X: f32 = 8.0;
+const PREVIEW_GAP: f32 = 4.0;
 const DOT_ALPHA: f32 = 0.07;
 const DOT_SPACING: f32 = 16.0;
 const DOT_RADIUS: f32 = 1.0;
 const KNOBS_BASIS: f32 = 240.0;
 const KNOBS_MIN_WIDTH: f32 = 200.0;
-const KNOBS_PADDING: f32 = 20.0;
-const KNOBS_GAP: f32 = 14.0;
+const KNOBS_PADDING: f32 = 5.0;
+const KNOBS_GAP: f32 = 3.5;
 const KNOBS_BACKGROUND_ALPHA: f32 = 0.025;
 const KNOB_LABEL_SIZE: f32 = 11.0;
 const KNOB_LABEL_LETTER_SPACING: f32 = 0.04;
@@ -250,9 +250,9 @@ impl Demo {
                 .flex_basis(px(PREVIEW_BASIS))
                 .min_w_0()
                 .min_h(px(PREVIEW_MIN_HEIGHT))
-                .py(px(PREVIEW_PADDING_Y))
-                .px(px(PREVIEW_PADDING_X))
-                .gap(px(PREVIEW_GAP))
+                .py(theme_spacing(PREVIEW_PADDING_Y))
+                .px(theme_spacing(PREVIEW_PADDING_X))
+                .gap(theme_spacing(PREVIEW_GAP))
                 .items_center()
                 .content_center()
                 .map(|preview| match align {
@@ -312,8 +312,8 @@ impl Demo {
                                 .flex_shrink(1.0)
                                 .flex_basis(px(KNOBS_BASIS))
                                 .min_w(px(KNOBS_MIN_WIDTH))
-                                .p(px(KNOBS_PADDING))
-                                .gap(px(KNOBS_GAP))
+                                .p(theme_spacing(KNOBS_PADDING))
+                                .gap(theme_spacing(KNOBS_GAP))
                                 .ml(px(-1.0))
                                 .mt(px(-1.0))
                                 .border_l_1()

@@ -14,7 +14,7 @@ use mutualzz_client::{GifPage, GifResult, GifTag, RestClient};
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, InputState, StyledTypography, surface,
 };
-use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::icon_button;
 use crate::components::scaled_image::scaled_img;
@@ -24,11 +24,11 @@ use crate::stores::{account_settings_store, query_client};
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(400);
 const SEARCH_STALE_TIME: Duration = Duration::from_secs(5 * 60);
 const END_REACHED_THRESHOLD: f32 = 300.0;
-const GRID_GAP: f32 = 4.0;
+const GRID_GAP: f32 = 1.0;
 const TILE_RADIUS: f32 = 6.0;
 const TILE_HOVER_OPACITY: f32 = 0.85;
 const FAVORITE_SIZE: f32 = 22.0;
-const FAVORITE_OFFSET: f32 = 4.0;
+const FAVORITE_OFFSET: f32 = 1.0;
 const FAVORITE_RADIUS: f32 = 6.0;
 const FAVORITE_ICON_SIZE: f32 = 14.0;
 const TAG_HEIGHT: f32 = 100.0;
@@ -43,7 +43,7 @@ const CLEAR_ICON_SIZE: f32 = 12.0;
 const LABEL_FONT_SIZE: f32 = 11.0;
 const KLIPY_GIF_PREFIX: &str = "https://klipy.com/gifs/";
 const LIST_OVERDRAW: f32 = 300.0;
-const LIST_PADDING: f32 = 8.0;
+const LIST_PADDING: f32 = 2.0;
 const GRID_COLUMNS: usize = 2;
 const TILE_DECODE_SIZE: f32 = super::emoji_picker::PICKER_WIDTH / GRID_COLUMNS as f32;
 
@@ -319,8 +319,8 @@ impl GifPicker {
             .child(
                 div()
                     .absolute()
-                    .top(px(FAVORITE_OFFSET))
-                    .right(px(FAVORITE_OFFSET))
+                    .top(theme_spacing(FAVORITE_OFFSET))
+                    .right(theme_spacing(FAVORITE_OFFSET))
                     .child(
                         mutualzz_ui::Tooltip::new(
                             SharedString::from(format!(
@@ -382,9 +382,9 @@ impl GifPicker {
         div()
             .flex()
             .flex_row()
-            .gap(px(GRID_GAP))
-            .px(px(LIST_PADDING))
-            .pb(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
+            .px(theme_spacing(LIST_PADDING))
+            .pb(theme_spacing(GRID_GAP))
             .children(
                 items
                     .into_iter()
@@ -445,7 +445,7 @@ impl GifPicker {
         };
         let content = match item {
             GifListItem::Skeleton => div()
-                .px(px(LIST_PADDING))
+                .px(theme_spacing(LIST_PADDING))
                 .child(tile_grid_skeleton(TileGridSkeleton::new(
                     "gif-picker-loading",
                 )))
@@ -453,9 +453,9 @@ impl GifPicker {
             GifListItem::Tags => {
                 let tiles = self.tag_tiles(cx);
                 div()
-                    .pt(px(4.0))
-                    .pb(px(8.0))
-                    .px(px(LIST_PADDING))
+                    .pt(theme_spacing(1.0))
+                    .pb(theme_spacing(2.0))
+                    .px(theme_spacing(LIST_PADDING))
                     .child(self.grid(tiles))
                     .into_any_element()
             }
@@ -464,10 +464,10 @@ impl GifPicker {
                 .flex_row()
                 .flex_none()
                 .items_center()
-                .gap(px(6.0))
-                .pt(px(6.0))
-                .px(px(LIST_PADDING + 2.0))
-                .pb(px(8.0))
+                .gap(theme_spacing(1.5))
+                .pt(theme_spacing(1.5))
+                .px(theme_spacing(LIST_PADDING + 0.5))
+                .pb(theme_spacing(2.0))
                 .child(section_label(&t("chat:picker.favorites"), cx))
                 .into_any_element(),
             GifListItem::FavoriteRow(row) => {
@@ -502,14 +502,14 @@ impl GifPicker {
                 Self::grid_row(tiles)
             }
             GifListItem::LoadingMore => {
-                centered_message(t("chat:picker.loadingMore").to_owned(), 16.0, cx)
+                centered_message(t("chat:picker.loadingMore").to_owned(), 4.0, cx)
             }
             GifListItem::Empty => centered_message(
                 t_args("chat:picker.noGifsFor", &[("query", &self.debounced)]),
-                40.0,
+                10.0,
                 cx,
             ),
-            GifListItem::BottomPadding => div().h(px(LIST_PADDING)).into_any_element(),
+            GifListItem::BottomPadding => div().h(theme_spacing(LIST_PADDING)).into_any_element(),
         };
         div().w_full().child(content).into_any_element()
     }
@@ -541,7 +541,7 @@ impl GifPicker {
                 div()
                     .flex()
                     .flex_row()
-                    .gap(px(GRID_GAP))
+                    .gap(theme_spacing(GRID_GAP))
                     .children(
                         row.into_iter()
                             .map(|item| div().flex_1().min_w_0().child(item)),
@@ -552,7 +552,7 @@ impl GifPicker {
         div()
             .flex()
             .flex_col()
-            .gap(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
             .children(rows)
             .into_any_element()
     }
@@ -633,7 +633,7 @@ fn centered_message(text: String, padding: f32, cx: &App) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .py(px(padding))
+        .py(theme_spacing(padding))
         .child(
             div()
                 .typography(TypographyLevel::BodySm)
@@ -711,9 +711,9 @@ impl Render for GifPicker {
                     .flex_row()
                     .flex_none()
                     .items_center()
-                    .pt(px(8.0))
-                    .px(px(8.0))
-                    .pb(px(6.0))
+                    .pt(theme_spacing(2.0))
+                    .px(theme_spacing(2.0))
+                    .pb(theme_spacing(1.5))
                     .when(!search.is_empty() || self.viewing_favorites, |row| {
                         row.child(
                             IconButton::new(
@@ -737,9 +737,9 @@ impl Render for GifPicker {
                                 .flex_row()
                                 .flex_1()
                                 .items_center()
-                                .gap(px(6.0))
-                                .px(px(10.0))
-                                .py(px(6.0))
+                                .gap(theme_spacing(1.5))
+                                .px(theme_spacing(2.5))
+                                .py(theme_spacing(1.5))
                                 .rounded(px(SEARCH_RADIUS)),
                             theme.colors.surface.resolve().into(),
                         )

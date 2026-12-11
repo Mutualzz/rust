@@ -24,7 +24,7 @@ const CARD_ICON_SIZE: f32 = 16.0;
 const CARD_ICON_RADIUS: f32 = 4.0;
 const CARD_IMAGE_MAX_HEIGHT: f32 = 300.0;
 const CARD_IMAGE_RADIUS: f32 = 4.0;
-const CARD_IMAGE_MARGIN_TOP: f32 = 4.0;
+const CARD_IMAGE_MARGIN_TOP: f32 = 1.0;
 const DESCRIPTION_LINE_CLAMP: usize = 4;
 const GIF_MAX_WIDTH: f32 = 400.0;
 const GIF_MAX_HEIGHT: f32 = 300.0;
@@ -35,7 +35,7 @@ const GIF_FALLBACK_WIDTH: f32 = 160.0;
 const GIF_FALLBACK_HEIGHT: f32 = 120.0;
 const GIF_RADIUS: f32 = 8.0;
 const FAVORITE_BUTTON_SIZE: f32 = 28.0;
-const FAVORITE_BUTTON_OFFSET: f32 = 6.0;
+const FAVORITE_BUTTON_OFFSET: f32 = 1.5;
 const FAVORITE_BUTTON_RADIUS: f32 = 6.0;
 const FAVORITE_ICON_SIZE: f32 = 14.0;
 const FAVORITE_BACKGROUND_ALPHA: f32 = 0.5;
@@ -275,7 +275,7 @@ fn rich_embed(embed: &MessageEmbed, key: &str, compact: bool, cx: &App) -> Optio
             img(image)
                 .w_full()
                 .max_h(px(CARD_IMAGE_MAX_HEIGHT))
-                .mt(px(CARD_IMAGE_MARGIN_TOP))
+                .mt(theme_spacing(CARD_IMAGE_MARGIN_TOP))
                 .rounded(px(CARD_IMAGE_RADIUS))
                 .object_fit(ObjectFit::Cover),
         )
@@ -637,8 +637,8 @@ fn gif_embed(
                 frame.child(
                     div()
                         .absolute()
-                        .top(px(FAVORITE_BUTTON_OFFSET))
-                        .right(px(FAVORITE_BUTTON_OFFSET))
+                        .top(theme_spacing(FAVORITE_BUTTON_OFFSET))
+                        .right(theme_spacing(FAVORITE_BUTTON_OFFSET))
                         .id("gif-favorite-slot")
                         .transition_properties(
                             &[gpui::TransitionProperty::Opacity],

@@ -14,8 +14,8 @@ use crate::components::staff::playground::playground_docs::{
     docs_page, knob_select, knob_slider, knob_switch, style_knobs,
 };
 
-const NOTICE_PADDING_Y: f32 = 12.0;
-const NOTICE_PADDING_X: f32 = 16.0;
+const NOTICE_PADDING_Y: f32 = 3.0;
+const NOTICE_PADDING_X: f32 = 4.0;
 const NOTICE_RADIUS: f32 = 10.0;
 const NOTICE_SOFT_ALPHA: u8 = 40;
 const VALUE_MAX: f32 = 100.0;
@@ -55,8 +55,8 @@ fn reduced_motion_notice(effect: MotionEffect, cx: &App) -> Option<AnyElement> {
             .typography(TypographyLevel::BodySm)
             .text_color(warning)
             .bg(with_alpha(warning, NOTICE_SOFT_ALPHA))
-            .py(px(NOTICE_PADDING_Y))
-            .px(px(NOTICE_PADDING_X))
+            .py(theme_spacing(NOTICE_PADDING_Y))
+            .px(theme_spacing(NOTICE_PADDING_X))
             .rounded(px(NOTICE_RADIUS))
             .child(format!(
                 "Reduced motion is active because Reduced motion is on in the app's Appearance settings. {}",

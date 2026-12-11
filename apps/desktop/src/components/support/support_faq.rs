@@ -7,16 +7,16 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, KeyTarget, StyledTypography, reduced_motion};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 const FAQ_KEYS: [&str; 4] = ["report", "appeal", "delete", "block"];
-const LIST_GAP: f32 = 8.0;
+const LIST_GAP: f32 = 2.0;
 const RADIUS: f32 = 12.0;
 const BACKGROUND_ALPHA: f32 = 0.06;
-const SUMMARY_GAP: f32 = 12.0;
-const SUMMARY_PADDING_Y: f32 = 13.0;
-const PADDING_X: f32 = 16.0;
-const ANSWER_PADDING_BOTTOM: f32 = 14.0;
+const SUMMARY_GAP: f32 = 3.0;
+const SUMMARY_PADDING_Y: f32 = 3.25;
+const PADDING_X: f32 = 4.0;
+const ANSWER_PADDING_BOTTOM: f32 = 3.5;
 const CARET_SIZE: f32 = 16.0;
 const FOCUS_RING_OFFSET: f32 = -2.0;
 const CARET_OPEN_TURNS: f32 = 0.5;
@@ -106,9 +106,9 @@ fn faq_item(key: &'static str, window: &mut Window, cx: &mut App) -> AnyElement 
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(SUMMARY_GAP))
-                .px(px(PADDING_X))
-                .py(px(SUMMARY_PADDING_Y))
+                .gap(theme_spacing(SUMMARY_GAP))
+                .px(theme_spacing(PADDING_X))
+                .py(theme_spacing(SUMMARY_PADDING_Y))
                 .rounded(px(RADIUS))
                 .cursor_pointer()
                 .user_select_none()
@@ -132,12 +132,15 @@ fn faq_item(key: &'static str, window: &mut Window, cx: &mut App) -> AnyElement 
         )
         .when(open, |details| {
             details.child(
-                div().px(px(PADDING_X)).pb(px(ANSWER_PADDING_BOTTOM)).child(
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .text_color(text_colors.secondary)
-                        .child(t(&format!("common:support.faqItems.{key}.a"))),
-                ),
+                div()
+                    .px(theme_spacing(PADDING_X))
+                    .pb(theme_spacing(ANSWER_PADDING_BOTTOM))
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .text_color(text_colors.secondary)
+                            .child(t(&format!("common:support.faqItems.{key}.a"))),
+                    ),
             )
         })
         .into_any_element()
@@ -152,7 +155,7 @@ pub fn support_faq(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .w_full()
-        .gap(px(LIST_GAP))
+        .gap(theme_spacing(LIST_GAP))
         .children(items)
         .into_any_element()
 }

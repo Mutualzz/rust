@@ -93,6 +93,7 @@ pub struct Button {
     join: Option<ButtonJoin>,
     on_click: Option<ClickHandler>,
     padding_x: Option<Pixels>,
+    aria_label: Option<SharedString>,
 }
 
 impl Button {
@@ -113,7 +114,13 @@ impl Button {
             join: None,
             on_click: None,
             padding_x: None,
+            aria_label: None,
         }
+    }
+
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
+        self
     }
 
     pub fn padding_x(mut self, padding: Pixels) -> Self {
@@ -202,6 +209,9 @@ impl RenderOnce for Button {
 
         let button = div()
             .id(self.id)
+            .when_some(self.aria_label, |button, label| {
+                button.role(gpui::accesskit::Role::Button).aria_label(label)
+            })
             .on_mouse_down(MouseButton::Left, |_event, window, _cx| {
                 window.prevent_text_selection()
             })

@@ -7,22 +7,22 @@ use mutualzz_client::RestClient;
 use mutualzz_client::staff::format_staff_date;
 use mutualzz_client::support::{SupportMessage, continues_message_group};
 use mutualzz_ui::{ActiveTheme, Avatar, AvatarProps, PaperVariant, StyledTypography};
-use mutualzz_ui_core::{SizeValue, TypographyLevel};
+use mutualzz_ui_core::{SizeValue, TypographyLevel, theme_spacing};
 
 const MESSAGE_DATE_FORMAT: &str = "MMM D, h:mm A";
 const AVATAR_SIZE: f32 = 34.0;
 const SUPPORT_ICON_SIZE: f32 = 19.0;
 const SUPPORT_ICON_ALPHA: f32 = 0.22;
-const PADDING_Y: f32 = 18.0;
-const PADDING_X: f32 = 20.0;
-const ROW_GAP: f32 = 10.0;
-const GROUP_SPACING: f32 = 18.0;
-const GROUPED_SPACING: f32 = 4.0;
-const COLUMN_GAP: f32 = 4.0;
+const PADDING_Y: f32 = 4.5;
+const PADDING_X: f32 = 5.0;
+const ROW_GAP: f32 = 2.5;
+const GROUP_SPACING: f32 = 4.5;
+const GROUPED_SPACING: f32 = 1.0;
+const COLUMN_GAP: f32 = 1.0;
 const COLUMN_WIDTH_RATIO: f32 = 0.8;
 const BUBBLE_MAX_WIDTH: f32 = 560.0;
-const BUBBLE_PADDING_Y: f32 = 9.0;
-const BUBBLE_PADDING_X: f32 = 13.0;
+const BUBBLE_PADDING_Y: f32 = 2.25;
+const BUBBLE_PADDING_X: f32 = 3.25;
 const BUBBLE_RADIUS: f32 = 14.0;
 const OWN_ALPHA: f32 = 0.20;
 const OTHER_ALPHA: f32 = 0.08;
@@ -127,8 +127,8 @@ fn message_row(
         .flex_none()
         .items_start()
         .w_full()
-        .gap(px(ROW_GAP))
-        .mt(px(spacing))
+        .gap(theme_spacing(ROW_GAP))
+        .mt(theme_spacing(spacing))
         .child(div().flex_none().w(px(AVATAR_SIZE)).children(avatar))
         .child(
             div()
@@ -141,15 +141,15 @@ fn message_row(
                         column.items_start()
                     }
                 })
-                .gap(px(COLUMN_GAP))
+                .gap(theme_spacing(COLUMN_GAP))
                 .min_w_0()
                 .max_w(relative(COLUMN_WIDTH_RATIO))
                 .children(caption)
                 .child(
                     div()
                         .max_w(px(BUBBLE_MAX_WIDTH))
-                        .px(px(BUBBLE_PADDING_X))
-                        .py(px(BUBBLE_PADDING_Y))
+                        .px(theme_spacing(BUBBLE_PADDING_X))
+                        .py(theme_spacing(BUBBLE_PADDING_Y))
                         .rounded(px(BUBBLE_RADIUS))
                         .bg(if own {
                             cx.theme().colors.primary.opacity(OWN_ALPHA)
@@ -185,8 +185,8 @@ pub fn ticket_messages(
         .min_h_0()
         .overflow_y_scroll()
         .track_scroll(props.scroll)
-        .px(px(PADDING_X))
-        .py(px(PADDING_Y))
+        .px(theme_spacing(PADDING_X))
+        .py(theme_spacing(PADDING_Y))
         .children(rows)
         .into_any_element()
 }

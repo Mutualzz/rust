@@ -18,7 +18,7 @@ use mutualzz_client::support::{
 };
 use mutualzz_i18n::t;
 use mutualzz_ui::{Button, ButtonProps};
-use mutualzz_ui_core::{Color, Variant};
+use mutualzz_ui_core::{Color, Variant, theme_spacing};
 
 use crate::components::support::new_ticket_form::NewTicketForm;
 use crate::components::support::support_layout::{
@@ -42,8 +42,8 @@ use ticket::SupportTicketPane;
 pub(crate) const TICKETS_QUERY: &str = "support-tickets";
 const TICKETS_MAX_WIDTH: f32 = 1120.0;
 const NEW_BAR_HEIGHT: f32 = 64.0;
-const NEW_BAR_PADDING_Y: f32 = 10.0;
-const NEW_BAR_PADDING_X: f32 = 14.0;
+const NEW_BAR_PADDING_Y: f32 = 2.5;
+const NEW_BAR_PADDING_X: f32 = 3.5;
 
 pub(crate) fn tickets_key() -> QueryKey {
     QueryKey::new([TICKETS_QUERY])
@@ -349,8 +349,8 @@ impl SupportPanel {
                     .items_center()
                     .w_full()
                     .min_h(px(NEW_BAR_HEIGHT))
-                    .px(px(NEW_BAR_PADDING_X))
-                    .py(px(NEW_BAR_PADDING_Y))
+                    .px(theme_spacing(NEW_BAR_PADDING_X))
+                    .py(theme_spacing(NEW_BAR_PADDING_Y))
                     .border_b_1()
                     .border_color(ticket_divider_color(cx))
                     .child(
@@ -405,7 +405,8 @@ impl SupportPanel {
         {
             self.redirect(route, window, cx);
         }
-        let layout_width = (f32::from(window.viewport_size().width) - SUPPORT_LAYOUT_PADDING * 2.0)
+        let layout_width = (f32::from(window.viewport_size().width)
+            - f32::from(theme_spacing(SUPPORT_LAYOUT_PADDING)) * 2.0)
             .min(TICKETS_MAX_WIDTH);
         let pane_width = if narrow {
             layout_width

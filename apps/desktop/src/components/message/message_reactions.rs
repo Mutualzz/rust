@@ -16,9 +16,9 @@ use crate::components::message::message_reaction_emoji::message_reaction_emoji;
 use crate::stores::query_client;
 
 const PILL_HEIGHT: f32 = 28.0;
-const PILL_PADDING_INLINE: f32 = 8.0;
+const PILL_PADDING_INLINE: f32 = 2.0;
 const PILL_RADIUS: f32 = 8.0;
-const PILL_GAP: f32 = 6.0;
+const PILL_GAP: f32 = 1.5;
 const EMOJI_SIZE: f32 = 18.0;
 const ACTIVE_BACKGROUND_ALPHA: u8 = 18;
 const ACTIVE_HOVER_ALPHA: u8 = 28;
@@ -27,7 +27,7 @@ const IDLE_BACKGROUND_ALPHA: u8 = 80;
 const IDLE_HOVER_ALPHA: u8 = 12;
 const REACTION_TOOLTIP_USER_LIMIT: u32 = 3;
 const TOOLTIP_EMOJI_SIZE: f32 = 40.0;
-const TOOLTIP_GAP: f32 = 12.0;
+const TOOLTIP_GAP: f32 = 3.0;
 const TOOLTIP_MAX_WIDTH: f32 = 260.0;
 const TOOLTIP_SKELETON_WIDTH: f32 = 160.0;
 const TOOLTIP_SKELETON_LINES: usize = 2;
@@ -156,7 +156,7 @@ fn reaction_tooltip_content(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(TOOLTIP_GAP))
+        .gap(theme_spacing(TOOLTIP_GAP))
         .max_w(px(TOOLTIP_MAX_WIDTH))
         .child(message_reaction_emoji(
             &reaction.emoji,
@@ -260,9 +260,9 @@ pub fn message_reactions(
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(PILL_GAP))
+                    .gap(theme_spacing(PILL_GAP))
                     .h(px(PILL_HEIGHT))
-                    .px(px(PILL_PADDING_INLINE))
+                    .px(theme_spacing(PILL_PADDING_INLINE))
                     .rounded(px(PILL_RADIUS))
                     .border_1()
                     .border_color(if active {

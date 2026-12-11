@@ -1,18 +1,18 @@
-use gpui::{AnyElement, App, div, prelude::*, px};
+use gpui::{AnyElement, App, div, prelude::*};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, StyledTypography};
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use super::SupportAction;
 use crate::components::skeletons::list_row_skeleton::{
     ListRowSkeletonLeading, ListRowSkeletonProps, list_skeleton,
 };
 
-const PADDING: f32 = 10.0;
-const GAP: f32 = 2.0;
+const PADDING: f32 = 2.5;
+const GAP: f32 = 0.5;
 const SKELETON_COUNT: usize = 5;
-const EMPTY_PADDING_Y: f32 = 24.0;
-const EMPTY_PADDING_X: f32 = 12.0;
-const LOAD_MORE_MARGIN: f32 = 8.0;
+const EMPTY_PADDING_Y: f32 = 6.0;
+const EMPTY_PADDING_X: f32 = 3.0;
+const LOAD_MORE_MARGIN: f32 = 2.0;
 
 pub struct TicketListProps {
     pub id: &'static str,
@@ -33,7 +33,7 @@ pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
             .flex()
             .flex_none()
             .justify_center()
-            .mt(px(LOAD_MORE_MARGIN))
+            .mt(theme_spacing(LOAD_MORE_MARGIN))
             .child(
                 Button::new(
                     "ticket-list-load-more",
@@ -60,8 +60,8 @@ pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .p(px(PADDING))
-        .gap(px(GAP))
+        .p(theme_spacing(PADDING))
+        .gap(theme_spacing(GAP))
         .children(props.leading)
         .when(props.loading, |list| {
             list.child(list_skeleton(
@@ -80,8 +80,8 @@ pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
                     .typography(TypographyLevel::BodySm)
                     .text_color(cx.theme().typography.colors.muted)
                     .text_center()
-                    .px(px(EMPTY_PADDING_X))
-                    .py(px(EMPTY_PADDING_Y))
+                    .px(theme_spacing(EMPTY_PADDING_X))
+                    .py(theme_spacing(EMPTY_PADDING_Y))
                     .child(props.empty_label),
             )
         })

@@ -7,14 +7,15 @@ use gpui::{
 use gpui_phosphor::{Icon, Weight};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, KeyTarget};
+use mutualzz_ui_core::theme_spacing;
 
 use crate::components::settings::motion::unfold;
 use crate::components::settings::state::{SettingsState, navigate};
 use crate::components::settings::types::{SettingsPage, SettingsSubcategory};
 
 const TRANSITION: Duration = Duration::from_millis(120);
-const NAV_GAP: f32 = 10.0;
-const NAV_PADDING: f32 = 5.0;
+const NAV_GAP: f32 = 2.5;
+const NAV_PADDING: f32 = 1.25;
 const NAV_RADIUS: f32 = 10.0;
 const NAV_FONT_SIZE: f32 = 14.0;
 const TILE_SIZE: f32 = 30.0;
@@ -23,30 +24,35 @@ const TILE_ICON_SIZE: f32 = 17.0;
 const TILE_ACTIVE_ALPHA: f32 = 0.22;
 const HOVER_ALPHA: f32 = 0.08;
 const LABEL_LINE_HEIGHT: f32 = 1.25;
-const SUB_MARGIN_LEFT: f32 = 19.0;
-const SUB_MARGIN_Y: f32 = 4.0;
+const SUB_LINE_OFFSET: f32 = 14.0;
+const SUB_MARGIN_Y: f32 = 1.0;
 const SUB_LINE_ALPHA: f32 = 0.18;
-const SUB_PADDING_LEFT: f32 = 18.0;
-const SUB_PADDING_RIGHT: f32 = 8.0;
-const SUB_PADDING_Y: f32 = 6.0;
+const SUB_PADDING_LEFT: f32 = 4.5;
+const SUB_PADDING_RIGHT: f32 = 2.0;
+const SUB_PADDING_Y: f32 = 1.5;
 const SUB_RADIUS: f32 = 8.0;
 const SUB_FONT_SIZE: f32 = 13.0;
 const MARK_WIDTH: f32 = 3.0;
 const MARK_INSET: f32 = 4.0;
 
-fn page_icon(page: &SettingsPage, color: Hsla) -> AnyElement {
+fn page_icon(page: &SettingsPage, color: Hsla, hover: Option<(SharedString, Hsla)>) -> AnyElement {
     let icon = Icon::new(page.icon).weight(Weight::Fill);
     match icon.path() {
-        Ok(path) if page.icon_turns != 0.0 => gpui::svg()
-            .flex_none()
-            .size(px(TILE_ICON_SIZE))
-            .text_color(color)
+        Ok(path) => gpui::svg()
             .path(path)
             .with_transformation(gpui::Transformation::rotate(gpui::percentage(
                 page.icon_turns,
             )))
+            .flex_none()
+            .size(px(TILE_ICON_SIZE))
+            .text_color(color)
+            .when_some(hover, |svg, (group, hover_color)| {
+                svg.group_hover(group, move |style| style.text_color(hover_color))
+            })
+            .id(SharedString::from(format!("settings-nav-icon-{}", page.id)))
+            .transition_properties(&[TransitionProperty::TextColor], TRANSITION, gpui::css_ease)
             .into_any_element(),
-        _ => icon
+        Err(_) => icon
             .size(px(TILE_ICON_SIZE))
             .color(color)
             .into_any_element(),
@@ -122,9 +128,12 @@ pub fn settings_nav_item(
     } else {
         text_colors.secondary
     };
+    let group = SharedString::from(format!("settings-nav-group-{}", page.id));
+    let icon_hover = (!active).then(|| (group.clone(), text_colors.primary));
     let button = nav_button(page.id, NAV_RADIUS, state, cx)
-        .gap(px(NAV_GAP))
-        .p(px(NAV_PADDING))
+        .group(group)
+        .gap(theme_spacing(NAV_GAP))
+        .p(theme_spacing(NAV_PADDING))
         .rounded(px(NAV_RADIUS))
         .text_size(px(NAV_FONT_SIZE))
         .font_weight(if active {
@@ -139,10 +148,16 @@ pub fn settings_nav_item(
         })
         .child(
             div()
+                .id(SharedString::from(format!("settings-nav-tile-{}", page.id)))
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
+                .transition_properties(
+                    &[TransitionProperty::Background],
+                    TRANSITION,
+                    gpui::css_ease,
+                )
                 .size(px(TILE_SIZE))
                 .rounded(px(TILE_RADIUS))
                 .bg(if active {
@@ -150,7 +165,7 @@ pub fn settings_nav_item(
                 } else {
                     text_colors.primary.opacity(HOVER_ALPHA)
                 })
-                .child(page_icon(page, icon_color)),
+                .child(page_icon(page, icon_color, icon_hover)),
         )
         .child(label(page.title_key));
     let subcategories = page.unfolds().then(|| {
@@ -161,8 +176,8 @@ pub fn settings_nav_item(
                 div()
                     .flex()
                     .flex_col()
-                    .my(px(SUB_MARGIN_Y))
-                    .ml(px(SUB_MARGIN_LEFT))
+                    .my(theme_spacing(SUB_MARGIN_Y))
+                    .ml(theme_spacing(NAV_PADDING) + px(SUB_LINE_OFFSET))
                     .border_l_1()
                     .border_color(text_colors.primary.opacity(SUB_LINE_ALPHA))
                     .children(page.subcategories.iter().map(|subcategory| {
@@ -200,9 +215,9 @@ fn subcategory_row(
     let text_colors = cx.theme().typography.colors;
     let address = format!("{page_id}/{}", subcategory.id);
     nav_button(&address, SUB_RADIUS, state, cx)
-        .pl(px(SUB_PADDING_LEFT))
-        .pr(px(SUB_PADDING_RIGHT))
-        .py(px(SUB_PADDING_Y))
+        .pl(theme_spacing(SUB_PADDING_LEFT))
+        .pr(theme_spacing(SUB_PADDING_RIGHT))
+        .py(theme_spacing(SUB_PADDING_Y))
         .rounded_r(px(SUB_RADIUS))
         .text_size(px(SUB_FONT_SIZE))
         .font_weight(if selected {

@@ -6,14 +6,14 @@ use mutualzz_ui_core::{PaperVariant, Size, SizeValue, TypographyLevel, Variant, 
 
 use crate::components::icon_button;
 use crate::components::paper::{self, paper};
-use crate::stores::theme_creator_store;
 
 const PANEL_WIDTH: f32 = 280.0;
 const PANEL_RADIUS: f32 = 12.0;
 
-pub(super) fn theme_creator_side_panel(
+pub(crate) fn theme_creator_side_panel(
     title: String,
     content: Option<AnyElement>,
+    on_close: fn(&mut App),
     cx: &App,
 ) -> AnyElement {
     paper(
@@ -58,9 +58,7 @@ pub(super) fn theme_creator_side_panel(
                     },
                 )
                 .aria_label(t("common:close"))
-                .on_click(|_event, _window, cx| {
-                    theme_creator_store::update(cx, |state| state.close_panel());
-                }),
+                .on_click(move |_event, _window, cx| on_close(cx)),
             ),
     )
     .children(content)

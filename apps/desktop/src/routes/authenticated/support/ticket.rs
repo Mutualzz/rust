@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Entity, IntoElement, Render, Subscription, WeakEntity, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use mutualzz_client::RestClient;
 use mutualzz_client::navigation::AppRoute;
@@ -13,7 +13,7 @@ use mutualzz_client::support::{
 };
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, InputState, StyledTypography};
-use mutualzz_ui_core::{TypographyLevel, Variant};
+use mutualzz_ui_core::{TypographyLevel, Variant, theme_spacing};
 
 use super::{TICKETS_QUERY, navigate_action, ticket_key};
 use crate::components::skeletons::list_row_skeleton::{
@@ -36,9 +36,9 @@ use crate::stores::query_client;
 const OPENED_DATE_FORMAT: &str = "MMM D, YYYY";
 const SKELETON_COUNT: usize = 3;
 const SKELETON_LINES: usize = 3;
-const SKELETON_PADDING: f32 = 20.0;
-const CLOSED_GAP: f32 = 12.0;
-const CLOSED_PADDING: f32 = 14.0;
+const SKELETON_PADDING: f32 = 5.0;
+const CLOSED_GAP: f32 = 3.0;
+const CLOSED_PADDING: f32 = 3.5;
 
 fn draft_key(ticket_id: &str) -> String {
     format!("user:{ticket_id}")
@@ -170,8 +170,8 @@ impl SupportTicketPane {
             .items_center()
             .justify_between()
             .w_full()
-            .gap(px(CLOSED_GAP))
-            .p(px(CLOSED_PADDING))
+            .gap(theme_spacing(CLOSED_GAP))
+            .p(theme_spacing(CLOSED_PADDING))
             .border_t_1()
             .border_color(ticket_divider_color(cx))
             .child(
@@ -209,7 +209,7 @@ impl SupportTicketPane {
             ticket_placeholder(t("common:support.ticketLoadFailed"), None, cx)
         } else {
             div()
-                .p(px(SKELETON_PADDING))
+                .p(theme_spacing(SKELETON_PADDING))
                 .child(list_skeleton(
                     "support-ticket-skeleton",
                     SKELETON_COUNT,

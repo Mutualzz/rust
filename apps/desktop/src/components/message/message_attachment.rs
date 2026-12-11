@@ -53,9 +53,9 @@ const VIDEO_DEFAULT_WIDTH: f32 = 300.0;
 const VIDEO_DEFAULT_HEIGHT: f32 = 150.0;
 const VIDEO_RADIUS: f32 = 8.0;
 const VIDEO_CONTROLS_ALPHA: f32 = 0.75;
-const VIDEO_CONTROLS_PADDING_TOP: f32 = 4.0;
-const VIDEO_CONTROLS_PADDING_X: f32 = 8.0;
-const VIDEO_CONTROLS_PADDING_BOTTOM: f32 = 6.0;
+const VIDEO_CONTROLS_PADDING_TOP: f32 = 1.0;
+const VIDEO_CONTROLS_PADDING_X: f32 = 2.0;
+const VIDEO_CONTROLS_PADDING_BOTTOM: f32 = 1.5;
 const VIDEO_TIME_COLOR: u32 = 0xaaaaaa;
 const VIDEO_TIME_SIZE: f32 = 11.0;
 const DURATION_PROBE_KEY: &str = "attachment-media-duration-probe";
@@ -767,9 +767,9 @@ fn video_player(
                 .flex_col()
                 .gap(theme_spacing(1.75))
                 .bg(hsla(0.0, 0.0, 0.0, VIDEO_CONTROLS_ALPHA))
-                .pt(px(VIDEO_CONTROLS_PADDING_TOP))
-                .px(px(VIDEO_CONTROLS_PADDING_X))
-                .pb(px(VIDEO_CONTROLS_PADDING_BOTTOM))
+                .pt(theme_spacing(VIDEO_CONTROLS_PADDING_TOP))
+                .px(theme_spacing(VIDEO_CONTROLS_PADDING_X))
+                .pb(theme_spacing(VIDEO_CONTROLS_PADDING_BOTTOM))
                 .child(media_seek_slider(attachment, &state, primary, cx))
                 .child(
                     div()

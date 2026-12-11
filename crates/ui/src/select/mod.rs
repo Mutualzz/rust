@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, CursorStyle, ElementId, FocusHandle, KeyDownEvent,
     Pixels, SharedString, Window, anchored, deferred, div, hsla, point, prelude::*, px, svg,
 };
-use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant};
+use mutualzz_ui_core::{Color, ColorValue, Size, SizeValue, Variant, theme_spacing};
 
 use crate::assets::SELECT_DROPDOWN_ICON;
 use crate::focus_target::FocusTarget;
@@ -21,7 +21,7 @@ use crate::use_theme::ActiveTheme;
 const SELECT_RADIUS: f32 = 6.0;
 const DROPDOWN_OFFSET: f32 = 5.0;
 const DROPDOWN_MAX_HEIGHT: f32 = 200.0;
-const DROPDOWN_PADDING_Y: f32 = 4.0;
+const DROPDOWN_PADDING_Y: f32 = 1.0;
 const DROPDOWN_SHADOW_ALPHA: f32 = 0.1;
 const ICON_SIZE_EM: f32 = 1.2;
 const ICON_OPACITY: f32 = 0.7;
@@ -50,7 +50,7 @@ impl Default for SelectProps {
     }
 }
 
-pub type OptionContent = Rc<dyn Fn() -> AnyElement>;
+pub type OptionContent = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 #[derive(Clone)]
 pub struct SelectOption {
@@ -215,6 +215,23 @@ impl RenderOnce for Select {
                 .find(|option| self.selected.contains(&option.value))
                 .map(|option| option.label.clone())
         };
+        let selected_content = if self.multiple {
+            None
+        } else {
+            self.options
+                .iter()
+                .find(|option| self.selected.contains(&option.value))
+                .and_then(|option| option.content.clone())
+                .map(|content| content(window, cx))
+        };
+        let mut option_contents: Vec<Option<AnyElement>> = if open {
+            self.options
+                .iter()
+                .map(|option| option.content.as_ref().map(|content| content(window, cx)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let multiple = self.multiple;
         let hover_background = styles.hover_background;
         let hover_border = styles.hover_border_color;
@@ -224,7 +241,7 @@ impl RenderOnce for Select {
             let base = mutualzz_ui_core::resolve_color(props.color, theme);
             let option_height = size.font_size * 1.2 + size.option_padding_block * 2.0;
             let list_height = (self.options.len() as f32 * option_height
-                + DROPDOWN_PADDING_Y * 2.0)
+                + f32::from(theme_spacing(DROPDOWN_PADDING_Y)) * 2.0)
                 .min(DROPDOWN_MAX_HEIGHT);
             let viewport_height = f32::from(window.viewport_size().height);
             let space_below = viewport_height - f32::from(bounds.bottom());
@@ -236,80 +253,86 @@ impl RenderOnce for Select {
                 f32::from(bounds.bottom()) + DROPDOWN_OFFSET
             };
             let close_state = state.clone();
-            let options = self.options.iter().map(|option| {
-                let selected = self.selected.contains(&option.value);
-                let option_styles = resolve_option_styles(
-                    theme,
-                    props.color,
-                    option.variant.unwrap_or(props.variant),
-                    selected,
-                );
-                let is_highlighted = highlighted.as_ref() == Some(&option.value);
-                let highlight_background = option_styles.highlight_background;
-                let value = option.value.clone();
-                let hover_value = option.value.clone();
-                let select_state = state.clone();
-                let hover_state = state.clone();
-                let on_change = self.on_change.clone();
-                let on_change_multiple = self.on_change_multiple.clone();
-                let current_selection = self.selected.clone();
-                div()
-                    .id(SharedString::from(format!(
-                        "{}-option-{}",
-                        self.id, option.value
-                    )))
-                    .transition_properties(
-                        &[gpui::TransitionProperty::Background],
-                        crate::QUICK_TRANSITION,
-                        gpui::css_ease,
-                    )
-                    .flex()
-                    .flex_none()
-                    .px(px(size.padding_inline))
-                    .py(px(size.option_padding_block))
-                    .text_size(px(size.font_size))
-                    .text_color(option_styles.text_color)
-                    .cursor_pointer()
-                    .when_some(option_styles.background, |row, background| {
-                        row.bg(background)
-                    })
-                    .when(is_highlighted, |row| {
-                        row.bg(highlight_background).shadow(vec![BoxShadow {
-                            color: option_styles.focus_ring,
-                            offset: point(px(0.0), px(0.0)),
-                            blur_radius: px(0.0),
-                            spread_radius: px(FOCUS_RING_WIDTH),
-                            inset: true,
-                        }])
-                    })
-                    .hover(move |row| row.bg(highlight_background))
-                    .on_mouse_move(move |_event, _window, cx| {
-                        hover_state.update(cx, |state, cx| {
-                            if state.highlighted.as_ref() != Some(&hover_value) {
-                                state.highlighted = Some(hover_value.clone());
-                                cx.notify();
+            let options = self
+                .options
+                .iter()
+                .enumerate()
+                .map(|(option_index, option)| {
+                    let rendered_content =
+                        option_contents.get_mut(option_index).and_then(Option::take);
+                    let selected = self.selected.contains(&option.value);
+                    let option_styles = resolve_option_styles(
+                        theme,
+                        props.color,
+                        option.variant.unwrap_or(props.variant),
+                        selected,
+                    );
+                    let is_highlighted = highlighted.as_ref() == Some(&option.value);
+                    let highlight_background = option_styles.highlight_background;
+                    let value = option.value.clone();
+                    let hover_value = option.value.clone();
+                    let select_state = state.clone();
+                    let hover_state = state.clone();
+                    let on_change = self.on_change.clone();
+                    let on_change_multiple = self.on_change_multiple.clone();
+                    let current_selection = self.selected.clone();
+                    div()
+                        .id(SharedString::from(format!(
+                            "{}-option-{}",
+                            self.id, option.value
+                        )))
+                        .transition_properties(
+                            &[gpui::TransitionProperty::Background],
+                            crate::QUICK_TRANSITION,
+                            gpui::css_ease,
+                        )
+                        .flex()
+                        .flex_none()
+                        .px(px(size.padding_inline))
+                        .py(px(size.option_padding_block))
+                        .text_size(px(size.font_size))
+                        .text_color(option_styles.text_color)
+                        .cursor_pointer()
+                        .when_some(option_styles.background, |row, background| {
+                            row.bg(background)
+                        })
+                        .when(is_highlighted, |row| {
+                            row.bg(highlight_background).shadow(vec![BoxShadow {
+                                color: option_styles.focus_ring,
+                                offset: point(px(0.0), px(0.0)),
+                                blur_radius: px(0.0),
+                                spread_radius: px(FOCUS_RING_WIDTH),
+                                inset: true,
+                            }])
+                        })
+                        .hover(move |row| row.bg(highlight_background))
+                        .on_mouse_move(move |_event, _window, cx| {
+                            hover_state.update(cx, |state, cx| {
+                                if state.highlighted.as_ref() != Some(&hover_value) {
+                                    state.highlighted = Some(hover_value.clone());
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .on_click(move |_event, window, cx| {
+                            cx.stop_propagation();
+                            if multiple {
+                                let next_selection = toggle_value(&current_selection, &value);
+                                if let Some(on_change_multiple) = &on_change_multiple {
+                                    on_change_multiple(next_selection, window, cx);
+                                }
+                                return;
                             }
-                        });
-                    })
-                    .on_click(move |_event, window, cx| {
-                        cx.stop_propagation();
-                        if multiple {
-                            let next_selection = toggle_value(&current_selection, &value);
-                            if let Some(on_change_multiple) = &on_change_multiple {
-                                on_change_multiple(next_selection, window, cx);
+                            select_state.update(cx, |state, cx| state.close_listbox(window, cx));
+                            if let Some(on_change) = &on_change {
+                                on_change(value.clone(), window, cx);
                             }
-                            return;
-                        }
-                        select_state.update(cx, |state, cx| state.close_listbox(window, cx));
-                        if let Some(on_change) = &on_change {
-                            on_change(value.clone(), window, cx);
-                        }
-                    })
-                    .map(|row| match &option.content {
-                        Some(content) => row.child(content()),
-                        None => row.child(option.label.clone()),
-                    })
-            });
+                        })
+                        .map(|row| match rendered_content {
+                            Some(content) => row.child(content),
+                            None => row.child(option.label.clone()),
+                        })
+                });
             deferred(
                 anchored().position(point(bounds.left(), px(top))).child(
                     div()
@@ -322,7 +345,7 @@ impl RenderOnce for Select {
                         .w(bounds.size.width)
                         .max_h(px(DROPDOWN_MAX_HEIGHT))
                         .overflow_y_scroll()
-                        .py(px(DROPDOWN_PADDING_Y))
+                        .py(theme_spacing(DROPDOWN_PADDING_Y))
                         .rounded(px(SELECT_RADIUS))
                         .bg(theme.colors.background.solid())
                         .text_color(theme.typography.colors.primary)
@@ -348,7 +371,10 @@ impl RenderOnce for Select {
                                 },
                             )
                         })
-                        .on_mouse_down_out(move |_event, window, cx| {
+                        .on_mouse_down_out(move |event, window, cx| {
+                            if bounds.contains(&event.position) {
+                                return;
+                            }
                             close_state.update(cx, |state, cx| state.close_listbox(window, cx));
                         })
                         .children(options),
@@ -448,11 +474,14 @@ impl RenderOnce for Select {
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .text_ellipsis()
-                            .child(selected_label.unwrap_or_else(|| {
-                                self.placeholder
-                                    .clone()
-                                    .unwrap_or_else(|| PLACEHOLDER.into())
-                            })),
+                            .map(|trigger_text| match selected_content {
+                                Some(content) => trigger_text.child(content),
+                                None => trigger_text.child(selected_label.unwrap_or_else(|| {
+                                    self.placeholder
+                                        .clone()
+                                        .unwrap_or_else(|| PLACEHOLDER.into())
+                                })),
+                            }),
                     )
                     .child(
                         div()

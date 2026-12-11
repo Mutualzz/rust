@@ -1,13 +1,13 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
 use mutualzz_ui::PaperProps;
-use mutualzz_ui_core::{OverlaySurfaceRole, SurfaceRole};
+use mutualzz_ui_core::{OverlaySurfaceRole, SurfaceRole, theme_spacing};
 
 use super::SupportAction;
 use super::support_header::{SupportHeaderProps, support_header};
 use crate::components::paper::{self, paper};
 
-const PADDING_TOP: f32 = 4.0;
-pub const SUPPORT_LAYOUT_PADDING: f32 = 16.0;
+const PADDING_TOP: f32 = 1.0;
+pub const SUPPORT_LAYOUT_PADDING: f32 = 4.0;
 const RADIUS: f32 = 12.0;
 
 pub struct SupportLayoutProps {
@@ -32,9 +32,9 @@ pub fn support_layout(props: SupportLayoutProps, content: AnyElement, cx: &App) 
         .items_center()
         .size_full()
         .min_h_0()
-        .pt(px(PADDING_TOP))
-        .px(px(SUPPORT_LAYOUT_PADDING))
-        .pb(px(SUPPORT_LAYOUT_PADDING))
+        .pt(theme_spacing(PADDING_TOP))
+        .px(theme_spacing(SUPPORT_LAYOUT_PADDING))
+        .pb(theme_spacing(SUPPORT_LAYOUT_PADDING))
         .child(
             div()
                 .flex()

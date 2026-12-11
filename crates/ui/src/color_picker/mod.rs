@@ -29,10 +29,10 @@ use gradient::{
 };
 
 const PICKER_WIDTH: f32 = 200.0;
-const PICKER_GAP: f32 = 8.0;
+const PICKER_GAP: f32 = 2.0;
 const CORNER_RADIUS: f32 = 8.0;
 const HUE_HEIGHT: f32 = 24.0;
-const HUE_ROW_GAP: f32 = 10.0;
+const HUE_ROW_GAP: f32 = 2.5;
 const POINTER_SIZE: f32 = 28.0;
 const POINTER_BORDER: f32 = 2.0;
 const POINTER_OFFSET: f32 = 16.0;
@@ -46,8 +46,8 @@ const STOP_LABEL_OFFSET: f32 = 32.0;
 const GRADIENT_BAR_TOP_SPACING: f32 = 7.0;
 const ADD_ROW_SPACING: f32 = 1.5;
 const STOP_LABEL_WIDTH: f32 = 124.0;
-const STOP_LABEL_PADDING_X: f32 = 8.0;
-const STOP_LABEL_PADDING_Y: f32 = 4.0;
+const STOP_LABEL_PADDING_X: f32 = 2.0;
+const STOP_LABEL_PADDING_Y: f32 = 1.0;
 const STOP_LABEL_RADIUS: f32 = 4.0;
 const DRAG_THRESHOLD: f32 = 3.0;
 const SATURATION_KEY_STEP: f32 = 1.0;
@@ -399,7 +399,7 @@ fn hsva_controls(
         .flex_row()
         .items_center()
         .justify_center()
-        .gap(px(HUE_ROW_GAP))
+        .gap(theme_spacing(HUE_ROW_GAP))
         .child(hue)
         .children(hue_trailing)
         .into_any_element();
@@ -442,7 +442,7 @@ impl RenderOnce for ColorPicker {
             .flex()
             .flex_col()
             .w(px(PICKER_WIDTH))
-            .gap(px(PICKER_GAP))
+            .gap(theme_spacing(PICKER_GAP))
             .child(controls.listeners)
             .child(controls.saturation)
             .child(controls.hue_row)
@@ -700,8 +700,8 @@ fn gradient_bar(
                         .justify_center()
                         .child(
                             paper(PaperProps::default(), cx)
-                                .px(px(STOP_LABEL_PADDING_X))
-                                .py(px(STOP_LABEL_PADDING_Y))
+                                .px(theme_spacing(STOP_LABEL_PADDING_X))
+                                .py(theme_spacing(STOP_LABEL_PADDING_Y))
                                 .rounded(px(STOP_LABEL_RADIUS))
                                 .whitespace_nowrap()
                                 .child(
@@ -1061,7 +1061,7 @@ impl RenderOnce for GradientColorPicker {
             .flex()
             .flex_col()
             .w(px(PICKER_WIDTH))
-            .gap(px(PICKER_GAP))
+            .gap(theme_spacing(PICKER_GAP))
             .child(controls.listeners)
             .child(drag_listeners)
             .children(gradient_bar)

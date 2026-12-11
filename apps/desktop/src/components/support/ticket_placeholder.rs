@@ -1,12 +1,12 @@
 use gpui::{AnyElement, App, SharedString, div, prelude::*, px, svg};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use crate::assets::LIFEBUOY_DUOTONE_ICON;
 
 const ICON_SIZE: f32 = 44.0;
-const GAP: f32 = 14.0;
-const PADDING: f32 = 24.0;
+const GAP: f32 = 3.5;
+const PADDING: f32 = 6.0;
 
 pub fn ticket_placeholder(
     label: impl Into<SharedString>,
@@ -20,8 +20,8 @@ pub fn ticket_placeholder(
         .flex_1()
         .items_center()
         .justify_center()
-        .gap(px(GAP))
-        .p(px(PADDING))
+        .gap(theme_spacing(GAP))
+        .p(theme_spacing(PADDING))
         .child(
             svg()
                 .flex_none()

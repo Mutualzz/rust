@@ -1,8 +1,9 @@
+use mutualzz_ui_core::theme_spacing;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Entity, IntoElement, Render, Subscription, WeakEntity, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use mutualzz_client::RestClient;
 use mutualzz_client::query::{QueryOptions, QueryState};
@@ -31,7 +32,7 @@ use crate::stores::query_client;
 
 const SKELETON_COUNT: usize = 4;
 const SKELETON_LINES: usize = 3;
-const SKELETON_PADDING: f32 = 20.0;
+const SKELETON_PADDING: f32 = 5.0;
 
 fn draft_key(ticket_id: &str) -> String {
     format!("staff:{ticket_id}")
@@ -191,7 +192,7 @@ impl StaffTicketPane {
             ticket_placeholder(t("staff:support.loadFailed"), None, cx)
         } else {
             div()
-                .p(px(SKELETON_PADDING))
+                .p(theme_spacing(SKELETON_PADDING))
                 .child(list_skeleton(
                     "staff-ticket-skeleton",
                     SKELETON_COUNT,

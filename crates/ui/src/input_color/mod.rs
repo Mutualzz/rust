@@ -9,7 +9,7 @@ use gpui::{
 use mutualzz_ui_core::{
     Color, ColorValue, Hsva, OverlaySurfaceRole, Size, SizeValue, SurfaceRole,
     TypographyColorValue, Variant, is_light, negate, random_hex_color, resolve_color, resolve_size,
-    with_alpha,
+    theme_spacing, with_alpha,
 };
 
 use crate::assets::RANDOM_COLOR_ICON;
@@ -31,9 +31,9 @@ const SWATCH_BORDER: f32 = 2.0;
 const RANDOM_ICON_SMALL: f32 = 8.0;
 const RANDOM_ICON_MEDIUM: f32 = 12.0;
 const RANDOM_ICON_LARGE: f32 = 16.0;
-const RANDOM_BUTTON_PADDING: f32 = 4.0;
+const RANDOM_BUTTON_PADDING: f32 = 2.0;
 const POPOVER_OFFSET: f32 = 10.0;
-const POPOVER_PADDING: f32 = 8.0;
+const POPOVER_PADDING: f32 = 2.0;
 const POPOVER_RADIUS: f32 = 4.0;
 const POPOVER_ELEVATION: i8 = 5;
 const POPOVER_PRIORITY: usize = 5;
@@ -325,7 +325,7 @@ impl RenderOnce for InputColor {
                                 cx,
                             )
                             .id(ElementId::from((self.id.clone(), "popover")))
-                            .p(px(POPOVER_PADDING))
+                            .p(theme_spacing(POPOVER_PADDING))
                             .rounded(px(POPOVER_RADIUS))
                             .occlude()
                             .on_mouse_down_out(move |_event, _window, cx| {

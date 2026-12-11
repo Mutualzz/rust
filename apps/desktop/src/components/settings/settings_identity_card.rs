@@ -1,6 +1,5 @@
 use gpui::{
-    AnyElement, App, Div, FontWeight, Hsla, SharedString, div, linear_color_stop, linear_gradient,
-    prelude::*, px,
+    AnyElement, App, Div, FontWeight, Hsla, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use mutualzz_ui::{ActiveTheme, KeyTarget, StyledTypography};
 use mutualzz_ui_core::TypographyLevel;
@@ -20,7 +19,7 @@ const HOVER_GROUP: &str = "settings-identity";
 pub struct SettingsIdentityCardProps {
     pub icon: AnyElement,
     pub title: AnyElement,
-    pub subtitle: Option<SharedString>,
+    pub subtitle: Option<AnyElement>,
     pub accent_color: Option<Hsla>,
     pub on_click: Option<SettingsAction>,
 }
@@ -54,6 +53,17 @@ pub fn settings_identity_card(props: SettingsIdentityCardProps, cx: &App) -> Any
         .min_w_0()
         .p(px(PADDING))
         .rounded(px(RADIUS))
+        .when(accent_color.is_some() && on_click.is_some(), |card| {
+            card.group(HOVER_GROUP).child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(RADIUS))
+                    .group_hover(HOVER_GROUP, move |overlay| {
+                        overlay.bg(primary_text.opacity(HOVER_ALPHA))
+                    }),
+            )
+        })
         .map(|card| match accent_color {
             Some(accent) => card.bg(linear_gradient(
                 GRADIENT_ANGLE,
@@ -88,16 +98,9 @@ pub fn settings_identity_card(props: SettingsIdentityCardProps, cx: &App) -> Any
     let key_click = on_click.clone();
     card.cursor_pointer()
         .user_select_none()
-        .group(HOVER_GROUP)
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(RADIUS))
-                .group_hover(HOVER_GROUP, move |overlay| {
-                    overlay.bg(primary_text.opacity(HOVER_ALPHA))
-                }),
-        )
+        .when(accent_color.is_none(), |card| {
+            card.hover(move |style| style.bg(primary_text.opacity(HOVER_ALPHA)))
+        })
         .child(
             KeyTarget::new("settings-identity-key")
                 .radius(px(RADIUS))

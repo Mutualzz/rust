@@ -21,7 +21,7 @@ use crate::stores::account_settings_store;
 const PANEL_WIDTH: f32 = 432.0;
 const PANEL_ELEVATION: i8 = 8;
 const PANEL_RADIUS: f32 = 4.0;
-const PANEL_OFFSET: f32 = 10.0;
+const PANEL_OFFSET: f32 = 2.5;
 const HEADER_ICON_SIZE: f32 = 18.0;
 const HEADER_BORDER: u32 = 0xFFFF_FF0F;
 const PINNED_DATE_FORMAT: &str = "M/D/YYYY h:mm A";
@@ -50,8 +50,11 @@ impl ThemeCreatorPage {
         let content = self.preview_markdown(
             "theme-creator-preview-pinned",
             &t("settings:themeCreator.mock.messages.first"),
-            text_colors.primary,
-            None,
+            crate::components::markdown::markdown_renderer::MarkdownLook {
+                role: mutualzz_client::markdown::MarkdownRole::Chat,
+                level: None,
+                text_color: text_colors.primary,
+            },
             window,
             cx,
         );
@@ -128,7 +131,7 @@ impl ThemeCreatorPage {
             .absolute()
             .top(relative(1.0))
             .left(relative(0.5))
-            .mt(px(PANEL_OFFSET))
+            .mt(theme_spacing(PANEL_OFFSET))
             .ml(px(-PANEL_WIDTH / 2.0))
             .w(px(PANEL_WIDTH))
             .child(panel)

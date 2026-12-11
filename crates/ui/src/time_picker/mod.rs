@@ -12,7 +12,7 @@ use gpui::{
     App, ElementId, Entity, FocusHandle, KeyDownEvent, MouseButton, ScrollHandle, SharedString,
     Window, accesskit::Role, div, point, prelude::*, px,
 };
-use mutualzz_ui_core::{Color, ColorValue};
+use mutualzz_ui_core::{Color, ColorValue, theme_spacing};
 
 use crate::calendar::{
     CalendarChangeHandler, HourCycle, PickerCellState, PickerColors, calendar_locale,
@@ -23,9 +23,9 @@ use crate::ui_labels::{ui_labels, ui_locale};
 
 const PICKER_HEIGHT: f32 = 264.0;
 const OPTION_HEIGHT: f32 = 32.0;
-const OPTION_GAP: f32 = 2.0;
+const OPTION_GAP: f32 = 0.5;
 const COLUMN_WIDTH: f32 = 44.0;
-const COLUMN_GAP: f32 = 4.0;
+const COLUMN_GAP: f32 = 1.0;
 const OPTION_FONT_SIZE: f32 = 13.0;
 
 #[derive(IntoElement)]
@@ -125,7 +125,7 @@ fn pad_time_number(value: u32) -> SharedString {
 }
 
 fn centered_offset(index: usize) -> f32 {
-    let option_top = index as f32 * (OPTION_HEIGHT + OPTION_GAP);
+    let option_top = index as f32 * (OPTION_HEIGHT + f32::from(theme_spacing(OPTION_GAP)));
     (option_top - (PICKER_HEIGHT - OPTION_HEIGHT) / 2.0).max(0.0)
 }
 
@@ -258,7 +258,7 @@ impl RenderOnce for TimePicker {
             .id(self.id)
             .flex()
             .flex_row()
-            .gap(px(COLUMN_GAP))
+            .gap(theme_spacing(COLUMN_GAP))
             .h(px(PICKER_HEIGHT))
             .text_color(colors.text)
             .user_select_none()
@@ -315,7 +315,7 @@ fn render_column(
         .h_full()
         .flex()
         .flex_col()
-        .gap(px(OPTION_GAP))
+        .gap(theme_spacing(OPTION_GAP))
         .overflow_y_scroll()
         .track_scroll(&scroll)
         .on_mouse_down(MouseButton::Left, move |_event, window, cx| {

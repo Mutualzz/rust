@@ -6,7 +6,7 @@ use gpui::{
 };
 use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, TypographyColor, TypographyColorValue, Variant,
-    resolve_size,
+    resolve_size, theme_spacing,
 };
 
 use crate::assets::{NUMBER_DECREMENT_ICON, NUMBER_INCREMENT_ICON};
@@ -20,7 +20,7 @@ const LARGE_SIZE: f32 = 16.0;
 const SPINNER_HEIGHT_RATIO: f32 = 1.6;
 const SPINNER_WIDTH_RATIO: f32 = 1.2;
 const SPINNER_RADIUS: f32 = 4.0;
-const SPINNER_MARGIN_START: f32 = 4.0;
+const SPINNER_MARGIN_START: f32 = 1.0;
 const SPINNER_ICON_SIZE: f32 = 12.0;
 
 type ChangeHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
@@ -258,7 +258,7 @@ impl RenderOnce for InputNumber {
             .h(px(resolved_size * SPINNER_HEIGHT_RATIO))
             .w(px(resolved_size * SPINNER_WIDTH_RATIO))
             .rounded(px(SPINNER_RADIUS))
-            .ml(px(SPINNER_MARGIN_START))
+            .ml(theme_spacing(SPINNER_MARGIN_START))
             .child(spinner_button(
                 ElementId::from((self.id.clone(), "increment")),
                 NUMBER_INCREMENT_ICON,

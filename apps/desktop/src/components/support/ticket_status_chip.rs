@@ -1,13 +1,13 @@
 use gpui::{AnyElement, App, FontWeight, SharedString, div, prelude::*, px};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
-use mutualzz_ui_core::{ColorValue, TypographyLevel, resolve_color};
+use mutualzz_ui_core::{ColorValue, TypographyLevel, resolve_color, theme_spacing};
 
 use super::support_status_color;
 
-const GAP: f32 = 6.0;
-const PADDING_Y: f32 = 2.0;
-const PADDING_LEFT: f32 = 7.0;
-const PADDING_RIGHT: f32 = 9.0;
+const GAP: f32 = 1.5;
+const PADDING_Y: f32 = 0.5;
+const PADDING_LEFT: f32 = 1.75;
+const PADDING_RIGHT: f32 = 2.25;
 const DOT_SIZE: f32 = 7.0;
 const BACKGROUND_ALPHA: f32 = 0.16;
 
@@ -17,10 +17,10 @@ pub fn ticket_status_chip(status: &str, label: impl Into<SharedString>, cx: &App
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(GAP))
-        .py(px(PADDING_Y))
-        .pl(px(PADDING_LEFT))
-        .pr(px(PADDING_RIGHT))
+        .gap(theme_spacing(GAP))
+        .py(theme_spacing(PADDING_Y))
+        .pl(theme_spacing(PADDING_LEFT))
+        .pr(theme_spacing(PADDING_RIGHT))
         .rounded_full()
         .bg(color.opacity(BACKGROUND_ALPHA))
         .child(

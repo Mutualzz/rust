@@ -46,6 +46,7 @@ pub struct ExpressionPickerTrigger {
     closed_at: Option<Instant>,
     min_priority: usize,
     emoji_only: bool,
+    timestamp_with_emoji_only: bool,
     trigger_bounds: [TriggerBounds; 3],
     timestamp_picker: Entity<TimestampPicker>,
 }
@@ -76,12 +77,18 @@ impl ExpressionPickerTrigger {
             closed_at: None,
             min_priority: 0,
             emoji_only: false,
+            timestamp_with_emoji_only: false,
             trigger_bounds: [trigger_bounds(), trigger_bounds(), trigger_bounds()],
         }
     }
 
     pub fn emoji_only(mut self) -> Self {
         self.emoji_only = true;
+        self
+    }
+
+    pub fn with_timestamp_picker(mut self) -> Self {
+        self.timestamp_with_emoji_only = true;
         self
     }
 
@@ -259,6 +266,10 @@ impl Render for ExpressionPickerTrigger {
             .items_center()
             .self_center()
             .gap(theme_spacing(0.75))
+            .when(
+                self.emoji_only && self.timestamp_with_emoji_only,
+                |buttons| buttons.child(self.timestamp_picker.clone()),
+            )
             .when(!self.emoji_only, |buttons| {
                 buttons
                     .child(self.timestamp_picker.clone())

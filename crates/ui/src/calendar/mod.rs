@@ -19,7 +19,7 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, contrast_color, resolve_color,
-    with_alpha,
+    theme_spacing, with_alpha,
 };
 
 use crate::button::{Button, ButtonColor, ButtonProps};
@@ -31,8 +31,8 @@ use crate::use_theme::ActiveTheme;
 const DAYS_PER_WEEK: i64 = 7;
 const PERIOD_COLUMNS: i32 = 4;
 const PERIOD_ROWS: i32 = 3;
-const ROOT_GAP: f32 = 8.0;
-const BORDER_SPACING: f32 = 2.0;
+const ROOT_GAP: f32 = 2.0;
+const BORDER_SPACING: f32 = 0.5;
 const DAY_CELL_SIZE: f32 = 32.0;
 const WEEKDAY_HEIGHT: f32 = 24.0;
 const WEEKDAY_FONT_SIZE: f32 = 12.0;
@@ -502,7 +502,7 @@ impl RenderOnce for Calendar {
             .flex_row()
             .items_center()
             .justify_between()
-            .gap(px(ROOT_GAP))
+            .gap(theme_spacing(ROOT_GAP))
             .child(navigation_button(
                 "calendar-previous",
                 IconName::CaretLeft,
@@ -529,8 +529,8 @@ impl RenderOnce for Calendar {
             .track_focus(&focus_handle)
             .flex()
             .flex_col()
-            .gap(px(BORDER_SPACING))
-            .p(px(BORDER_SPACING))
+            .gap(theme_spacing(BORDER_SPACING))
+            .p(theme_spacing(BORDER_SPACING))
             .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
                 window.focus(&grid_focus, cx);
                 grid_state.update(cx, |state, cx| {
@@ -601,7 +601,7 @@ impl RenderOnce for Calendar {
             .id(self.id)
             .flex()
             .flex_col()
-            .gap(px(ROOT_GAP))
+            .gap(theme_spacing(ROOT_GAP))
             .text_color(colors.text)
             .user_select_none()
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
@@ -643,7 +643,7 @@ impl Calendar {
             .role(Role::Row)
             .flex()
             .flex_row()
-            .gap(px(BORDER_SPACING))
+            .gap(theme_spacing(BORDER_SPACING))
             .children(
                 weekday_labels(locale, context.week_starts_on)
                     .into_iter()
@@ -680,7 +680,7 @@ impl Calendar {
                 .role(Role::Row)
                 .flex()
                 .flex_row()
-                .gap(px(BORDER_SPACING))
+                .gap(theme_spacing(BORDER_SPACING))
                 .children(week.into_iter().map(|day| {
                     let day_time = start_of_day(day);
                     let selected = self.value.is_some_and(|value| value.date() == day);
@@ -747,7 +747,7 @@ impl Calendar {
                     .role(Role::Row)
                     .flex()
                     .flex_row()
-                    .gap(px(BORDER_SPACING))
+                    .gap(theme_spacing(BORDER_SPACING))
                     .children((0..PERIOD_COLUMNS).map(|column| {
                         let index = row * PERIOD_COLUMNS + column;
                         let period = if view == CalendarView::Month {
