@@ -17,14 +17,14 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440", features = [
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3", features = [
   "font-kit",
   "wayland",
   "x11",
 ] }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
 gpui-phosphor = { version = "0.1", features = [
   "regular",
   "fill",
@@ -96,6 +96,8 @@ global-hotkey = "0.10.0"
 nokhwa = { version = "0.10.11", features = ["input-native"] }
 cpal = "0.18.2"
 nnnoiseless = { version = "0.5.2", default-features = false }
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
 interprocess = "2.4"
 url = "2"
 resvg = { version = "0.46.0", default-features = false }
@@ -129,6 +131,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
@@ -257,10 +260,22 @@ zune-jpeg = { opt-level = 3 }
 zune-core = { opt-level = 3 }
 zune-inflate = { opt-level = 3 }
 miniz_oxide = { opt-level = 3 }
+deep_filter = { opt-level = 3 }
+tract-core = { opt-level = 3, debug-assertions = false }
+tract-data = { opt-level = 3, debug-assertions = false }
+tract-hir = { opt-level = 3, debug-assertions = false }
+tract-linalg = { opt-level = 3, debug-assertions = false }
+tract-nnef = { opt-level = 3, debug-assertions = false }
+tract-onnx = { opt-level = 3, debug-assertions = false }
+tract-onnx-opl = { opt-level = 3, debug-assertions = false }
+tract-pulse = { opt-level = 3, debug-assertions = false }
+tract-pulse-opl = { opt-level = 3, debug-assertions = false }
+ndarray = { opt-level = 3 }
+realfft = { opt-level = 3 }
+rustfft = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "bf8110a838eb1e1f983c3281cc512389fbd46440", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }
-

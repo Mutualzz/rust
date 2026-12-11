@@ -26,6 +26,7 @@ use crate::mediasoup::types::{
     MediaKind as RtpKind, ProducerCodecOptions, RtpCapabilities, RtpEncodingParameters,
     RtpParameters,
 };
+use crate::noise::{NoiseFallback, NoiseQuality};
 use crate::screen::ScreenCapture;
 use crate::signaling::{
     MediaKind, NewProducer, VoiceOpcode, VoicePush, VoiceRpcError, VoiceSocket,
@@ -184,6 +185,9 @@ pub enum SessionEvent {
         orientation: u16,
     },
     MicFailed,
+    NoiseSuppressionFallback {
+        reason: String,
+    },
     SocketClosed {
         code: Option<u16>,
         reason: String,
@@ -226,6 +230,7 @@ pub struct VoiceSessionOptions {
     pub space_mute: bool,
     pub push_to_talk: bool,
     pub noise_suppression: bool,
+    pub noise_suppression_quality: NoiseQuality,
     pub microphone_volume: u32,
     pub speaker_volume: u32,
     pub user_audio_mixes: HashMap<String, UserAudioMix>,
@@ -245,6 +250,7 @@ impl Default for VoiceSessionOptions {
             space_mute: false,
             push_to_talk: false,
             noise_suppression: true,
+            noise_suppression_quality: NoiseQuality::Standard,
             microphone_volume: DEFAULT_VOICE_VOLUME,
             speaker_volume: DEFAULT_VOICE_VOLUME,
             user_audio_mixes: HashMap::new(),
@@ -319,6 +325,7 @@ struct SessionInner {
     speaker_volume: AtomicU32,
     output_silenced: AtomicBool,
     noise_suppression: AtomicBool,
+    noise_suppression_quality: StdMutex<NoiseQuality>,
     events: mpsc::UnboundedSender<SessionEvent>,
 }
 
@@ -481,11 +488,11 @@ impl VoiceSession {
                 speaker_volume: AtomicU32::new(options.speaker_volume),
                 output_silenced: AtomicBool::new(false),
                 noise_suppression: AtomicBool::new(options.noise_suppression),
+                noise_suppression_quality: StdMutex::new(options.noise_suppression_quality),
                 events,
             }),
         };
         session.set_microphone_volume(options.microphone_volume);
-        crate::noise::install_rnnoise(&session.inner.factory);
 
         let socket = session.inner.socket.clone();
         let recv_rtp_capabilities = session.inner.device.recv_rtp_capabilities().clone();
@@ -888,10 +895,17 @@ impl VoiceSession {
         let factory = &self.inner.factory;
         let input_device_id = self.inner.input_device_id.lock().await.clone();
         let noise_suppression = self.inner.noise_suppression.load(Ordering::Relaxed);
+        let noise_suppression_quality = self.noise_suppression_quality();
+        let fallback_events = self.inner.events.clone();
+        let on_noise_fallback: NoiseFallback = Arc::new(move |reason| {
+            let _ = fallback_events.send(SessionEvent::NoiseSuppressionFallback { reason });
+        });
         let (track, mic_capture) = if crate::capture::uses_own_capture() {
             let capture = match crate::capture::MicCapture::start(
                 input_device_id.as_deref(),
                 noise_suppression,
+                noise_suppression_quality,
+                Some(on_noise_fallback),
             ) {
                 Ok(capture) => capture,
                 Err(error) => {
@@ -906,7 +920,12 @@ impl VoiceSession {
         } else {
             crate::select_input_device(factory, input_device_id.as_deref());
             factory.set_adm_recording_enabled(true);
-            crate::noise::set_rnnoise_enabled(factory, noise_suppression);
+            crate::noise::apply_noise_suppression(
+                factory,
+                noise_suppression,
+                noise_suppression_quality,
+                Some(on_noise_fallback),
+            );
             let track =
                 MediaStreamTrack::Audio(factory.create_device_audio_track_with_noise_suppression(
                     MIC_TRACK_LABEL,
@@ -1202,6 +1221,28 @@ impl VoiceSession {
             return Ok(());
         }
         if self.inner.state.lock().await.mic.is_none() {
+            return Ok(());
+        }
+        self.restart_mic().await
+    }
+
+    fn noise_suppression_quality(&self) -> NoiseQuality {
+        self.inner
+            .noise_suppression_quality
+            .lock()
+            .map(|quality| *quality)
+            .unwrap_or_default()
+    }
+
+    pub async fn set_noise_suppression_quality(&self, quality: NoiseQuality) -> SessionResult<()> {
+        let changed = match self.inner.noise_suppression_quality.lock() {
+            Ok(mut current) => std::mem::replace(&mut *current, quality) != quality,
+            Err(_) => false,
+        };
+        if !changed
+            || !self.inner.noise_suppression.load(Ordering::Relaxed)
+            || self.inner.state.lock().await.mic.is_none()
+        {
             return Ok(());
         }
         self.restart_mic().await

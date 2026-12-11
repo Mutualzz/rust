@@ -76,6 +76,8 @@ pub struct MicTestOptions {
     pub keep_playout: bool,
     pub level: MicTestLevel,
     pub noise_suppression: bool,
+    pub noise_suppression_quality: crate::noise::NoiseQuality,
+    pub on_noise_fallback: Option<crate::noise::NoiseFallback>,
 }
 
 pub struct MicTest {
@@ -102,6 +104,8 @@ impl MicTest {
                 crate::capture::MicCapture::start(
                     options.input_device_id.as_deref(),
                     options.noise_suppression,
+                    options.noise_suppression_quality,
+                    options.on_noise_fallback.clone(),
                 )
                 .map_err(|cause| error("capture", cause))?,
             )
@@ -134,8 +138,12 @@ impl MicTest {
             capture,
         };
         if test.capture.is_none() {
-            crate::noise::install_rnnoise(&factory);
-            crate::noise::set_rnnoise_enabled(&factory, options.noise_suppression);
+            crate::noise::apply_noise_suppression(
+                &factory,
+                options.noise_suppression,
+                options.noise_suppression_quality,
+                options.on_noise_fallback.clone(),
+            );
         }
         test.connect(&factory, options.noise_suppression).await?;
         Ok(test)

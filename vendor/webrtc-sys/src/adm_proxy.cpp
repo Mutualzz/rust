@@ -399,18 +399,7 @@ int32_t AdmProxy::Init() {
 }
 
 int32_t AdmProxy::Terminate() {
-  return RunOnWorker([this] {
-    RTC_DCHECK_RUN_ON(worker_thread_);
-    int32_t result = 0;
-    if (synthetic_adm_) {
-      result = synthetic_adm_->Terminate();
-    }
-    if (platform_adm_) {
-      int32_t platform_result = platform_adm_->Terminate();
-      if (result == 0) result = platform_result;
-    }
-    return result;
-  });
+  return 0;
 }
 
 bool AdmProxy::Initialized() const {

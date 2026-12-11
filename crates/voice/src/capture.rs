@@ -3,6 +3,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(not(windows))]
 use libwebrtc::audio_source::native::NativeAudioSource;
 
+#[cfg(not(windows))]
+use crate::noise::{NoiseFallback, NoiseQuality};
+
 pub const CAPTURE_SAMPLE_RATE: u32 = 48_000;
 pub const CAPTURE_FRAME_SAMPLES: usize = (CAPTURE_SAMPLE_RATE / 100) as usize;
 
@@ -49,7 +52,12 @@ pub struct MicCapture {
 
 #[cfg(not(windows))]
 impl MicCapture {
-    pub fn start(_device_id: Option<&str>, _noise_suppression: bool) -> Result<Self, CaptureError> {
+    pub fn start(
+        _device_id: Option<&str>,
+        _noise_suppression: bool,
+        _quality: NoiseQuality,
+        _on_fallback: Option<NoiseFallback>,
+    ) -> Result<Self, CaptureError> {
         Err(CaptureError("own capture is Windows only".to_owned()))
     }
 
@@ -81,7 +89,7 @@ mod own {
     use super::{
         CAPTURE_FRAME_SAMPLES, CAPTURE_SAMPLE_RATE, CaptureError, capture_gain, downmix_to_mono,
     };
-    use crate::noise::RnnoiseProcessor;
+    use crate::noise::{NoiseFallback, NoiseProcessor, NoiseQuality};
     use crate::playout::StereoResampler;
 
     const QUEUE_SIZE_MS: u32 = 100;
@@ -137,6 +145,8 @@ mod own {
         pub fn start(
             device_id: Option<&str>,
             noise_suppression: bool,
+            quality: NoiseQuality,
+            on_fallback: Option<NoiseFallback>,
         ) -> Result<Self, CaptureError> {
             let source = NativeAudioSource::new(
                 AudioSourceOptions {
@@ -153,7 +163,7 @@ mod own {
             let pump = tokio::spawn(run_pump(
                 source.clone(),
                 processing,
-                noise_suppression,
+                noise_suppression.then(|| NoiseProcessor::new(quality, on_fallback)),
                 receiver,
             ));
             let stop = Arc::new(AtomicBool::new(false));
@@ -288,13 +298,12 @@ mod own {
     async fn run_pump(
         source: NativeAudioSource,
         processing: SharedProcessing,
-        noise_suppression: bool,
+        mut noise: Option<NoiseProcessor>,
         mut receiver: mpsc::UnboundedReceiver<(u32, Vec<f32>)>,
     ) {
         let mut resampler: Option<(u32, StereoResampler)> = None;
         let mut resampled: Vec<[f32; 2]> = Vec::new();
         let mut pending: Vec<f32> = Vec::new();
-        let mut rnnoise = noise_suppression.then(RnnoiseProcessor::default);
         while let Some((sample_rate, mono)) = receiver.recv().await {
             let resampler = match &mut resampler {
                 Some((rate, resampler)) if *rate == sample_rate => resampler,
@@ -312,7 +321,7 @@ mod own {
             pending.extend(resampled.iter().map(|[left, _right]| *left));
             while pending.len() >= CAPTURE_FRAME_SAMPLES {
                 let chunk: Vec<f32> = pending.drain(..CAPTURE_FRAME_SAMPLES).collect();
-                let frame = process_frame(&chunk, &processing, rnnoise.as_mut());
+                let frame = process_frame(&chunk, &processing, noise.as_mut());
                 let _ = source
                     .capture_frame(&AudioFrame {
                         data: Cow::Owned(frame),
@@ -328,7 +337,7 @@ mod own {
     fn process_frame(
         chunk: &[f32],
         processing: &SharedProcessing,
-        rnnoise: Option<&mut RnnoiseProcessor>,
+        noise: Option<&mut NoiseProcessor>,
     ) -> Vec<i16> {
         let mut frame: Vec<i16> = chunk
             .iter()
@@ -339,8 +348,8 @@ mod own {
             let _ = processing.process_stream(&mut frame, CAPTURE_SAMPLE_RATE as i32, 1);
         }
         let mut samples: Vec<f32> = frame.iter().map(|sample| f32::from(*sample)).collect();
-        if let Some(rnnoise) = rnnoise {
-            rnnoise.process(&mut samples);
+        if let Some(noise) = noise {
+            noise.process(&mut samples);
         }
         let gain = capture_gain();
         samples

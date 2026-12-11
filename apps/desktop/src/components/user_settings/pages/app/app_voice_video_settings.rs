@@ -4,24 +4,32 @@ use std::time::Duration;
 use gpui::{
     AnyElement, App, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
+use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::voice::{VoiceInputMode, format_key_code};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonColor, ButtonProps, Radio, RadioProps, StyledTypography, radio_group,
+    ActiveTheme, Button, ButtonColor, ButtonProps, PaperProps, PaperVariant, Radio, RadioProps,
+    StyledTypography, radio_group,
 };
 use mutualzz_ui_core::{Color, ColorValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::button;
+use crate::components::paper::{self, paper};
 use crate::components::user_settings::settings_field::{
-    SliderFieldProps, settings_section, settings_select_field_owned, settings_slider_field,
-    settings_toggle_row,
+    SliderFieldProps, settings_section, settings_select_field, settings_select_field_owned,
+    settings_slider_field, settings_toggle_row,
 };
 use crate::stores::account_settings_store::{LocalAccountSettings, MAX_VOICE_VOLUME};
 use mutualzz_voice::DeviceOption;
 use mutualzz_voice::mic_test::{MicTestLevel, smooth_level};
+use mutualzz_voice::noise::NoiseQuality;
 
 const SLIDER_COMMIT_DEBOUNCE: Duration = Duration::from_millis(300);
 const MAX_SENSITIVITY: f32 = 100.0;
+const QUALITY_WARNING_RADIUS: f32 = 10.0;
+const QUALITY_WARNING_ICON_SIZE: f32 = 20.0;
+const QUALITY_STANDARD: &str = "standard";
+const QUALITY_HIGH: &str = "high";
 
 pub enum VoiceVideoAction {
     SetMicrophoneVolume(f32),
@@ -34,6 +42,7 @@ pub enum VoiceVideoAction {
     StartMicTest,
     StopMicTest,
     SetNoiseSuppression(bool),
+    SetNoiseSuppressionQuality(NoiseQuality),
     StartCameraTest,
     StopCameraTest,
     SetCameraDevice(String),
@@ -69,6 +78,7 @@ pub struct VoiceVideoValues {
     pub mic_test: Option<MicTestView>,
     pub camera_test: Option<CameraTestView>,
     pub noise_suppression_pending: bool,
+    pub deep_filter_fallback_reason: Option<String>,
     pub cameras: Vec<DeviceOption>,
     pub current_camera_device_id: Option<String>,
     pub inputs: Vec<DeviceOption>,
@@ -424,9 +434,22 @@ fn voice_section(
             cx,
         )
         .into_any_element(),
-        mic_test_row(values.mic_test.clone(), on_action.clone(), window, cx).into_any_element(),
-        input_mode_row.into_any_element(),
     ];
+    if settings.noise_suppression {
+        rows.push(
+            noise_quality_row(
+                settings.noise_suppression_quality,
+                values.deep_filter_fallback_reason.is_some(),
+                on_action.clone(),
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    rows.push(
+        mic_test_row(values.mic_test.clone(), on_action.clone(), window, cx).into_any_element(),
+    );
+    rows.push(input_mode_row.into_any_element());
     rows.extend(shortcut_row);
     rows.push(sensitivity_row.into_any_element());
 
@@ -728,6 +751,71 @@ fn camera_section(
         .items_center()
         .justify_center()
         .child(preview.child(content))
+}
+
+fn noise_quality_row(
+    quality: NoiseQuality,
+    fell_back: bool,
+    on_action: VoiceVideoHandler,
+    cx: &App,
+) -> gpui::Div {
+    let value = match quality {
+        NoiseQuality::Standard => QUALITY_STANDARD,
+        NoiseQuality::High => QUALITY_HIGH,
+    };
+    let standard_label = t("settings:voice.noiseSuppressionQualityStandard");
+    let high_label = t("settings:voice.noiseSuppressionQualityHigh");
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme_spacing(1.0))
+        .child(settings_select_field(
+            "voice-noise-suppression-quality",
+            &t("settings:voice.noiseSuppressionQuality"),
+            Some(&t("settings:voice.noiseSuppressionQualityDescription")),
+            value,
+            &[
+                (QUALITY_STANDARD, standard_label.as_str()),
+                (QUALITY_HIGH, high_label.as_str()),
+            ],
+            move |value, _window, cx| {
+                let quality = if value.as_ref() == QUALITY_HIGH {
+                    NoiseQuality::High
+                } else {
+                    NoiseQuality::Standard
+                };
+                on_action(VoiceVideoAction::SetNoiseSuppressionQuality(quality), cx)
+            },
+            cx,
+        ))
+        .when(quality == NoiseQuality::High && fell_back, |row| {
+            row.child(
+                paper(
+                    PaperProps {
+                        variant: PaperVariant::Soft,
+                        color: ColorValue::Theme(Color::Warning),
+                        ..paper::default_props()
+                    },
+                    cx,
+                )
+                .rounded(px(QUALITY_WARNING_RADIUS))
+                .px(theme_spacing(2.5))
+                .py(theme_spacing(2.0))
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(1.5))
+                .child(
+                    Icon::new(IconName::WarningCircle)
+                        .weight(Weight::Fill)
+                        .size(px(QUALITY_WARNING_ICON_SIZE)),
+                )
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodySm)
+                        .child(t("settings:voice.noiseSuppressionQualityFallback")),
+                ),
+            )
+        })
 }
 
 fn noise_row(enabled: bool, pending: bool, on_action: VoiceVideoHandler, cx: &App) -> gpui::Div {
