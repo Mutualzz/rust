@@ -34,28 +34,30 @@ fn draft_options(cx: &App) -> Vec<SelectOption> {
                 value: id.clone(),
                 label: id,
                 variant: Some(Variant::Plain),
-                content: Some(Rc::new(move || {
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_1()
-                        .justify_between()
-                        .items_center()
-                        .gap(theme_spacing(1.0))
-                        .child(
-                            div()
-                                .typography(TypographyLevel::BodySm)
-                                .child(label.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .size(px(THUMBNAIL_SIZE))
-                                .child(img(thumbnail.clone()).size_full()),
-                        )
-                        .into_any_element()
-                })),
+                content: Some(Rc::new(
+                    move |_window: &mut gpui::Window, _cx: &mut gpui::App| {
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_1()
+                            .justify_between()
+                            .items_center()
+                            .gap(theme_spacing(1.0))
+                            .child(
+                                div()
+                                    .typography(TypographyLevel::BodySm)
+                                    .child(label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .size(px(THUMBNAIL_SIZE))
+                                    .child(img(thumbnail.clone()).size_full()),
+                            )
+                            .into_any_element()
+                    },
+                )),
             }
         })
         .collect()

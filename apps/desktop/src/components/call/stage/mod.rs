@@ -46,6 +46,8 @@ pub struct CallTileData {
     pub camera_orientation: Option<u16>,
     pub screen: Option<CallScreen>,
     pub menu_target: Option<UserMenuTarget>,
+    pub member_avatar: Option<String>,
+    pub member_cosmetics: Option<mutualzz_protocol::EquippedCosmetics>,
 }
 
 #[derive(Clone)]

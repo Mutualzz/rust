@@ -3,6 +3,7 @@ pub mod language_select;
 pub mod onboarding_frame;
 pub mod onboarding_heading;
 pub mod onboarding_progress;
+pub mod profile_nudge;
 pub mod steps;
 
 use std::time::Duration;
@@ -21,6 +22,7 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 
 use crate::components::button;
 use crate::components::profile::editor::utils::profile_editor::ProfileDraft;
+use crate::components::user_settings::pages::user::discord_import_settings::has_pending_guild;
 use crate::routes::authenticated::ChatView;
 use onboarding_frame::{DEFAULT_WIDTH, OnboardingFrameProps, content_width, onboarding_frame};
 use onboarding_progress::{ProgressStep, onboarding_progress};
@@ -169,7 +171,7 @@ impl OnboardingView {
             opened_at: std::time::Instant::now(),
             uploading_banner: false,
             avatar_modal: None,
-            importing: false,
+            importing: has_pending_guild(cx),
             _subscriptions: subscriptions,
         }
     }

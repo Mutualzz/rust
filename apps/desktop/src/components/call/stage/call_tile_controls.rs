@@ -104,7 +104,7 @@ pub fn call_tile_controls(
     let mut buttons: Vec<AnyElement> = Vec::new();
 
     if watching && tile.has_stream_audio {
-        buttons.push(call_stream_volume(&user_id, &data.chat, cx));
+        buttons.push(call_stream_volume(&user_id, &data.chat, window, cx));
     }
     if watching {
         buttons.push(tile_button(

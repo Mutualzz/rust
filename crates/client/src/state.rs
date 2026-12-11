@@ -124,6 +124,11 @@ pub fn resolve_effective_notification_level(
 }
 
 impl ReadState {
+    pub fn is_channel_notification_muted(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        is_notification_mute_active(self.muted_until.as_deref(), now)
+            || self.notification_level == Some(NOTIFICATION_LEVEL_NOTHING)
+    }
+
     pub fn is_muted(&self) -> bool {
         self.flags & READ_STATE_FLAG_MUTED != 0
     }
@@ -176,6 +181,7 @@ pub struct KnownSpaceMember {
     pub nickname: Option<String>,
     pub user: Option<User>,
     pub role_ids: Vec<String>,
+    pub equipped_cosmetics: Option<mutualzz_protocol::EquippedCosmetics>,
 }
 
 impl KnownSpaceMember {
@@ -215,6 +221,7 @@ pub struct ClientState {
     onboarding_step: Option<OnboardingStep>,
     last_seen_changelog_id: Option<String>,
     pub reduced_motion: bool,
+    pub cosmetic_animation: crate::cosmetics::CosmeticAnimationMode,
     pub high_contrast: bool,
     pub default_member_list_visible: bool,
     pub ui_density: Option<String>,
@@ -708,6 +715,11 @@ impl ClientState {
                 .and_then(OnboardingStep::parse);
             self.last_seen_changelog_id = settings.last_seen_changelog_id.flatten();
             self.reduced_motion = settings.reduced_motion.unwrap_or_default();
+            self.cosmetic_animation = settings
+                .cosmetic_animation
+                .as_deref()
+                .map(crate::cosmetics::CosmeticAnimationMode::parse)
+                .unwrap_or_default();
             self.high_contrast = settings.high_contrast.unwrap_or_default();
             self.default_member_list_visible = settings.default_member_list_visible.unwrap_or(true);
             self.ui_density = settings.ui_density;
@@ -893,6 +905,7 @@ impl ClientState {
                     nickname: member.nickname.clone(),
                     user: self.users.get(&member.user_id).cloned(),
                     role_ids: member.role_ids(),
+                    equipped_cosmetics: member.equipped_cosmetics.clone(),
                 });
             }
         }
@@ -916,6 +929,7 @@ impl ClientState {
                         .flatten()
                         .map(|role| role.role_id.clone())
                         .collect(),
+                    equipped_cosmetics: member.equipped_cosmetics.clone(),
                 });
             }
         }
@@ -943,6 +957,7 @@ impl ClientState {
                         .flatten()
                         .map(|role| role.role_id.clone())
                         .collect(),
+                    equipped_cosmetics: member.equipped_cosmetics.clone(),
                 });
             }
         }
@@ -1144,6 +1159,10 @@ impl ClientState {
         }
         if let Some(reduced_motion) = settings.reduced_motion {
             self.reduced_motion = reduced_motion;
+        }
+        if let Some(cosmetic_animation) = settings.cosmetic_animation.as_deref() {
+            self.cosmetic_animation =
+                crate::cosmetics::CosmeticAnimationMode::parse(cosmetic_animation);
         }
         if let Some(high_contrast) = settings.high_contrast {
             self.high_contrast = high_contrast;
@@ -1510,7 +1529,9 @@ impl ClientState {
             display_name_style: member.display_name_style.clone(),
             typing_emojis: member.typing_emojis.clone(),
             typing_emoji_animation: member.typing_emoji_animation.clone(),
+            typing_text: member.typing_text.clone(),
             roles: member.roles.clone(),
+            equipped_cosmetics: member.equipped_cosmetics.clone(),
         };
         let window_member = || {
             self.member_list_windows
@@ -1562,6 +1583,75 @@ impl ClientState {
                 .get(space_id)
                 .and_then(|members| members.get(user_id))
                 .map(|member| member.display_name_style.as_ref())
+        };
+        space_member
+            .or_else(window_member)
+            .or_else(searched_member)
+            .flatten()
+    }
+
+    pub fn known_member_avatar(&self, space_id: &str, user_id: &str) -> Option<&str> {
+        let space_member = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_ref())
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .map(|member| member.avatar.as_deref());
+        let window_member = || {
+            self.member_list_windows
+                .get(space_id)
+                .into_iter()
+                .flat_map(|window| window.rows.iter().flatten())
+                .find_map(|row| match row {
+                    crate::MemberListRow::Member(member) if member.user_id == user_id => {
+                        Some(member.avatar.as_deref())
+                    }
+                    _ => None,
+                })
+        };
+        let searched_member = || {
+            self.searched_members
+                .get(space_id)
+                .and_then(|members| members.get(user_id))
+                .map(|member| member.avatar.as_deref())
+        };
+        space_member
+            .or_else(window_member)
+            .or_else(searched_member)
+            .flatten()
+            .filter(|avatar| !avatar.is_empty())
+    }
+
+    pub fn known_member_cosmetics(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Option<&mutualzz_protocol::EquippedCosmetics> {
+        let space_member = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_ref())
+            .and_then(|members| members.iter().find(|member| member.user_id == user_id))
+            .map(|member| member.equipped_cosmetics.as_ref());
+        let window_member = || {
+            self.member_list_windows
+                .get(space_id)
+                .into_iter()
+                .flat_map(|window| window.rows.iter().flatten())
+                .find_map(|row| match row {
+                    crate::MemberListRow::Member(member) if member.user_id == user_id => {
+                        Some(member.equipped_cosmetics.as_ref())
+                    }
+                    _ => None,
+                })
+        };
+        let searched_member = || {
+            self.searched_members
+                .get(space_id)
+                .and_then(|members| members.get(user_id))
+                .map(|member| member.equipped_cosmetics.as_ref())
         };
         space_member
             .or_else(window_member)
@@ -1677,6 +1767,7 @@ impl ClientState {
             searched.banner = member.banner.clone();
             searched.bio = member.bio.clone();
             searched.pronouns = member.pronouns.clone();
+            searched.equipped_cosmetics = member.equipped_cosmetics.clone();
             if member.roles.is_some() {
                 searched.roles = member.roles.clone();
             }
@@ -1692,6 +1783,7 @@ impl ClientState {
                     row_member.banner = member.banner.clone();
                     row_member.bio = member.bio.clone();
                     row_member.pronouns = member.pronouns.clone();
+                    row_member.equipped_cosmetics = member.equipped_cosmetics.clone();
                 }
             }
         }
@@ -2261,10 +2353,7 @@ impl ClientState {
         channel_ids
             .iter()
             .filter_map(|channel_id| {
-                let last_message_id = self
-                    .channel_last_messages
-                    .get(channel_id)
-                    .map(|message| message.id.clone())?;
+                let last_message_id = self.channels.get(channel_id)?.last_message_id.clone()?;
                 let read_state = self.read_states.entry(channel_id.clone()).or_default();
                 read_state.last_acked_id = Some(last_message_id.clone());
                 read_state.mention_count = 0;
@@ -2502,17 +2591,18 @@ impl ClientState {
         )
     }
 
+    pub fn channel_notification_muted(&self, channel_id: &str) -> bool {
+        self.read_states
+            .get(channel_id)
+            .is_some_and(|state| state.is_channel_notification_muted(chrono::Utc::now()))
+    }
+
     pub fn channel_unread(&self, channel: &Channel) -> UnreadSummary {
         let read_state = self.read_states.get(&channel.id);
         let mention_count = read_state.map_or(0, |state| state.mention_count);
         let notification_muted =
             self.effective_notification_level(channel) == NOTIFICATION_LEVEL_NOTHING;
-        let is_unread = match channel.last_message_id.as_deref() {
-            None => false,
-            Some(last_message_id) => read_state
-                .and_then(|state| state.last_acked_id.as_deref())
-                .is_none_or(|acked| snowflake_value(last_message_id) > snowflake_value(acked)),
-        };
+        let is_unread = self.channel_is_unread(channel);
         UnreadSummary {
             is_unread: is_unread || mention_count > 0,
             mention_count,
@@ -2553,13 +2643,16 @@ impl ClientState {
     }
 
     pub fn channel_is_unread(&self, channel: &Channel) -> bool {
-        let Some(last_message_id) = channel.last_message_id.as_deref() else {
-            return false;
-        };
-        self.read_states
-            .get(&channel.id)
-            .and_then(|state| state.last_acked_id.as_deref())
-            .is_none_or(|acked| snowflake_value(last_message_id) > snowflake_value(acked))
+        self.read_states.get(&channel.id).is_some_and(|state| {
+            channel
+                .last_message_id
+                .as_deref()
+                .is_some_and(|last_message_id| {
+                    state.last_acked_id.as_deref().is_none_or(|acked| {
+                        snowflake_value(last_message_id) > snowflake_value(acked)
+                    })
+                })
+        })
     }
 
     pub fn flattened_space_channels(
@@ -2694,19 +2787,6 @@ impl ClientState {
             .collect()
     }
 
-    pub fn read_state_unread(&self, channel: &Channel) -> bool {
-        self.read_states.get(&channel.id).is_some_and(|state| {
-            channel
-                .last_message_id
-                .as_deref()
-                .is_some_and(|last_message_id| {
-                    state.last_acked_id.as_deref().is_none_or(|acked| {
-                        snowflake_value(last_message_id) > snowflake_value(acked)
-                    })
-                })
-        })
-    }
-
     pub fn adjacent_unread_channel(
         &self,
         active_channel_id: Option<&str>,
@@ -2738,7 +2818,7 @@ impl ClientState {
                 .read_states
                 .get(&candidate.id)
                 .is_some_and(|state| state.is_muted());
-            (self.read_state_unread(candidate) && !muted).then_some(candidate)
+            (self.channel_is_unread(candidate) && !muted).then_some(candidate)
         })
     }
 
@@ -4028,6 +4108,11 @@ mod tests {
     #[test]
     fn ack_from_another_session_clears_the_channel() {
         let mut state = state_with_dms();
+        for channel_id in ["100", "200"] {
+            state
+                .read_states
+                .insert(channel_id.to_owned(), ReadState::default());
+        }
         assert!(state.channel_unread(&state.channels["200"]).is_unread);
         state
             .apply(dispatch(

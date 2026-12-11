@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Empty, Entity, SharedString, Window, div, prelude::*};
+use gpui::{AnyElement, App, Empty, Entity, Window, div, prelude::*};
 use mutualzz_client::RestClient;
 use mutualzz_protocol::User;
 use mutualzz_ui_core::parse_css_color;
@@ -42,7 +42,7 @@ pub fn user_settings_identity(
         SettingsIdentityCardProps {
             icon,
             title,
-            subtitle: Some(SharedString::from(format!("@{}", account.username))),
+            subtitle: Some(format!("@{}", account.username).into_any_element()),
             accent_color: account.accent_color.as_deref().and_then(parse_css_color),
             on_click: Some(Rc::new(move |window, cx| {
                 navigate(&click_state, "profile", window, cx)

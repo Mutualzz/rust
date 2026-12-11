@@ -82,6 +82,18 @@ fn refetch_on_window_focus(window: &mut Window) {
     });
 }
 
+pub fn is_main_window_active(cx: &mut App) -> bool {
+    let Some(handle) = cx
+        .try_global::<MainWindowState>()
+        .and_then(|state| state.handle)
+    else {
+        return false;
+    };
+    handle
+        .update(cx, |_view, window, _cx| window.is_window_active())
+        .unwrap_or(false)
+}
+
 pub fn is_main_window_hidden(cx: &App) -> bool {
     is_hidden_to_tray()
         || cx
@@ -169,7 +181,7 @@ pub fn cancel_pending_quit(cx: &mut App) {
     cx.global_mut::<MainWindowState>().pending_quit = None;
 }
 
-fn with_main_window(cx: &mut App, action: impl FnOnce(&mut Window, &mut App)) {
+pub(crate) fn with_main_window(cx: &mut App, action: impl FnOnce(&mut Window, &mut App)) {
     let Some(handle) = cx.global::<MainWindowState>().handle else {
         return;
     };

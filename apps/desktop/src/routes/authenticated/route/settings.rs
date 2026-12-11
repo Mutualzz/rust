@@ -220,6 +220,7 @@ impl ChatView {
             default_member_list_visible: state.default_member_list_visible,
             dont_show_link_warning: cx.global::<AppStore>().dont_show_link_warning,
             reduced_motion: state.reduced_motion,
+            cosmetic_animation: state.cosmetic_animation,
             high_contrast: state.high_contrast,
             ui_density: UiDensityScale::from_setting(
                 state.ui_density.as_deref().unwrap_or_default(),
@@ -275,10 +276,19 @@ impl ChatView {
                 self.subscribe_member_list(cx);
             }
             AppearanceAction::ResetChannelListWidth => {
-                cx.update_global::<AppStore, _>(|store, _cx| store.reset_list_width(false));
+                cx.update_global::<AppStore, _>(|store, _cx| {
+                    store.reset_list_width(ListColumn::Spaces)
+                });
             }
             AppearanceAction::ResetDmChannelListWidth => {
-                cx.update_global::<AppStore, _>(|store, _cx| store.reset_list_width(true));
+                cx.update_global::<AppStore, _>(|store, _cx| {
+                    store.reset_list_width(ListColumn::DirectMessages)
+                });
+            }
+            AppearanceAction::ResetFeedSidebarWidth => {
+                cx.update_global::<AppStore, _>(|store, _cx| {
+                    store.reset_list_width(ListColumn::Feed)
+                });
             }
             AppearanceAction::ResetCollapsedCategories => {
                 cx.update_global::<ChannelStore, _>(|store, _cx| {
@@ -308,6 +318,12 @@ impl ChatView {
                     .update(cx, |state, _cx| state.reduced_motion = value);
                 mutualzz_ui::set_reduced_motion(value);
                 self.save_settings(serde_json::json!({ "reducedMotion": value }), cx);
+            }
+            AppearanceAction::SetCosmeticAnimation(mode) => {
+                self.state
+                    .update(cx, |state, _cx| state.cosmetic_animation = mode);
+                crate::components::cosmetics::cosmetic_motion::set_cosmetic_animation(mode);
+                self.save_settings(serde_json::json!({ "cosmeticAnimation": mode.value() }), cx);
             }
             AppearanceAction::SetUiDensity(density) => {
                 let value = density.setting_value().to_owned();

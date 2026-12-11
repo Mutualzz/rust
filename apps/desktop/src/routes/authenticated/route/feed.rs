@@ -1,24 +1,23 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Window, div, prelude::*, px};
-use gpui_phosphor::IconName;
-use mutualzz_client::ModeKey;
+use gpui::{AnyElement, Context, div, prelude::*, px};
+use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::navigation::{AppRoute, FeedTab};
 use mutualzz_client::posts::FeedVariant;
-use mutualzz_ui_core::theme_spacing;
+use mutualzz_ui::{Button, ButtonProps, HorizontalAlign, PaperProps};
+use mutualzz_ui_core::{SurfaceRole, Variant, WallpaperSurfaceRole, theme_spacing};
 
-use super::{ChatView, MessagesAction, Section};
-use crate::components::navigation::sidebar_rail::{
-    RailIconItem, SIDEBAR_RAIL_WIDTH, sidebar_rail_divider, sidebar_rail_icon_item,
-    sidebar_rail_logo, sidebar_rail_paper, sidebar_rail_scroll,
-};
+use super::{CHANNEL_LIST_RADIUS, ChatView, MessagesAction, Section};
+use crate::components::button;
 use crate::components::paper::{self, paper};
 use crate::components::post::post_list::{PostList, PostSource};
-use crate::components::user::user_bar::UserBar;
+use crate::components::quick_switcher::quick_switcher_button::quick_switcher_button;
+use crate::stores::app_store::ListColumn;
 
-const USER_BAR_WIDTH: f32 = 280.0;
-const CONTENT_RADIUS: f32 = 12.0;
+const SIDEBAR_PADDING: f32 = 1.75;
+const SIDEBAR_SPACING: f32 = 1.25;
+const CONTENT_ELEVATION_EMBOSSED: i8 = 3;
 
 fn feed_variant(tab: FeedTab) -> FeedVariant {
     match tab {
@@ -70,131 +69,118 @@ impl ChatView {
         });
     }
 
-    fn feed_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let tab = match &self.feed_route {
+    pub(super) fn list_column(&self) -> ListColumn {
+        if self.feed_route.is_some() {
+            ListColumn::Feed
+        } else if self.selected_section == Section::DirectMessages {
+            ListColumn::DirectMessages
+        } else {
+            ListColumn::Spaces
+        }
+    }
+
+    pub(super) fn feed_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active_tab = match &self.feed_route {
             Some(AppRoute::Feed(tab)) => Some(*tab),
             _ => None,
         };
-        let chat_mode = match self.selected_section {
-            Section::DirectMessages => ModeKey::Dms,
-            Section::SpacesList | Section::Space(_) => ModeKey::Spaces,
-        };
-        let chat_label = match chat_mode {
-            ModeKey::Dms => t("space:sidebar.directMessages"),
-            _ => t("space:sidebar.spaces"),
-        };
-        let logo_chat = cx.weak_entity();
-        let item = |id: &'static str,
-                    label: &str,
-                    icon: IconName,
-                    target: FeedTab,
-                    cx: &mut Context<Self>| {
-            let chat = cx.weak_entity();
-            sidebar_rail_icon_item(
-                RailIconItem {
-                    id: id.into(),
-                    label: label.into(),
-                    icon,
-                    active: tab == Some(target),
-                    unread: false,
-                    on_click: Rc::new(move |window, cx| {
-                        let _ = chat.update(cx, |chat, cx| {
-                            chat.navigate(AppRoute::Feed(target), window, cx)
-                        });
+        let items = [
+            (
+                "feed-explore",
+                t("chat:feed.sidebar.explore"),
+                IconName::Scribble,
+                FeedTab::Explore,
+            ),
+            (
+                "feed-friends",
+                t("chat:feed.sidebar.friends"),
+                IconName::Users,
+                FeedTab::Friends,
+            ),
+            (
+                "feed-saves",
+                t("chat:feed.sidebar.saves"),
+                IconName::BookmarkSimple,
+                FeedTab::Saved,
+            ),
+        ];
+        let buttons: Vec<AnyElement> = items
+            .into_iter()
+            .map(|(id, label, icon, tab)| {
+                Button::new(
+                    id,
+                    label,
+                    ButtonProps {
+                        full_width: true,
+                        horizontal_align: HorizontalAlign::Left,
+                        variant: if active_tab == Some(tab) {
+                            Variant::Soft
+                        } else {
+                            Variant::Plain
+                        },
+                        ..button::default_props()
+                    },
+                )
+                .start_decorator(Icon::new(icon).weight(Weight::Fill))
+                .on_click(cx.listener(move |chat, _event, window, cx| {
+                    chat.navigate(AppRoute::Feed(tab), window, cx);
+                }))
+                .into_any_element()
+            })
+            .collect();
+        paper(
+            PaperProps {
+                surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Chrome)),
+                ..paper::default_props()
+            },
+            cx,
+        )
+        .relative()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .rounded_tl(px(CHANNEL_LIST_RADIUS))
+        .border_b_0()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .p(theme_spacing(SIDEBAR_PADDING))
+                .gap(theme_spacing(SIDEBAR_SPACING))
+                .child(quick_switcher_button(
+                    cx.listener(|chat, _event, window, cx| {
+                        chat.toggle_quick_switcher(window, cx);
                     }),
+                    cx,
+                ))
+                .children(buttons),
+        )
+        .into_any_element()
+    }
+
+    pub(super) fn feed_content(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.feed_route.as_ref()?;
+        let list = self
+            .feed_list
+            .as_ref()
+            .map(|(_source, list)| list.clone().into_any_element());
+        Some(
+            paper(
+                PaperProps {
+                    elevation: paper::embossed(CONTENT_ELEVATION_EMBOSSED, 0),
+                    ..paper::default_props()
                 },
                 cx,
             )
-        };
-        let explore = item(
-            "feed-explore",
-            &t("chat:feed.sidebar.explore"),
-            IconName::Scribble,
-            FeedTab::Explore,
-            cx,
-        );
-        let friends = item(
-            "feed-friends",
-            &t("chat:feed.sidebar.friends"),
-            IconName::Users,
-            FeedTab::Friends,
-            cx,
-        );
-        let saves = item(
-            "feed-saves",
-            &t("chat:feed.sidebar.saves"),
-            IconName::BookmarkSimple,
-            FeedTab::Saved,
-            cx,
-        );
-        sidebar_rail_paper(cx)
-            .child(sidebar_rail_logo(
-                &chat_label,
-                false,
-                false,
-                None,
-                Rc::new(move |window, cx| {
-                    let _ = logo_chat
-                        .update(cx, |chat, cx| chat.navigate_to_mode(chat_mode, window, cx));
-                }),
-                cx,
-            ))
-            .child(sidebar_rail_divider(cx))
-            .child(
-                sidebar_rail_scroll("feed-sidebar-scroll")
-                    .child(explore)
-                    .child(friends)
-                    .child(saves),
-            )
-            .into_any_element()
-    }
-
-    pub(super) fn feed_page(
-        &mut self,
-        user_bar: Option<UserBar>,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        self.feed_route.as_ref()?;
-        let sidebar = self.feed_sidebar(cx);
-        let content = self
-            .feed_list
-            .as_ref()
-            .map(|(_variant, list)| list.clone().into_any_element());
-        Some(
-            div()
-                .relative()
-                .flex()
-                .flex_row()
-                .size_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .w(px(SIDEBAR_RAIL_WIDTH))
-                        .h_full()
-                        .child(sidebar),
-                )
-                .child(
-                    paper(paper::default_props(), cx)
-                        .border_r_0()
-                        .border_b_0()
-                        .rounded_tl(px(CONTENT_RADIUS))
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .p(theme_spacing(5.0))
-                        .children(content),
-                )
-                .children(user_bar.map(|user_bar| {
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .w(px(USER_BAR_WIDTH))
-                        .child(user_bar)
-                }))
-                .into_any_element(),
+            .border_l_0()
+            .border_r_0()
+            .border_b_0()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .children(list)
+            .into_any_element(),
         )
     }
 }

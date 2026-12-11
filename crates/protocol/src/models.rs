@@ -387,6 +387,8 @@ pub struct UserSettings {
     #[serde(default)]
     pub reduced_motion: Option<bool>,
     #[serde(default)]
+    pub cosmetic_animation: Option<String>,
+    #[serde(default)]
     pub high_contrast: Option<bool>,
     #[serde(default)]
     pub default_member_list_visible: Option<bool>,
@@ -441,6 +443,8 @@ pub struct MessagePreferencesPatch {
     pub timestamp_format: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_role_colors_in_messages: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_role_icons: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_typing_indicators: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -500,7 +504,11 @@ pub struct User {
     #[serde(default)]
     pub typing_emoji_animation: Option<String>,
     #[serde(default)]
+    pub typing_text: Option<String>,
+    #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
+    #[serde(default)]
+    pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
 }
 
 pub const USER_FLAG_VERIFIED: u32 = 1;
@@ -655,6 +663,8 @@ pub type TypingEmojis = [TypingEmoji; 3];
 pub const TYPING_EMOJI_ANIMATIONS: [&str; 6] =
     ["bounce", "shimmer", "wave", "pulse", "spin", "jelly"];
 
+pub const MAX_TYPING_TEXT_LENGTH: usize = 32;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserProfile {
@@ -681,6 +691,8 @@ pub struct UserProfile {
     pub typing_emojis: Option<TypingEmojis>,
     #[serde(default)]
     pub typing_emoji_animation: Option<String>,
+    #[serde(default)]
+    pub typing_text: Option<String>,
     #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
@@ -718,6 +730,8 @@ pub struct SpaceMemberProfile {
     pub typing_emojis: Option<TypingEmojis>,
     #[serde(default)]
     pub typing_emoji_animation: Option<String>,
+    #[serde(default)]
+    pub typing_text: Option<String>,
     #[serde(default)]
     pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
@@ -892,7 +906,11 @@ pub struct SpaceMember {
     #[serde(default)]
     pub typing_emoji_animation: Option<String>,
     #[serde(default)]
+    pub typing_text: Option<String>,
+    #[serde(default)]
     pub roles: Option<Vec<MemberRole>>,
+    #[serde(default)]
+    pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
 }
 
 impl SpaceMember {
@@ -1105,7 +1123,20 @@ pub struct EmbedFooter {
     pub icon_url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#override: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Role {
     pub id: String,
@@ -1124,6 +1155,12 @@ pub struct Role {
     pub mentionable: bool,
     #[serde(default)]
     pub hoist: bool,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub unicode_emoji: Option<String>,
+    #[serde(default)]
+    pub style: Option<RoleStyle>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -1134,6 +1171,8 @@ pub struct MessageMember {
     pub display_name_style: Option<DisplayNameStyle>,
     #[serde(default)]
     pub roles: Option<Vec<MemberRole>>,
+    #[serde(default)]
+    pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

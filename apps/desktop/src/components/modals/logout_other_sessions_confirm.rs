@@ -27,6 +27,7 @@ pub fn logout_other_sessions_confirm(
             confirm_label: t("settings:account.logoutOtherSessions").into(),
             cancel_label: t("common:cancel").into(),
             pending: props.pending,
+            body_opacity: 1.0,
             on_close: props.on_close,
             on_confirm: props.on_confirm,
         },

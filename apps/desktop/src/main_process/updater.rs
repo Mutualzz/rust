@@ -244,7 +244,42 @@ pub fn spawn_detached(program: &Path, arguments: &[String]) -> std::io::Result<(
         .map(drop)
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
+pub fn spawn_detached(program: &Path, arguments: &[String]) -> std::io::Result<()> {
+    let bundle = program
+        .ancestors()
+        .nth(3)
+        .filter(|bundle| {
+            bundle
+                .extension()
+                .is_some_and(|extension| extension == "app")
+        })
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} is not inside an app bundle", program.display()),
+            )
+        })?;
+    let status = Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(bundle)
+        .arg("--args")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "open {} failed: {status}",
+            bundle.display()
+        )))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn spawn_detached(program: &Path, arguments: &[String]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     Command::new(program)

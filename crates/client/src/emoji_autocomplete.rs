@@ -65,7 +65,10 @@ pub fn shortcode_query(text: &str, cursor: usize) -> Option<ShortcodeQuery> {
     let before = text.get(..cursor)?;
     let colon = before.rfind(':')?;
     let query = &before[colon + 1..];
-    if query.is_empty() || query.chars().any(char::is_whitespace) {
+    if query.is_empty()
+        || query.chars().any(char::is_whitespace)
+        || crate::markdown::is_escaped_at(text, colon)
+    {
         return None;
     }
     if composer_atoms(text)

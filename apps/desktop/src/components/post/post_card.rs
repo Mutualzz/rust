@@ -1,37 +1,64 @@
 use mutualzz_i18n::t;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, px,
+    AnyElement, App, FontWeight, MouseButton, ObjectFit, Pixels, Point, SharedString, Stateful,
+    TransitionProperty, Window, css_ease, div, img, prelude::*, px, relative,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_client::posts::Post;
 use mutualzz_protocol::EXPRESSION_TYPE_STICKER;
-use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, PaperProps, StyledTypography};
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
+use mutualzz_ui::{
+    ActiveTheme, IconButton, IconButtonProps, PaperProps, QUICK_TRANSITION, StyledTypography,
+};
+use mutualzz_ui_core::{
+    Color, Size, SizeValue, SurfaceRole, TypographyLevel, Variant, WallpaperSurfaceRole,
+    theme_spacing, with_alpha,
+};
 
 use crate::components::icon_button;
+use crate::components::markdown::link_pill::hashtag_pill;
 use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::message::message_attachment::{AttachmentHandlers, message_attachment};
 use crate::components::message::message_embed::{EmbedProps, FavoriteToggle, message_embed};
 use crate::components::paper::{self, paper};
+use crate::components::post::post_actions::PostActions;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge};
 use crate::components::views::text_channel_view::message::{full_timestamp, header_time};
 use crate::stores::{account_settings_store, post_store};
 
 const CARD_RADIUS: f32 = 12.0;
-const CARD_ELEVATION_EMBOSSED: i8 = 4;
+const CARD_ELEVATION: i8 = 1;
+const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const AVATAR_SIZE: f32 = 36.0;
 const STICKER_SIZE: u32 = 64;
+const TOOLBAR_RADIUS: f32 = 8.0;
+const TOOLBAR_ELEVATION: i8 = 2;
+const TOOLBAR_ELEVATION_EMBOSSED: i8 = 4;
+const TOOLBAR_FADE: Duration = Duration::from_millis(150);
+const PILL_HEIGHT: f32 = 28.0;
+const PILL_RADIUS: f32 = 8.0;
+const PILL_PADDING_X: f32 = 8.0;
+const PILL_GAP: f32 = 6.0;
+const PILL_ICON_SIZE: f32 = 16.0;
+const PILL_BORDER_ALPHA: u8 = 24;
+const PILL_ACTIVE_ALPHA: u8 = 18;
+const PILL_ACTIVE_HOVER_ALPHA: u8 = 28;
+const PILL_SURFACE_ALPHA: u8 = 80;
+const PILL_HOVER_ALPHA: u8 = 12;
+const PILL_TRANSITION: Duration = Duration::from_millis(120);
 
 pub type PostAction = Rc<dyn Fn(String, &mut Window, &mut App)>;
+pub type PostMenuAction = Rc<dyn Fn(String, Point<Pixels>, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct PostHandlers {
     pub open_comments: PostAction,
+    pub open_context_menu: PostMenuAction,
     pub share: PostAction,
     pub report: PostAction,
     pub reveal_embed: PostAction,
@@ -49,10 +76,18 @@ pub struct PostCardProps<'a> {
     pub handlers: &'a PostHandlers,
 }
 
-pub fn card_paper(cx: &App) -> mutualzz_ui::Surface {
+fn card_group(post: &Post) -> SharedString {
+    SharedString::from(format!("post-card-{}", post.id))
+}
+
+pub fn card_paper(props: &PostCardProps, cx: &App) -> Stateful<mutualzz_ui::Surface> {
+    let group = card_group(props.post);
+    let open_menu = props.handlers.open_context_menu.clone();
+    let post_id = props.post.id.clone();
     paper(
         PaperProps {
-            elevation: paper::embossed(CARD_ELEVATION_EMBOSSED, 0),
+            elevation: paper::embossed(CARD_ELEVATION_EMBOSSED, CARD_ELEVATION),
+            surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Card)),
             ..paper::default_props()
         },
         cx,
@@ -61,53 +96,114 @@ pub fn card_paper(cx: &App) -> mutualzz_ui::Surface {
     .w_full()
     .overflow_hidden()
     .rounded(px(CARD_RADIUS))
+    .id(group.clone())
+    .group(group)
+    .transition_properties(
+        &[TransitionProperty::Background],
+        QUICK_TRANSITION,
+        css_ease,
+    )
+    .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+        open_menu(post_id.clone(), event.position, window, cx);
+    })
+}
+
+fn toolbar_button(
+    id: String,
+    label: String,
+    icon: IconName,
+    danger: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let mut props = IconButtonProps {
+        size: SizeValue::Size(Size::Sm),
+        variant: Variant::Plain,
+        ..icon_button::default_props(cx)
+    };
+    if danger {
+        props.color = Color::Danger.into();
+    }
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("{id}-tooltip")),
+        crate::components::tooltip::props(label.clone()),
+    )
+    .child(
+        IconButton::new(SharedString::from(id), Icon::new(icon), props)
+            .aria_label(label)
+            .on_click(move |_event, window, cx| on_click(window, cx)),
+    )
+    .into_any_element()
+}
+
+fn post_toolbar(props: &PostCardProps, cx: &App) -> AnyElement {
+    let post = props.post;
+    let actions = PostActions::new(
+        post,
+        props.account_id,
+        props.rest,
+        props.handlers.report.clone(),
+    );
+    let surface = cx.theme().colors.surface.solid();
+    let link_actions = actions.clone();
+    let copy_link = toolbar_button(
+        format!("post-copy-link-{}", post.id),
+        t("chat:contextMenu.copyLink"),
+        IconName::Link,
+        false,
+        move |_window, cx| link_actions.copy_link(cx),
+        cx,
+    );
+    let delete = actions.can_delete.then(|| {
+        let delete_actions = actions.clone();
+        toolbar_button(
+            format!("post-delete-{}", post.id),
+            t("chat:feed.actions.deletePost"),
+            IconName::Trash,
+            true,
+            move |window, cx| delete_actions.confirm_delete(window, cx),
+            cx,
+        )
+    });
+    let report = actions.can_report.then(|| {
+        let report_actions = actions.clone();
+        toolbar_button(
+            format!("post-report-{}", post.id),
+            t("chat:feed.actions.reportPost"),
+            IconName::Flag,
+            true,
+            move |window, cx| report_actions.report(window, cx),
+            cx,
+        )
+    });
+    paper(
+        PaperProps {
+            elevation: paper::embossed(TOOLBAR_ELEVATION_EMBOSSED, TOOLBAR_ELEVATION),
+            ..paper::default_props()
+        },
+        cx,
+    )
+    .flex_row()
+    .flex_none()
+    .items_center()
+    .gap(theme_spacing(0.25))
+    .p(theme_spacing(0.5))
+    .rounded(px(TOOLBAR_RADIUS))
+    .bg(surface)
+    .id(SharedString::from(format!("post-toolbar-{}", post.id)))
+    .transition_properties(&[TransitionProperty::Opacity], TOOLBAR_FADE, css_ease)
+    .opacity(0.0)
+    .group_hover(card_group(post), |style| style.opacity(1.0))
+    .child(copy_link)
+    .children(delete)
+    .children(report)
+    .into_any_element()
 }
 
 pub fn post_feed_header(props: &PostCardProps, cx: &App) -> AnyElement {
     let post = props.post;
     let theme = cx.theme();
     let surface = theme.colors.surface.solid();
-    let is_own = props.account_id == Some(post.author_id.as_str());
-    let action_id = post.id.clone();
-    let handlers = props.handlers.clone();
-    let rest = props.rest.clone();
-    let action = if is_own {
-        mutualzz_ui::Tooltip::new(
-            SharedString::from(format!("post-delete-tooltip-{}", post.id)),
-            crate::components::tooltip::props(t("chat:feed.actions.deletePost")),
-        )
-        .child(
-            IconButton::new(
-                SharedString::from(format!("post-delete-{}", post.id)),
-                Icon::new(IconName::Trash),
-                IconButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    color: Color::Danger.into(),
-                    ..icon_button::default_props(cx)
-                },
-            )
-            .on_click(move |_event, _window, cx| post_store::delete(&action_id, &rest, cx)),
-        )
-        .into_any_element()
-    } else {
-        mutualzz_ui::Tooltip::new(
-            SharedString::from(format!("post-report-tooltip-{}", post.id)),
-            crate::components::tooltip::props(t("chat:feed.actions.reportPost")),
-        )
-        .child(
-            IconButton::new(
-                SharedString::from(format!("post-report-{}", post.id)),
-                Icon::new(IconName::Flag),
-                IconButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    color: Color::Danger.into(),
-                    ..icon_button::default_props(cx)
-                },
-            )
-            .on_click(move |_event, window, cx| (handlers.report)(action_id.clone(), window, cx)),
-        )
-        .into_any_element()
-    };
     div()
         .flex()
         .flex_row()
@@ -127,6 +223,8 @@ pub fn post_feed_header(props: &PostCardProps, cx: &App) -> AnyElement {
                     AVATAR_SIZE,
                     false,
                     AvatarBadge {
+                        member_cosmetics: None,
+                        member_avatar: None,
                         status: props.author_status,
                         cut_color: surface,
                         show_offline: false,
@@ -166,78 +264,101 @@ pub fn post_feed_header(props: &PostCardProps, cx: &App) -> AnyElement {
                         ),
                 ),
         )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_none()
-                .items_center()
-                .gap(theme_spacing(1.0))
-                .child(copy_link_button(&post.id, cx))
-                .child(action),
-        )
+        .child(post_toolbar(props, cx))
         .into_any_element()
 }
 
-fn copy_link_button(post_id: &str, cx: &App) -> AnyElement {
-    let url = mutualzz_client::app_url::build_post_url(post_id);
-    mutualzz_ui::Tooltip::new(
-        SharedString::from(format!("post-copy-link-tooltip-{post_id}")),
-        crate::components::tooltip::props(t("chat:contextMenu.copyLink")),
-    )
-    .child(
-        IconButton::new(
-            SharedString::from(format!("post-copy-link-{post_id}")),
-            Icon::new(IconName::Link),
-            IconButtonProps {
-                size: SizeValue::Size(Size::Sm),
-                ..icon_button::default_props(cx)
-            },
-        )
-        .aria_label(t("chat:contextMenu.copyLink"))
-        .on_click(move |_event, _window, cx| crate::components::copy_link::copy_link(&url, cx)),
-    )
-    .into_any_element()
+struct ActionPill {
+    id: SharedString,
+    label: String,
+    icon: IconName,
+    count: Option<u32>,
+    active: bool,
 }
 
-fn feed_action(
-    id: SharedString,
-    icon: Icon,
-    count: Option<u32>,
+fn action_pill(
+    pill: ActionPill,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(theme_spacing(1.0))
-        .child(
-            IconButton::new(
-                id,
-                icon,
-                IconButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    variant: Variant::Plain,
-                    ..icon_button::default_props(cx)
-                },
-            )
-            .on_click(move |_event, window, cx| on_click(window, cx)),
+    let theme = cx.theme();
+    let primary = theme.colors.primary;
+    let neutral = theme.colors.neutral;
+    let surface = theme.colors.surface.solid();
+    let text_color = if pill.active {
+        primary
+    } else {
+        theme.typography.colors.primary
+    };
+    let (border, background, hover_background) = if pill.active {
+        (
+            primary,
+            with_alpha(primary, PILL_ACTIVE_ALPHA),
+            with_alpha(primary, PILL_ACTIVE_HOVER_ALPHA),
         )
-        .children(count.map(|count| {
-            div()
-                .typography(TypographyLevel::BodySm)
-                .child(count.to_string())
-        }))
-        .into_any_element()
-}
-
-fn weight(active: bool) -> Weight {
-    if active {
+    } else {
+        (
+            with_alpha(neutral, PILL_BORDER_ALPHA),
+            with_alpha(surface, PILL_SURFACE_ALPHA),
+            with_alpha(neutral, PILL_HOVER_ALPHA),
+        )
+    };
+    let weight = if pill.active {
         Weight::Fill
     } else {
         Weight::Regular
-    }
+    };
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("{}-tooltip", pill.id)),
+        crate::components::tooltip::props(pill.label.clone()),
+    )
+    .child(
+        div()
+            .id(pill.id)
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(pill.label)
+            .aria_toggled(if pill.active {
+                gpui::accesskit::Toggled::True
+            } else {
+                gpui::accesskit::Toggled::False
+            })
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(PILL_GAP))
+            .h(px(PILL_HEIGHT))
+            .px(px(PILL_PADDING_X))
+            .rounded(px(PILL_RADIUS))
+            .border_1()
+            .border_color(border)
+            .bg(background)
+            .text_color(text_color)
+            .cursor_pointer()
+            .transition_properties(
+                &[
+                    TransitionProperty::Background,
+                    TransitionProperty::BorderColor,
+                ],
+                PILL_TRANSITION,
+                css_ease,
+            )
+            .hover(move |style| style.bg(hover_background))
+            .on_click(move |_event, window, cx| on_click(window, cx))
+            .child(
+                Icon::new(pill.icon)
+                    .weight(weight)
+                    .size(px(PILL_ICON_SIZE))
+                    .text_color(text_color),
+            )
+            .children(pill.count.map(|count| {
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .line_height(relative(1.0))
+                    .text_color(text_color)
+                    .child(count.to_string())
+            })),
+    )
+    .into_any_element()
 }
 
 pub fn post_feed_actions(props: &PostCardProps, cx: &App) -> AnyElement {
@@ -255,34 +376,58 @@ pub fn post_feed_actions(props: &PostCardProps, cx: &App) -> AnyElement {
         .flex_row()
         .flex_wrap()
         .items_center()
-        .gap(theme_spacing(4.0))
-        .child(feed_action(
-            SharedString::from(format!("post-like-{}", post.id)),
-            Icon::new(IconName::Heart).weight(weight(post.liked)),
-            Some(post.like_count),
+        .gap(theme_spacing(1.25))
+        .child(action_pill(
+            ActionPill {
+                id: SharedString::from(format!("post-like-{}", post.id)),
+                label: if post.liked {
+                    t("chat:feed.actions.unlike")
+                } else {
+                    t("chat:feed.actions.like")
+                },
+                icon: IconName::Heart,
+                count: Some(post.like_count),
+                active: post.liked,
+            },
             move |_window, cx| {
                 post_store::toggle(&like_id, post_store::PostToggle::Like, &like_rest, cx)
             },
             cx,
         ))
-        .child(feed_action(
-            SharedString::from(format!("post-comments-{}", post.id)),
-            Icon::new(IconName::ChatCircle).weight(weight(props.comments_active)),
-            Some(post.comment_count),
+        .child(action_pill(
+            ActionPill {
+                id: SharedString::from(format!("post-comments-{}", post.id)),
+                label: t("chat:feed.comments.title"),
+                icon: IconName::ChatCircle,
+                count: Some(post.comment_count),
+                active: props.comments_active,
+            },
             move |window, cx| (comment_handlers.open_comments)(comment_id.clone(), window, cx),
             cx,
         ))
-        .child(feed_action(
-            SharedString::from(format!("post-share-{}", post.id)),
-            Icon::new(IconName::Repeat).weight(weight(post.shared)),
-            Some(post.share_count),
+        .child(action_pill(
+            ActionPill {
+                id: SharedString::from(format!("post-share-{}", post.id)),
+                label: t("chat:feed.share.title"),
+                icon: IconName::Repeat,
+                count: Some(post.share_count),
+                active: post.shared,
+            },
             move |window, cx| (share_handlers.share)(share_id.clone(), window, cx),
             cx,
         ))
-        .child(feed_action(
-            SharedString::from(format!("post-save-{}", post.id)),
-            Icon::new(IconName::BookmarkSimple).weight(weight(post.saved)),
-            None,
+        .child(action_pill(
+            ActionPill {
+                id: SharedString::from(format!("post-save-{}", post.id)),
+                label: if post.saved {
+                    t("chat:feed.actions.unsavePost")
+                } else {
+                    t("chat:feed.actions.savePost")
+                },
+                icon: IconName::BookmarkSimple,
+                count: None,
+                active: post.saved,
+            },
             move |_window, cx| {
                 post_store::toggle(&save_id, post_store::PostToggle::Save, &save_rest, cx)
             },
@@ -344,7 +489,7 @@ pub fn markdown_content(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let blocks = parse_markdown(content);
+    let blocks = parse_markdown_with_role(content, MarkdownRole::Profile);
     let users = HashMap::new();
     let text_color = cx.theme().typography.colors.primary;
     markdown_renderer(
@@ -354,13 +499,16 @@ pub fn markdown_content(
             rest,
             users: &users,
             member_names: None,
+            member_cosmetics: None,
             roles: &[],
             text_color,
+            font_weight: None,
             level,
             emoji_only: false,
             font_scale: 1.0,
             on_open_profile: None,
             block_effect: None,
+            block_fill: None,
             line_clamp: None,
             line_height: None,
         },
@@ -369,23 +517,29 @@ pub fn markdown_content(
     )
 }
 
-pub fn post_hashtags(post: &Post, cx: &App) -> Option<AnyElement> {
+pub fn post_hashtags(post: &Post, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     if post.hashtags.is_empty() {
         return None;
     }
-    let info = cx.theme().colors.info;
+    let pills: Vec<AnyElement> = post
+        .hashtags
+        .iter()
+        .map(|hashtag| {
+            hashtag_pill(
+                SharedString::from(format!("post-hashtag-{}-{}", post.id, hashtag.id)),
+                &hashtag.tag,
+                window,
+                cx,
+            )
+        })
+        .collect();
     Some(
         div()
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(theme_spacing(1.5))
-            .children(post.hashtags.iter().map(|hashtag| {
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .text_color(info)
-                    .child(format!("#{}", hashtag.tag))
-            }))
+            .gap(theme_spacing(1.0))
+            .children(pills)
             .into_any_element(),
     )
 }
@@ -470,7 +624,8 @@ pub fn post_card(props: PostCardProps, window: &mut Window, cx: &mut App) -> Any
             )
         })
         .collect();
-    card_paper(cx)
+    let hashtags = post_hashtags(post, window, cx);
+    card_paper(&props, cx)
         .child(
             div()
                 .flex()
@@ -479,8 +634,8 @@ pub fn post_card(props: PostCardProps, window: &mut Window, cx: &mut App) -> Any
                 .p(theme_spacing(3.0))
                 .w_full()
                 .child(header)
-                .children(post_stickers(post, props.rest))
                 .children(content)
+                .children(post_stickers(post, props.rest))
                 .when(!embeds.is_empty(), |card| {
                     card.child(
                         div()
@@ -500,7 +655,7 @@ pub fn post_card(props: PostCardProps, window: &mut Window, cx: &mut App) -> Any
                             .children(attachments),
                     )
                 })
-                .children(post_hashtags(post, cx))
+                .children(hashtags)
                 .child(actions),
         )
         .into_any_element()

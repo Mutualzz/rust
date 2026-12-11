@@ -143,6 +143,7 @@ impl RenderOnce for SpacesSidebar {
             .child(
                 sidebar_rail_slot(group)
                     .child(sidebar_pill(
+                        SharedString::from(format!("space-{}-pill", space.id)),
                         base_pill,
                         SIDEBAR_RAIL_ITEM_SIZE,
                         hover_group,

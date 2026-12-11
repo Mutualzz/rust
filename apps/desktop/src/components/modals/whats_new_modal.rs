@@ -64,7 +64,6 @@ fn see_all_row(missed_count: u32, on_see_all: WhatsNewAck, cx: &App) -> AnyEleme
                 ButtonProps {
                     size: SizeValue::Size(Size::Sm),
                     variant: Variant::Plain,
-                    color: Color::Primary.into(),
                     ..crate::components::button::default_props()
                 },
             )

@@ -10,6 +10,7 @@ pub mod channel_overwrites;
 pub mod channel_suggestions;
 pub mod chat_attachments;
 pub mod client_version;
+pub mod cosmetics;
 pub mod custom_status;
 pub mod date_format;
 pub mod datetime_local;
@@ -61,6 +62,7 @@ pub mod theme_creator;
 pub mod timestamp_text;
 pub mod typing_emojis;
 pub mod updater;
+pub mod upload_quota;
 pub mod voice;
 
 pub use gateway::{ConnectionStatus, GatewayCommand, GatewayEvent, run_gateway};
@@ -79,17 +81,23 @@ pub use preferences::{
     PRIVACY_OPTIONS, PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS,
     favorite_emoji_key, parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
 };
+pub use rest::cosmetics::{
+    COSMETIC_LIBRARY_PAGE_SIZE, CosmeticBody, CosmeticEquipValue, CosmeticLibraryPage,
+    CosmeticLibrarySort, MyCosmetics,
+};
 pub use rest::theme_library::{THEME_LIBRARY_PAGE_SIZE, ThemeLibraryPage};
 pub use rest::{
     AvatarFile, Changelog, CreateChannelRequest, DefaultAvatarVersion, FriendRequestError,
     GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, LoginOutcome, MeSession,
-    ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError, ScheduledMessageRequest,
-    SpaceIconChange, UpdateSpaceProfileRequest, UploadProgress, UploadedFont, login, rest_error,
-    rest_message,
+    ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError, RoleIconUpdate,
+    ScheduledMessageRequest, SpaceIconChange, UpdateSpaceProfileRequest, UploadProgress,
+    UploadedFont, format_rest_error, login, rest_error, rest_message,
 };
 pub use roles::{
-    ManageCheck, RoleHierarchy, can_manage_member, compare_role_hierarchy, highest_role,
-    message_author_color, roles_by_hierarchy,
+    ManageCheck, RoleHierarchy, can_manage_member, compare_role_hierarchy, highest_role, icon_role,
+    message_author_color, role_has_icon, role_name_plain, role_name_style,
+    role_overrides_member_style, role_unicode_icon_url, roles_by_hierarchy,
+    strip_role_name_style_tags, with_role_name_style,
 };
 pub use snowflake::generate_snowflake;
 pub use state::{

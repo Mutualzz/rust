@@ -20,6 +20,8 @@ pub struct SpaceMemberPayload {
     #[serde(default)]
     pub typing_emoji_animation: Option<String>,
     #[serde(default)]
+    pub typing_text: Option<String>,
+    #[serde(default)]
     pub banner: Option<String>,
     #[serde(default)]
     pub bio: Option<String>,
@@ -28,6 +30,8 @@ pub struct SpaceMemberPayload {
     pub presence: Option<PresencePayload>,
     #[serde(default)]
     pub roles: Option<Vec<crate::MemberRole>>,
+    #[serde(default)]
+    pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

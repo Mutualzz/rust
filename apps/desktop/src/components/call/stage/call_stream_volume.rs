@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, SharedString, WeakEntity, div, prelude::*, px, rems};
+use gpui::{AnyElement, App, SharedString, WeakEntity, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::voice::MAX_USER_VOICE_VOLUME;
 use mutualzz_i18n::t;
@@ -16,8 +16,16 @@ use crate::stores::voice_store::VoiceStore;
 
 const PANEL_WIDTH_REMS: f32 = 14.0;
 const VALUE_MIN_WIDTH: f32 = 36.0;
+const PANEL_PADDING: f32 = 2.5;
 
-pub fn call_stream_volume(user_id: &str, chat: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+pub fn call_stream_volume(
+    user_id: &str,
+    chat: &WeakEntity<ChatView>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let panel_padding = theme_spacing(PANEL_PADDING);
+    let content_width = window.rem_size() * PANEL_WIDTH_REMS - panel_padding * 2.0;
     let mixes = &cx.global::<VoiceStore>().screen_mixes;
     let muted = mixes.is_muted(user_id);
     let volume = mixes.volume(user_id);
@@ -45,7 +53,7 @@ pub fn call_stream_volume(user_id: &str, chat: &WeakEntity<ChatView>, cx: &App) 
         PopoverProps {
             placement: Some(PopoverPlacement::Bottom),
             elevation: embossed(5, 2),
-            padding: theme_spacing(2.5),
+            padding: panel_padding,
             ..PopoverProps::default()
         },
     )
@@ -68,7 +76,7 @@ pub fn call_stream_volume(user_id: &str, chat: &WeakEntity<ChatView>, cx: &App) 
             .flex()
             .flex_row()
             .items_center()
-            .w(rems(PANEL_WIDTH_REMS))
+            .w(content_width)
             .gap(theme_spacing(2.0))
             .child(
                 IconButton::new(

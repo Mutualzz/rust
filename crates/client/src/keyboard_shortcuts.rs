@@ -572,6 +572,14 @@ pub fn chord_from_key_press(press: &KeyPress, platform: Platform) -> Option<Stri
     ))
 }
 
+pub fn physical_key_press(press: &KeyPress, code: Option<&str>) -> Option<KeyPress> {
+    let base_key = punctuation_for_name(code?)?;
+    Some(KeyPress {
+        key: base_key.to_owned(),
+        ..press.clone()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,5 +719,19 @@ mod tests {
             Some("Alt+ArrowDown")
         );
         assert_eq!(global_accelerator("", Platform::Windows), None);
+    }
+
+    #[test]
+    fn physical_punctuation_keys_record_their_unshifted_key() {
+        let shifted_backslash = press("|", false, true, false);
+        let physical = physical_key_press(&shifted_backslash, Some("Backslash"))
+            .expect("Backslash is a punctuation code");
+        assert_eq!(
+            chord_from_key_press(&physical, Platform::Windows).as_deref(),
+            Some("Shift+\\")
+        );
+        assert!(matches_key_press(&physical, "Shift+\\", Platform::Windows));
+        assert_eq!(physical_key_press(&shifted_backslash, Some("KeyA")), None);
+        assert_eq!(physical_key_press(&shifted_backslash, None), None);
     }
 }

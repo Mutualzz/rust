@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_protocol::{Attachment, EmbedPost};
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, Tooltip};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, theme_spacing};
@@ -33,6 +33,9 @@ const OVERFLOW_SCRIM_ALPHA: f32 = 0.55;
 const PLAY_ICON_SIZE: f32 = 18.0;
 const FILE_ICON_SIZE: f32 = 20.0;
 const MAX_VISIBLE_ATTACHMENTS: usize = 4;
+const SINGLE_MEDIA_MAX_HEIGHT: f32 = 200.0;
+const SINGLE_MEDIA_DEFAULT_ASPECT_RATIO: f32 = 16.0 / 9.0;
+const SINGLE_MEDIA_PLAY_ICON_SIZE: f32 = 32.0;
 const CONTENT_LINE_CLAMP: usize = 4;
 
 pub type OpenPost = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -96,6 +99,58 @@ pub fn post_embed_preview(
     preview_card(props.compact, surface, cx)
         .flex_col()
         .child(post_embed_skeleton(&props.key))
+        .into_any_element()
+}
+
+fn is_media_attachment(attachment: &Attachment) -> bool {
+    attachment.content_type.starts_with("image/") || attachment.content_type.starts_with("video/")
+}
+
+fn single_media_preview(attachment: &Attachment, cx: &mut App) -> AnyElement {
+    let is_video = attachment.content_type.starts_with("video/");
+    let aspect_ratio = match (attachment.width, attachment.height) {
+        (Some(width), Some(height)) if width > 0 && height > 0 => width as f32 / height as f32,
+        _ => SINGLE_MEDIA_DEFAULT_ASPECT_RATIO,
+    };
+    let source = if is_video {
+        video_thumbnail_store::get(&attachment.url, cx).map(ImageSource::Render)
+    } else {
+        Some(ImageSource::from(attachment.url.clone()))
+    };
+    div()
+        .relative()
+        .flex()
+        .w_full()
+        .max_h(px(SINGLE_MEDIA_MAX_HEIGHT))
+        .aspect_ratio(aspect_ratio)
+        .rounded(px(THUMB_RADIUS))
+        .overflow_hidden()
+        .bg(hsla(0.0, 0.0, 1.0, THUMB_BACKGROUND_ALPHA))
+        .when_some(source, |preview, source| {
+            preview.child(
+                img(source)
+                    .rounded(px(THUMB_RADIUS))
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+        })
+        .when(is_video, |preview| {
+            preview.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(hsla(0.0, 0.0, 0.0, VIDEO_SCRIM_ALPHA))
+                    .child(
+                        Icon::new(IconName::Play)
+                            .weight(Weight::Fill)
+                            .size(px(SINGLE_MEDIA_PLAY_ICON_SIZE))
+                            .color(hsla(0.0, 0.0, 1.0, 1.0)),
+                    ),
+            )
+        })
         .into_any_element()
 }
 
@@ -200,7 +255,7 @@ fn loaded_preview(
 
     let body = match &content {
         Some(content) => {
-            let blocks = parse_markdown(content);
+            let blocks = parse_markdown_with_role(content, MarkdownRole::Profile);
             let users = HashMap::new();
             Some(
                 div()
@@ -211,12 +266,15 @@ fn loaded_preview(
                             line_height: None,
                             on_open_profile: None,
                             block_effect: None,
+                            block_fill: None,
                             key: &format!("{}-content", props.key),
                             rest: props.rest,
                             users: &users,
                             member_names: None,
+                            member_cosmetics: None,
                             roles: &[],
                             text_color: text_colors.primary,
+                            font_weight: None,
                             level: Some(TypographyLevel::BodySm),
                             emoji_only: false,
                             font_scale: 1.0,
@@ -226,6 +284,9 @@ fn loaded_preview(
                     ))
                     .into_any_element(),
             )
+        }
+        None if attachments.len() == 1 && is_media_attachment(&attachments[0]) => {
+            Some(single_media_preview(&attachments[0], cx))
         }
         None => (!attachments.is_empty()).then(|| {
             div()

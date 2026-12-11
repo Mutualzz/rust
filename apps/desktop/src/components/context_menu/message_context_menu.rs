@@ -39,9 +39,9 @@ pub struct MessageMenuTarget {
 
 fn delete_entry(message_id: String, pane: WeakEntity<MessagePane>) -> ContextMenuEntry {
     ContextMenuEntry::Item(
-        ContextItem::new(t("chat:actions.deleteMessage"), move |_window, cx| {
+        ContextItem::new(t("chat:actions.deleteMessage"), move |window, cx| {
             let _ = pane.update(cx, |pane, cx| {
-                pane.delete_message(message_id.clone(), cx).detach()
+                pane.confirm_delete_message(message_id.clone(), window, cx)
             });
         })
         .color(Color::Danger)

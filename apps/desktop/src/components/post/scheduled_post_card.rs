@@ -7,7 +7,7 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::RestClient;
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_client::posts::Post;
 use mutualzz_protocol::EXPRESSION_TYPE_STICKER;
 use mutualzz_ui::{
@@ -142,7 +142,7 @@ pub fn scheduled_post_card(
         .as_deref()
         .filter(|content| !content.is_empty())
         .map(|content| {
-            let blocks = parse_markdown(content);
+            let blocks = parse_markdown_with_role(content, MarkdownRole::Profile);
             markdown_renderer(
                 &blocks,
                 MarkdownContext {
@@ -152,13 +152,16 @@ pub fn scheduled_post_card(
                     rest,
                     users: &handlers.users,
                     member_names: None,
+                    member_cosmetics: None,
                     roles: &handlers.roles,
                     text_color: theme.typography.colors.primary,
+                    font_weight: None,
                     level: None,
                     emoji_only: false,
                     font_scale: preferences.chat_font_scale,
                     on_open_profile: None,
                     block_effect: None,
+                    block_fill: None,
                 },
                 window,
                 cx,
@@ -296,7 +299,7 @@ pub fn scheduled_post_card(
                             state.deleting = true;
                             cx.notify();
                         });
-                        post_store::delete(&delete_id, &delete_rest, cx);
+                        post_store::delete(&delete_id, &delete_rest, cx).detach();
                     }),
                 ),
         )

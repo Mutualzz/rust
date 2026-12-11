@@ -8,7 +8,11 @@ use mutualzz_client::changelogs::CHANGELOG_PLATFORM;
 
 impl ChatView {
     pub(crate) fn check_changelog(&mut self, cx: &mut Context<Self>) {
-        if self.changelog_in_flight || self.needs_onboarding(cx) {
+        if self.changelog_in_flight
+            || self.needs_onboarding(cx)
+            || self.profile_nudge_pending
+            || self.profile_nudge_open
+        {
             return;
         }
         self.changelog_in_flight = true;

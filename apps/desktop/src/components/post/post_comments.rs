@@ -32,6 +32,7 @@ use crate::components::icon_button;
 use crate::components::markdown::hover_toolbar::HoverToolbar;
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
 use crate::components::message::message_embed::{EmbedProps, message_embed};
+use crate::components::modals::delete_confirm::{DeleteRequest, confirm_delete};
 use crate::components::paper::{self, paper};
 use crate::components::post::post_card::{PostAction, is_gif_url, markdown_content};
 use crate::components::post::post_embed_preview::{PostPreviewProps, post_embed_preview};
@@ -296,8 +297,27 @@ impl PostComments {
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
-    pub fn delete_comment(&mut self, comment_id: &str, cx: &mut Context<Self>) {
-        post_store::delete_comment(&self.post_id, comment_id, &self.rest, cx);
+    pub fn delete_comment(
+        &mut self,
+        comment_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let post_id = self.post_id.clone();
+        let rest = self.rest.clone();
+        let target_id = comment_id.to_owned();
+        confirm_delete(
+            DeleteRequest {
+                modal_id: format!("delete-comment-{comment_id}"),
+                title: t("chat:feed.actions.deleteComment").into(),
+                description: t("chat:feed.deleteCommentConfirm").into(),
+                on_confirm: Rc::new(move |_window, cx| {
+                    post_store::delete_comment(&post_id, &target_id, &rest, cx)
+                }),
+            },
+            window,
+            cx,
+        );
     }
 
     pub fn report(&mut self, comment_id: &str, cx: &mut Context<Self>) {
@@ -544,7 +564,7 @@ impl PostComments {
                 &t("chat:feed.actions.deleteComment"),
                 IconName::Trash,
                 true,
-                move |comments, _window, cx| comments.delete_comment(&delete_id, cx),
+                move |comments, window, cx| comments.delete_comment(&delete_id, window, cx),
                 cx,
             )
         });

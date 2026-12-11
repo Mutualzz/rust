@@ -69,6 +69,11 @@ pub fn app_layout_settings(props: AppearanceProps, cx: &App) -> AnyElement {
             AppearanceAction::ResetDmChannelListWidth,
         ),
         (
+            "reset-feed-sidebar-width",
+            "settings:layout.resetFeedSidebarWidth",
+            AppearanceAction::ResetFeedSidebarWidth,
+        ),
+        (
             "reset-collapsed-categories",
             "settings:layout.resetCollapsedCategories",
             AppearanceAction::ResetCollapsedCategories,

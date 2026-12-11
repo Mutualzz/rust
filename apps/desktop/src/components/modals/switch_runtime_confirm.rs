@@ -23,6 +23,7 @@ pub fn switch_runtime_confirm(
             confirm_label: t("settings:desktop.newRuntimeConfirm").into(),
             cancel_label: t("common:cancel").into(),
             pending: false,
+            body_opacity: 1.0,
             on_close: props.on_close,
             on_confirm: props.on_confirm,
         },

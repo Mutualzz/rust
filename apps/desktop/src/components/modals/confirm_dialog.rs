@@ -18,6 +18,7 @@ pub struct ConfirmDialogProps {
     pub confirm_label: SharedString,
     pub cancel_label: SharedString,
     pub pending: bool,
+    pub body_opacity: f32,
     pub on_close: ModalCloseHandler,
     pub on_confirm: ConfirmHandler,
 }
@@ -30,6 +31,7 @@ pub fn confirm_dialog(props: ConfirmDialogProps, window: &Window, cx: &App) -> M
         confirm_label,
         cancel_label,
         pending,
+        body_opacity,
         on_close,
         on_confirm,
     } = props;
@@ -57,7 +59,12 @@ pub fn confirm_dialog(props: ConfirmDialogProps, window: &Window, cx: &App) -> M
                 .mb(theme_spacing(2.0))
                 .child(title),
         )
-        .child(div().mb(theme_spacing(2.5)).child(body))
+        .child(
+            div()
+                .mb(theme_spacing(2.5))
+                .opacity(body_opacity)
+                .child(body),
+        )
         .child(
             div()
                 .flex()

@@ -1,10 +1,12 @@
-use gpui::{AnyElement, App, SharedString, div, prelude::*};
-use mutualzz_ui::{Skeleton, SkeletonLength, SkeletonProps, SkeletonVariant};
+use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
+use mutualzz_ui::{PaperProps, Skeleton, SkeletonLength, SkeletonProps, SkeletonVariant};
 use mutualzz_ui_core::theme_spacing;
 
-use crate::components::post::post_card::card_paper;
+use crate::components::paper::{self, paper};
 use crate::components::skeletons::skeleton_group::{pick_name_width, pick_text_width};
 
+const CARD_RADIUS: f32 = 12.0;
+const CARD_ELEVATION_EMBOSSED: i8 = 4;
 const AVATAR_SIZE: f32 = 40.0;
 const NAME_FONT_SIZE: f32 = 15.0;
 const TIME_FONT_SIZE: f32 = 11.0;
@@ -72,6 +74,20 @@ fn action_skeleton(id: SharedString, width: f32) -> AnyElement {
             ..SkeletonProps::default()
         },
     )
+}
+
+fn card_paper(cx: &App) -> mutualzz_ui::Surface {
+    paper(
+        PaperProps {
+            elevation: paper::embossed(CARD_ELEVATION_EMBOSSED, 0),
+            ..paper::default_props()
+        },
+        cx,
+    )
+    .flex_col()
+    .w_full()
+    .overflow_hidden()
+    .rounded(px(CARD_RADIUS))
 }
 
 pub fn post_card_skeleton(index: usize, cx: &App) -> AnyElement {

@@ -26,6 +26,7 @@ pub fn delete_application_confirm(
             confirm_label: t("settings:applications.delete").into(),
             cancel_label: t("common:cancel").into(),
             pending: props.pending,
+            body_opacity: 1.0,
             on_close: props.on_close,
             on_confirm: props.on_confirm,
         },

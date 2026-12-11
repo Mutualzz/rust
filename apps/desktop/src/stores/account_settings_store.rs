@@ -1,6 +1,7 @@
 use gpui::{App, Global};
 use mutualzz_client::voice::{DEFAULT_PUSH_TO_TALK_KEY, VoiceInputMode, sensitivity_to_threshold};
 use mutualzz_client::{MessagePreferences, PrivacyPreferences};
+use mutualzz_voice::noise::NoiseQuality;
 use serde::{Deserialize, Serialize};
 
 use super::persisted;
@@ -22,6 +23,7 @@ pub struct LocalAccountSettings {
     pub voice_input_sensitivity: f32,
     pub voice_input_sensitivity_auto: bool,
     pub noise_suppression: bool,
+    pub noise_suppression_quality: NoiseQuality,
     pub microphone_volume: u32,
     pub speaker_volume: u32,
     pub push_to_talk_key: String,
@@ -34,6 +36,7 @@ impl Default for LocalAccountSettings {
             voice_input_sensitivity: DEFAULT_VOICE_INPUT_SENSITIVITY,
             voice_input_sensitivity_auto: true,
             noise_suppression: true,
+            noise_suppression_quality: NoiseQuality::Standard,
             microphone_volume: DEFAULT_VOICE_VOLUME,
             speaker_volume: DEFAULT_VOICE_VOLUME,
             push_to_talk_key: DEFAULT_PUSH_TO_TALK_KEY.to_owned(),

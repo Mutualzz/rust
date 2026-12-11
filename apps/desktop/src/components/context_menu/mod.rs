@@ -1,6 +1,7 @@
 pub mod comment_context_menu;
 pub mod editable_context_menu;
 pub mod message_context_menu;
+pub mod post_context_menu;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

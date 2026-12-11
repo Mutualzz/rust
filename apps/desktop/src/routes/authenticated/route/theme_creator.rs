@@ -257,6 +257,7 @@ impl ChatView {
                     confirm_label: t("settings:profile.editor.leaveConfirm").into(),
                     cancel_label: t("settings:profile.editor.keepEditing").into(),
                     pending: false,
+                    body_opacity: 1.0,
                     on_close: Rc::new(move |_window, cx| {
                         close_page.update(cx, |page, cx| {
                             page.confirm_leave = false;

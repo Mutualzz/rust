@@ -721,6 +721,7 @@ impl StaffChangelogs {
                     confirm_label: t("staff:changelogs.deleteTitle").into(),
                     cancel_label: t("common:cancel").into(),
                     pending: self.deleting,
+                    body_opacity: 1.0,
                     on_close: Rc::new(move |_window, cx| {
                         let _ = close_page.update(cx, |page, cx| {
                             if !page.deleting {

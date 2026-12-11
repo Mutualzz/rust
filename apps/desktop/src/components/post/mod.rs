@@ -1,4 +1,5 @@
 pub mod media_post_card;
+pub mod post_actions;
 pub mod post_card;
 pub mod post_comments;
 pub mod post_comments_panel;

@@ -5,9 +5,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, Bounds, Context, Entity, ExternalPaths, ListAlignment, ListScrollEvent, ListState,
-    Pixels, SharedString, Subscription, Window, canvas, div, list, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, ExternalPaths, ListAlignment, ListScrollEvent,
+    ListState, Pixels, Point, SharedString, Subscription, Window, canvas, div, list, prelude::*,
+    px,
 };
+use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::RestClient;
 use mutualzz_client::posts::{FeedVariant, Post};
 use mutualzz_protocol::Attachment;
@@ -15,9 +17,13 @@ use mutualzz_ui::Modal;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
+use crate::components::context_menu::ContextMenu;
+use crate::components::context_menu::message_context_menu::message_menu_elevation;
+use crate::components::context_menu::post_context_menu::post_context_menu;
 use crate::components::message::message_attachment::{AttachmentHandlers, image_viewer};
 use crate::components::modals::report_content_modal::{ReportClosed, ReportContentModal};
 use crate::components::post::media_post_card::{MediaCardState, MediaHandlers, media_post_card};
+use crate::components::post::post_actions::PostActions;
 use crate::components::post::post_card::{PostCardProps, PostHandlers, post_card};
 use crate::components::post::post_comments::{PostComments, PostCommentsEvent};
 use crate::components::post::post_comments_panel::post_comments_panel;
@@ -27,7 +33,7 @@ use crate::components::profile::editor::profile_editor_page::MessagesPatcher;
 use crate::components::skeletons::post_skeleton::post_list_skeleton;
 use crate::stores::post_store;
 
-pub const FEED_COLUMN_MAX_WIDTH: f32 = 520.0;
+pub const FEED_COLUMN_MAX_WIDTH: f32 = 600.0;
 const CARD_GAP: f32 = 12.0;
 const DEFAULT_VOLUME: f32 = 0.0;
 const VOLUME_REOPEN_GUARD: Duration = Duration::from_millis(200);
@@ -36,7 +42,6 @@ const LIST_OVERDRAW: f32 = 1200.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FeedItem {
-    Composer,
     Post(String),
     Footer,
 }
@@ -45,9 +50,14 @@ enum FeedItem {
 struct FooterState {
     loading: bool,
     fetching_more: bool,
+    empty: bool,
 }
 const COMMENTS_VISIBLE_THRESHOLD: f32 = 0.15;
 const COMPOSER_BOTTOM_SPACING: f32 = 2.5;
+const LIST_PADDING: f32 = 2.5;
+const EMPTY_ICON_SIZE: f32 = 28.0;
+const EMPTY_SPACING: f32 = 0.5;
+const EMPTY_PADDING_Y: f32 = 4.0;
 const DROP_ZONE_GROUP: &str = "post-list-drop-zone";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +89,7 @@ pub struct PostList {
     composer: Option<(Entity<PostComposer>, Subscription)>,
     report_modal: Option<(Entity<ReportContentModal>, Subscription)>,
     share_modal: Option<(Entity<SharePostModal>, Subscription)>,
+    context_menu: Entity<ContextMenu>,
 }
 
 impl PostList {
@@ -128,7 +139,38 @@ impl PostList {
             composer: None,
             report_modal: None,
             share_modal: None,
+            context_menu: ContextMenu::entity(cx),
         }
+    }
+
+    fn open_post_menu(
+        &mut self,
+        post_id: &str,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(post) = post_store::post(post_id, cx) else {
+            return;
+        };
+        let account_id = self
+            .client_state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .map(|user| user.id.clone());
+        let report_list = cx.weak_entity();
+        let report: crate::components::post::post_card::PostAction =
+            Rc::new(move |post_id, _window, cx| {
+                let _ = report_list.update(cx, |list, cx| {
+                    list.open_report("post", post_id, &t("chat:feed.report.thisPost"), cx)
+                });
+            });
+        let actions = PostActions::new(&post, account_id.as_deref(), &self.rest, report);
+        let entries = post_context_menu(actions);
+        self.context_menu.update(cx, |menu, cx| {
+            menu.show(position, message_menu_elevation(), entries, window, cx);
+        });
     }
 
     fn media_handlers(&self, cx: &mut Context<Self>) -> MediaHandlers {
@@ -207,6 +249,7 @@ impl PostList {
 
     fn handlers(&self, cx: &mut Context<Self>) -> PostHandlers {
         let share_list = cx.weak_entity();
+        let menu_list = cx.weak_entity();
         let comments_list = cx.weak_entity();
         let report_list = cx.weak_entity();
         let reveal_list = cx.weak_entity();
@@ -222,6 +265,11 @@ impl PostList {
                         Some(post_id)
                     };
                     cx.notify();
+                });
+            }),
+            open_context_menu: Rc::new(move |post_id, position, window, cx| {
+                let _ = menu_list.update(cx, |list, cx| {
+                    list.open_post_menu(&post_id, position, window, cx)
                 });
             }),
             share: Rc::new(move |post_id, _window, cx| {
@@ -337,6 +385,36 @@ fn column_item(child: AnyElement, bottom_padding: f32) -> AnyElement {
         .into_any_element()
 }
 
+fn post_list_empty(variant: FeedVariant, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let (icon, label) = match variant {
+        FeedVariant::Saved => (IconName::BookmarkSimple, t("chat:feed.empty.saved")),
+        FeedVariant::Friends => (IconName::Users, t("chat:feed.empty.posts")),
+        FeedVariant::ForYou => (IconName::Scribble, t("chat:feed.empty.posts")),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme_spacing(EMPTY_SPACING))
+        .py(theme_spacing(EMPTY_PADDING_Y))
+        .w_full()
+        .child(
+            Icon::new(icon)
+                .size(px(EMPTY_ICON_SIZE))
+                .text_color(theme.typography.colors.muted),
+        )
+        .child(
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(theme.typography.colors.secondary)
+                .text_center()
+                .child(label),
+        )
+        .into_any_element()
+}
+
 impl PostList {
     fn detail_content(
         &mut self,
@@ -410,7 +488,7 @@ impl PostList {
         let Some(position) = posts.iter().position(|post| post.id == post_id) else {
             return;
         };
-        let index = position + usize::from(self.composer.is_some());
+        let index = position;
         let Some(viewport) = self.viewport.get() else {
             return;
         };
@@ -508,11 +586,21 @@ impl PostList {
             .flex_row()
             .size_full()
             .min_h_0()
-            .child(div().flex().flex_1().min_w_0().min_h_0().child(content))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .p(theme_spacing(LIST_PADDING))
+                    .child(content),
+            )
             .children(panel)
             .children(viewer)
             .children(report)
             .children(share)
+            .child(self.context_menu.clone())
     }
 }
 
@@ -521,7 +609,7 @@ impl PostList {
         if post_count == 0 {
             return false;
         }
-        let last_index = post_count - 1 + usize::from(self.composer.is_some());
+        let last_index = post_count - 1;
         let (Some(viewport), Some(item)) = (
             self.viewport.get(),
             self.list_state.bounds_for_item(last_index),
@@ -539,6 +627,11 @@ impl PostList {
                 CARD_GAP,
             );
         }
+        if footer.empty
+            && let PostSource::Feed(variant) = &self.source
+        {
+            return post_list_empty(*variant, cx);
+        }
         div().into_any_element()
     }
 
@@ -549,13 +642,6 @@ impl PostList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.items.get(index).cloned() {
-            Some(FeedItem::Composer) => match self.composer.as_ref() {
-                Some((composer, _subscription)) => column_item(
-                    composer.clone().into_any_element(),
-                    f32::from(theme_spacing(COMPOSER_BOTTOM_SPACING)),
-                ),
-                None => div().into_any_element(),
-            },
             Some(FeedItem::Post(post_id)) => match post_store::post(&post_id, cx) {
                 Some(post) => {
                     let handlers = self.handlers(cx);
@@ -587,7 +673,8 @@ impl Render for PostList {
                             .flex_col()
                             .items_center()
                             .gap(theme_spacing(3.0))
-                            .size_full()
+                            .w_full()
+                            .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
                             .children(content)
@@ -627,13 +714,11 @@ impl Render for PostList {
         self.footer = FooterState {
             loading,
             fetching_more,
+            empty: posts.is_empty(),
         };
-        let items: Vec<FeedItem> = self
-            .composer
-            .as_ref()
-            .map(|_composer| FeedItem::Composer)
-            .into_iter()
-            .chain(posts.iter().map(|post| FeedItem::Post(post.id.clone())))
+        let items: Vec<FeedItem> = posts
+            .iter()
+            .map(|post| FeedItem::Post(post.id.clone()))
             .chain(std::iter::once(FeedItem::Footer))
             .collect();
         crate::utils::list_splice::sync_list(&self.list_state, &mut self.items, items);
@@ -650,7 +735,8 @@ impl Render for PostList {
             .relative()
             .flex()
             .flex_col()
-            .size_full()
+            .w_full()
+            .flex_1()
             .min_w_0()
             .min_h_0()
             .child(
@@ -676,13 +762,23 @@ impl Render for PostList {
                     .relative()
                     .flex()
                     .flex_col()
-                    .size_full()
+                    .w_full()
+                    .flex_1()
                     .min_h_0()
                     .on_drop(move |paths: &ExternalPaths, _window, cx| {
                         let paths = paths.paths().to_vec();
                         let _ =
                             drop_composer.update(cx, |composer, cx| composer.add_files(paths, cx));
                     })
+                    .child(
+                        div().flex().justify_center().w_full().flex_none().child(
+                            div()
+                                .w_full()
+                                .max_w(px(FEED_COLUMN_MAX_WIDTH))
+                                .pb(theme_spacing(COMPOSER_BOTTOM_SPACING))
+                                .child(composer.clone()),
+                        ),
+                    )
                     .child(list)
                     .child(crate::components::file_drop_zone::file_drop_overlay(
                         DROP_ZONE_GROUP,

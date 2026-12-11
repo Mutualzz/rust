@@ -1,4 +1,4 @@
-use gpui::{App, Window, div, prelude::*, px};
+use gpui::{App, Window, div, prelude::*};
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::RestClient;
 use mutualzz_i18n::t;
@@ -79,7 +79,7 @@ pub fn dm_channel_list(
                 .when(is_empty, |list| {
                     list.child(
                         div()
-                            .mt(px(8.0))
+                            .mt(theme_spacing(2.0))
                             .typography(TypographyLevel::BodySm)
                             .text_color(secondary)
                             .text_center()

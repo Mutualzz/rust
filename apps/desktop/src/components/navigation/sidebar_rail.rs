@@ -101,6 +101,7 @@ pub fn sidebar_rail_logo(
         .child(
             sidebar_rail_slot(group)
                 .child(sidebar_pill(
+                    "sidebar-rail-logo-pill",
                     base_pill,
                     SIDEBAR_RAIL_ITEM_SIZE,
                     hover_group,
@@ -117,92 +118,6 @@ pub fn sidebar_rail_logo(
                         .on_click(move |_event, window, cx| on_click(window, cx)),
                 )
                 .children(badge),
-        )
-        .into_any_element()
-}
-
-pub const SIDEBAR_RAIL_ICON_SIZE: f32 = 20.0;
-const ICON_ITEM_RADIUS: f32 = 15.0;
-
-pub fn sidebar_rail_scroll(id: impl Into<SharedString>) -> gpui::Stateful<Div> {
-    div()
-        .id(id.into())
-        .flex()
-        .flex_col()
-        .items_center()
-        .w_full()
-        .min_h_0()
-        .gap(theme_spacing(2.0))
-        .overflow_y_scroll()
-}
-
-pub struct RailIconItem {
-    pub id: SharedString,
-    pub label: SharedString,
-    pub icon: gpui_phosphor::IconName,
-    pub active: bool,
-    pub unread: bool,
-    pub on_click: RailClickHandler,
-}
-
-pub fn sidebar_rail_icon_item(item: RailIconItem, cx: &App) -> AnyElement {
-    let RailIconItem {
-        id,
-        label,
-        icon,
-        active,
-        unread,
-        on_click,
-    } = item;
-    let group = SharedString::from(format!("{id}-slot"));
-    let base_pill = if active {
-        PillType::Active
-    } else if unread {
-        PillType::Unread
-    } else {
-        PillType::None
-    };
-    let hover_group = (base_pill == PillType::None).then(|| group.clone());
-    let icon_color = mutualzz_ui::ActiveTheme::theme(cx)
-        .typography
-        .colors
-        .primary;
-    let aria_label = SharedString::from(label.to_string());
-    sidebar_rail_tooltip(id.clone(), label)
-        .child(
-            sidebar_rail_slot(group)
-                .child(sidebar_pill(
-                    base_pill,
-                    SIDEBAR_RAIL_ITEM_SIZE,
-                    hover_group,
-                    cx,
-                ))
-                .child(
-                    mutualzz_ui::IconButton::new(
-                        SharedString::from(format!("{id}-button")),
-                        gpui_phosphor::Icon::new(icon)
-                            .weight(gpui_phosphor::Weight::Fill)
-                            .color(icon_color),
-                        mutualzz_ui::IconButtonProps {
-                            variant: if active {
-                                mutualzz_ui_core::Variant::Soft
-                            } else {
-                                mutualzz_ui_core::Variant::Plain
-                            },
-                            color: if active {
-                                mutualzz_ui_core::Color::Primary.into()
-                            } else {
-                                crate::components::icon_button::default_props(cx).color
-                            },
-                            size: mutualzz_ui_core::SizeValue::Pixels(SIDEBAR_RAIL_ICON_SIZE),
-                            padding: px((SIDEBAR_RAIL_ITEM_SIZE - SIDEBAR_RAIL_ICON_SIZE) / 2.0),
-                            shape: mutualzz_ui_core::ShapeValue::Radius(ICON_ITEM_RADIUS),
-                            ..crate::components::icon_button::default_props(cx)
-                        },
-                    )
-                    .aria_label(aria_label)
-                    .on_click(move |_event, window, cx| on_click(window, cx)),
-                ),
         )
         .into_any_element()
 }

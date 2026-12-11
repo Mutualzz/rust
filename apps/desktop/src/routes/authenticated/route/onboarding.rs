@@ -1,6 +1,8 @@
 use super::*;
 
+use crate::components::onboarding::profile_nudge::{ProfileNudgeProps, profile_nudge};
 use crate::components::onboarding::{OnboardingClosed, OnboardingView};
+use mutualzz_client::ProfileFetch;
 
 impl ChatView {
     pub(crate) fn onboarding_visible(&self) -> bool {
@@ -73,7 +75,76 @@ impl ChatView {
             None => AppRoute::Feed(mutualzz_client::navigation::FeedTab::Explore),
         };
         self.navigate(route, window, cx);
+        self.nudge_profile_setup(cx);
+    }
+
+    fn nudge_profile_setup(&mut self, cx: &mut Context<Self>) {
+        let Some(user_id) = self
+            .state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .map(|user| user.id.clone())
+        else {
+            self.check_changelog(cx);
+            return;
+        };
+        self.profile_nudge_pending = true;
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move { rest.user_profile(&user_id).await });
+        cx.spawn(async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update(cx, |chat, cx| {
+                chat.profile_nudge_pending = false;
+                match result {
+                    Ok(ProfileFetch::Found(profile)) if !profile.configured => {
+                        chat.profile_nudge_open = true;
+                        cx.notify();
+                    }
+                    _ => chat.check_changelog(cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn close_profile_nudge(&mut self, cx: &mut Context<Self>) {
+        if !self.profile_nudge_open {
+            return;
+        }
+        self.profile_nudge_open = false;
+        cx.notify();
         self.check_changelog(cx);
+    }
+
+    pub(super) fn profile_nudge_element(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.profile_nudge_open {
+            return None;
+        }
+        let close = cx.weak_entity();
+        let customize = cx.weak_entity();
+        Some(
+            profile_nudge(
+                ProfileNudgeProps {
+                    on_close: Rc::new(move |_window, cx| {
+                        let _ = close.update(cx, |chat, cx| chat.close_profile_nudge(cx));
+                    }),
+                    on_customize: Rc::new(move |window, cx| {
+                        let _ = customize.update(cx, |chat, cx| {
+                            chat.close_profile_nudge(cx);
+                            chat.navigate(AppRoute::ProfileEditor(None), window, cx);
+                        });
+                    }),
+                },
+                window,
+                cx,
+            )
+            .into_any_element(),
+        )
     }
 
     pub(crate) fn run_onboarding_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {

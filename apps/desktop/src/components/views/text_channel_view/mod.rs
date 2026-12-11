@@ -2,9 +2,11 @@ mod dm_call;
 pub(crate) mod message;
 mod message_input;
 pub(crate) mod message_list;
+mod send_flight;
 mod typing_indicator;
 mod voice_chat;
 
+use crate::components::channel::channel_name::channel_name_plain;
 use crate::components::context_menu::ContextMenu;
 use crate::components::context_menu::message_context_menu::{
     MessageInboxState, MessageMenuTarget, message_context_menu, message_menu_elevation,
@@ -16,7 +18,9 @@ use crate::components::expression::emoji_picker::{EmojiPicker, EmojiPickerEvent,
 use crate::components::icon_button;
 use crate::components::markdown::hover_toolbar::HoverToolbar;
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
-use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
+use crate::components::markdown::markdown_renderer::{
+    MarkdownContext, MarkdownLook, markdown_renderer,
+};
 use crate::components::member_list::MemberList;
 use crate::components::message::blocked_messages_notice::BlockedMessagesNotice;
 use crate::components::message::message_attachment::{
@@ -53,8 +57,8 @@ use message::*;
 use message_input::*;
 use message_list::*;
 use mutualzz_client::markdown::{
-    MarkdownBlock, MarkdownInline, MentionKind, emoticon_conversion, is_emoji_only_message,
-    parse_markdown,
+    MarkdownBlock, MarkdownInline, MarkdownRole, MentionKind, emoticon_conversion,
+    is_emoji_only_message, parse_markdown_with_role,
 };
 use mutualzz_client::permissions::{
     PERMISSION_ADD_REACTIONS, PERMISSION_MANAGE_MESSAGES, PERMISSION_PIN_MESSAGES, has_permission,
@@ -77,6 +81,7 @@ use mutualzz_ui_core::{
     Color, OverlaySurfaceRole, Shape, ShapeValue, Size, SizeValue, SurfaceRole, TypographyColor,
     TypographyLevel, theme_spacing, with_alpha,
 };
+use send_flight::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -114,11 +119,11 @@ const COMPACT_HEADER_MARGIN_TOP: f32 = 2.0;
 const COMPACT_DENSITY_GROUP_GAP: f32 = 4.0;
 const DEFAULT_DENSITY_GROUP_GAP: f32 = 6.0;
 const SPACIOUS_DENSITY_GROUP_GAP: f32 = 14.0;
-const COMPACT_AUTHOR_PADDING_BOTTOM: f32 = 1.0;
+const COMPACT_AUTHOR_PADDING_BOTTOM: f32 = 0.25;
 const MESSAGE_INFO_PADDING_TOP: f32 = 2.0;
 const SENDING_OPACITY: f32 = 0.5;
 const EDIT_KEY_CONTEXT: &str = "MessageEdit";
-const REPLY_MARGIN_BOTTOM: f32 = 2.0;
+const REPLY_MARGIN_BOTTOM: f32 = 0.5;
 const REPLY_CONNECTOR_AREA_WIDTH: f32 = 62.0;
 const REPLY_CONNECTOR_PADDING_RIGHT: f32 = 4.0;
 const REPLY_CONNECTOR_WIDTH: f32 = 26.0;
@@ -126,13 +131,13 @@ const REPLY_CONNECTOR_HEIGHT: f32 = 14.0;
 const REPLY_CONNECTOR_BORDER: f32 = 2.0;
 const REPLY_CONNECTOR_RADIUS: f32 = 6.0;
 const REPLY_CONNECTOR_OPACITY: f32 = 0.35;
-const REPLY_CONTENT_GAP: f32 = 6.0;
+const REPLY_CONTENT_GAP: f32 = 1.5;
 const REPLY_AVATAR_SIZE: f32 = 28.0;
 const EDITED_TOOLTIP_OFFSET: f32 = 8.0;
 const HEADER_DIVIDER_ALPHA: u8 = 22;
 const HEADER_MAX_HEIGHT: f32 = 47.2;
 const HEADER_ICON_SIZE: f32 = 16.0;
-const TOPIC_DIVIDER_MARGIN: f32 = 8.0;
+const TOPIC_DIVIDER_MARGIN: f32 = 2.0;
 const GROUP_WINDOW_SECONDS: i64 = 10 * 60;
 pub(crate) const TOOLBAR_ELEVATION: i8 = 2;
 pub(crate) const TOOLBAR_ELEVATION_EMBOSSED: i8 = 5;
@@ -142,9 +147,9 @@ pub(crate) const HEADER_TOOLBAR_TOP: f32 = -36.0;
 pub(crate) const COMPACT_TOOLBAR_TOP: f32 = -16.0;
 const TOOLBAR_TOOLTIP_OFFSET: f32 = 16.0;
 const COMPOSER_ELEVATION: i8 = 1;
-const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 12.0;
-const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 14.0;
-const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 14.0;
+const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 3.0;
+const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 3.5;
+const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 3.5;
 
 fn composer_surface(role: mutualzz_ui_core::WallpaperSurfaceRole) -> PaperProps {
     if mutualzz_ui::has_wallpaper() {
@@ -169,7 +174,7 @@ const EDITOR_PADDING: f32 = 4.0;
 const DENIED_COMPOSER_OPACITY: f32 = 0.5;
 const MESSAGE_INFO_WIDTH: f32 = 62.0;
 const MESSAGE_TIME_FONT_SIZE: f32 = 12.0;
-const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 48.0;
+const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 12.0;
 const MENTION_GRADIENT_ANGLE: f32 = 135.0;
 const MENTION_HIGHLIGHT_ALPHA: u8 = 12;
 const LIST_FOOTER_HEIGHT: f32 = 30.0;
@@ -260,6 +265,8 @@ pub struct MessagePane {
     client_state: Entity<mutualzz_client::ClientState>,
     pending_jump: Option<PendingJump>,
     highlight: Option<(String, Instant)>,
+    list_glide: Option<ListGlide>,
+    send_flights: Vec<SendFlight>,
     last_typing_sent: Option<Instant>,
     adding_friend_codes: HashSet<String>,
     typing_refresh_at: Option<Instant>,
@@ -423,29 +430,43 @@ impl MessagePane {
             let role_chat = chat_view.clone();
             let role_channel_id = channel_id.clone();
             let lookup_pane = cx.weak_entity();
-            Rc::new(MarkdownInputElements::new(
-                rest.clone(),
-                Rc::new(move |user_id: &str, cx: &App| {
-                    lookup_chat
-                        .upgrade()
-                        .and_then(|chat| chat.read(cx).known_user(user_id, cx))
-                        .or_else(|| {
-                            let pane = lookup_pane.upgrade()?;
-                            pane.read(cx)
-                                .messages
-                                .messages()
-                                .iter()
-                                .filter_map(|message| message.author.as_ref())
-                                .find(|author| author.id == user_id)
-                                .cloned()
-                        })
-                }),
-                Rc::new(move |role_id: &str, cx: &App| {
-                    space_roles(&role_chat, &role_channel_id, cx)
-                        .into_iter()
-                        .find(|role| role.id == role_id)
-                }),
-            ))
+            let cosmetics_pane = cx.weak_entity();
+            let cosmetics_channel_id = channel_id.clone();
+            Rc::new(
+                MarkdownInputElements::new(
+                    rest.clone(),
+                    Rc::new(move |user_id: &str, cx: &App| {
+                        lookup_chat
+                            .upgrade()
+                            .and_then(|chat| chat.read(cx).known_user(user_id, cx))
+                            .or_else(|| {
+                                let pane = lookup_pane.upgrade()?;
+                                pane.read(cx)
+                                    .messages
+                                    .messages()
+                                    .iter()
+                                    .filter_map(|message| message.author.as_ref())
+                                    .find(|author| author.id == user_id)
+                                    .cloned()
+                            })
+                    }),
+                    Rc::new(move |role_id: &str, cx: &App| {
+                        space_roles(&role_chat, &role_channel_id, cx)
+                            .into_iter()
+                            .find(|role| role.id == role_id)
+                    }),
+                )
+                .with_member_cosmetics(Rc::new(move |user_id: &str, cx: &App| {
+                    let pane = cosmetics_pane.upgrade()?;
+                    let state = pane.read(cx).client_state.read(cx);
+                    let space_id = state
+                        .channels
+                        .get(&cosmetics_channel_id)?
+                        .space_id
+                        .clone()?;
+                    state.known_member_cosmetics(&space_id, user_id).cloned()
+                })),
+            )
         };
         let default_composer_placeholder: SharedString =
             composer_placeholder(&channel_label).into();
@@ -618,6 +639,8 @@ impl MessagePane {
             client_state: pane_client_state,
             pending_jump: None,
             highlight: None,
+            list_glide: None,
+            send_flights: Vec::new(),
             last_typing_sent: None,
             adding_friend_codes: HashSet::new(),
             typing_refresh_at: None,
@@ -843,6 +866,7 @@ impl MessagePane {
     }
 
     pub fn apply_event(&mut self, event: MessageEvent, cx: &mut Context<Self>) {
+        self.record_incoming_flight(&event);
         let Some(change) = self.messages.apply(event, self.current_user_id.as_deref()) else {
             return;
         };
@@ -1086,6 +1110,28 @@ impl MessagePane {
         }
     }
 
+    pub(crate) fn confirm_delete_message(
+        &mut self,
+        message_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane = cx.weak_entity();
+        crate::components::modals::delete_confirm::confirm_delete(
+            crate::components::modals::delete_confirm::DeleteRequest {
+                modal_id: format!("delete-message-{message_id}"),
+                title: t("chat:actions.deleteMessage").into(),
+                description: t("chat:message.deleteConfirm").into(),
+                on_confirm: Rc::new(move |_window, cx| {
+                    pane.update(cx, |pane, cx| pane.delete_message(message_id.clone(), cx))
+                        .unwrap_or_else(|_| Task::ready(false))
+                }),
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(crate) fn delete_message(
         &mut self,
         message_id: String,
@@ -1116,6 +1162,54 @@ impl MessagePane {
 }
 
 impl MessagePane {
+    fn header_markdown(
+        &self,
+        key: &str,
+        source: &str,
+        look: MarkdownLook,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let blocks = parse_markdown_with_role(source, look.role);
+        let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
+            space_roles(&self.chat_view, &self.channel_id, cx)
+        } else {
+            Vec::new()
+        };
+        let (users, member_names, member_cosmetics) = mention_users(
+            &blocks,
+            self.messages.messages(),
+            &self.client_state,
+            &self.channel_id,
+            cx,
+        );
+        markdown_renderer(
+            &blocks,
+            MarkdownContext {
+                key,
+                rest: &self.rest,
+                users: &users,
+                member_names: Some(&member_names),
+                member_cosmetics: Some(&member_cosmetics),
+                roles: &roles,
+                text_color: look.text_color,
+                font_weight: None,
+                level: look.level,
+                emoji_only: false,
+                font_scale: 1.0,
+                on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
+                    self.chat_view.clone(),
+                )),
+                block_effect: None,
+                block_fill: None,
+                line_clamp: Some(1),
+                line_height: None,
+            },
+            window,
+            cx,
+        )
+    }
+
     fn custom_reminder_element(
         &self,
         window: &mut Window,
@@ -1174,6 +1268,7 @@ impl Render for MessagePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_send_denial(cx);
         self.sync_blocked_users(cx);
+        self.advance_send_flights(window);
         if self.focus_composer_next_frame {
             self.focus_composer_next_frame = false;
             window.focus(&self.composer_input.focus_handle(cx), cx);
@@ -1286,6 +1381,34 @@ impl Render for MessagePane {
             .strip_prefix("# ")
             .map(SharedString::from)
             .unwrap_or_else(|| self.channel_label.clone());
+        let header_name_element = if is_direct_message {
+            div().child(header_name).into_any_element()
+        } else {
+            self.header_markdown(
+                "channel-header-name",
+                &header_name,
+                MarkdownLook {
+                    role: MarkdownRole::Label,
+                    level: Some(TypographyLevel::LabelSm),
+                    text_color: cx.theme().typography.colors.primary,
+                },
+                window,
+                cx,
+            )
+        };
+        let topic_element = self.channel_topic.clone().map(|topic| {
+            self.header_markdown(
+                "channel-header-topic",
+                &topic,
+                MarkdownLook {
+                    role: MarkdownRole::Channel,
+                    level: Some(TypographyLevel::BodyMd),
+                    text_color: cx.theme().typography.colors.primary,
+                },
+                window,
+                cx,
+            )
+        });
         let member_list_visible = self
             .chat_view
             .upgrade()
@@ -1368,15 +1491,17 @@ impl Render for MessagePane {
                 .child(error.clone())
                 .into_any_element(),
             LoadState::Loaded => {
-                let list_ring =
-                    self.message_list_focus.is_focused(window) && self.focused_message_id.is_none();
+                let list_ring = self.message_list_focus.is_focused(window)
+                    && self.focused_message_id.is_none()
+                    && window.last_input_was_keyboard();
                 let primary = colors.primary;
                 let list_channel_name = self
                     .client_state
                     .read(cx)
                     .channels
                     .get(&self.channel_id)
-                    .and_then(|channel| channel.name.clone())
+                    .and_then(|channel| channel.name.as_deref())
+                    .map(channel_name_plain)
                     .unwrap_or_default();
                 div()
                     .id("message-list")
@@ -1394,10 +1519,24 @@ impl Render for MessagePane {
                     .on_key_down(cx.listener(|pane, event: &gpui::KeyDownEvent, window, cx| {
                         pane.handle_list_key(event, window, cx)
                     }))
-                    .child(
+                    .child(if self.messages.messages().is_empty() {
+                        div()
+                            .id("message-list-empty")
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .justify_end()
+                            .overflow_y_scroll()
+                            .when(!self.messages.has_more_history(), |column| {
+                                column.child(self.list_welcome(window, cx))
+                            })
+                            .child(div().flex_none().h(px(LIST_FOOTER_HEIGHT)))
+                            .into_any_element()
+                    } else {
                         list(self.list_state.clone(), cx.processor(Self::render_message))
-                            .size_full(),
-                    )
+                            .size_full()
+                            .into_any_element()
+                    })
                     .when(list_ring, |container| {
                         container.child(div().absolute().inset_0().border_2().border_color(primary))
                     })
@@ -1466,9 +1605,10 @@ impl Render for MessagePane {
                                     ))
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .typography(TypographyLevel::LabelSm)
                                             .font_weight(gpui::FontWeight::BOLD)
-                                            .child(header_name),
+                                            .child(header_name_element),
                                     ),
                             )
                             .child(
@@ -1478,7 +1618,7 @@ impl Render for MessagePane {
                                     .flex_1()
                                     .items_center()
                                     .min_w_0()
-                                    .when_some(self.channel_topic.clone(), |topic_row, topic| {
+                                    .when_some(topic_element, |topic_row, topic| {
                                         topic_row
                                             .child(
                                                 divider(
@@ -1488,16 +1628,9 @@ impl Render for MessagePane {
                                                     },
                                                     cx,
                                                 )
-                                                .mx(px(TOPIC_DIVIDER_MARGIN)),
+                                                .mx(theme_spacing(TOPIC_DIVIDER_MARGIN)),
                                             )
-                                            .child(
-                                                div()
-                                                    .min_w_0()
-                                                    .whitespace_nowrap()
-                                                    .overflow_hidden()
-                                                    .text_ellipsis()
-                                                    .child(topic),
-                                            )
+                                            .child(div().flex_1().min_w_0().child(topic))
                                     }),
                             ),
                     )
@@ -1567,9 +1700,9 @@ impl Render for MessagePane {
                             .border_b_0()
                             .rounded_none()
                             .when(mutualzz_ui::has_wallpaper(), |pane| {
-                                pane.pl(px(WALLPAPER_CONTENT_PADDING_LEFT))
-                                    .pr(px(WALLPAPER_CONTENT_PADDING_RIGHT))
-                                    .pb(px(WALLPAPER_CONTENT_PADDING_BOTTOM))
+                                pane.pl(theme_spacing(WALLPAPER_CONTENT_PADDING_LEFT))
+                                    .pr(theme_spacing(WALLPAPER_CONTENT_PADDING_RIGHT))
+                                    .pb(theme_spacing(WALLPAPER_CONTENT_PADDING_BOTTOM))
                             })
                             .flex_col()
                             .flex_1()
@@ -1902,22 +2035,38 @@ mod tests {
     #[test]
     fn typing_text_matches_electron_strings() {
         let names = ["ann", "bo", "cy"];
-        let render = |count: usize| {
-            typing_segments(count).map(|segments| {
+        let custom_texts = ["cooking", "drawing"];
+        let render_with = |count: usize, has_custom: &[bool]| {
+            typing_segments(count, has_custom).map(|segments| {
                 segments
                     .into_iter()
                     .map(|segment| match segment {
                         TypingSegment::Name(index) => names[index].to_owned(),
+                        TypingSegment::CustomText(index) => custom_texts[index].to_owned(),
                         TypingSegment::Text(text) => text,
                     })
                     .collect::<String>()
             })
         };
+        let render = |count: usize| render_with(count, &[]);
         assert_eq!(render(0), None);
         assert_eq!(render(1).as_deref(), Some("ann is typing…"));
         assert_eq!(render(2).as_deref(), Some("ann and bo are typing…"));
         assert_eq!(
             render(3).as_deref(),
+            Some("ann, bo, and others are typing…")
+        );
+        assert_eq!(render_with(1, &[true]).as_deref(), Some("ann is cooking…"));
+        assert_eq!(
+            render_with(2, &[false, true]).as_deref(),
+            Some("ann is typing, bo is drawing…")
+        );
+        assert_eq!(
+            render_with(2, &[true, true]).as_deref(),
+            Some("ann is cooking, bo is drawing…")
+        );
+        assert_eq!(
+            render_with(3, &[true, true]).as_deref(),
             Some("ann, bo, and others are typing…")
         );
     }

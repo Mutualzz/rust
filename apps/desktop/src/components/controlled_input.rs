@@ -34,6 +34,7 @@ pub struct ControlledInput {
     end_decorator: Option<AnyElement>,
     on_change: Option<ChangeHandler>,
     emoji_rest: Option<mutualzz_client::RestClient>,
+    max_length: Option<usize>,
 }
 
 impl ControlledInput {
@@ -48,7 +49,13 @@ impl ControlledInput {
             end_decorator: None,
             on_change: None,
             emoji_rest: None,
+            max_length: None,
         }
+    }
+
+    pub fn max_length(mut self, max_length: usize) -> Self {
+        self.max_length = Some(max_length);
+        self
     }
 
     pub fn emoji_autocomplete(mut self, rest: mutualzz_client::RestClient) -> Self {
@@ -94,9 +101,14 @@ impl RenderOnce for ControlledInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let atoms = self.atoms.clone();
         let emoji_rest = self.emoji_rest.clone();
+        let max_length = self.max_length;
         let state = window.use_keyed_state(self.id.clone(), cx, move |window, cx| {
             let input = cx.new(|cx| {
                 let input = InputState::new(cx);
+                let input = match max_length {
+                    Some(max_length) => input.with_max_length(max_length),
+                    None => input,
+                };
                 match atoms {
                     Some(atoms) => input.with_atoms(atoms),
                     None => input,

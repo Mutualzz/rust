@@ -315,7 +315,8 @@ pub fn media_post_card(
     let muted = theme.typography.colors.muted;
     let header = post_feed_header(&props, cx);
     let actions = post_feed_actions(&props, cx);
-    let content = post_markdown(post, props.rest, Some(TypographyLevel::BodySm), window, cx);
+    let content = post_markdown(post, props.rest, None, window, cx);
+    let hashtags = post_hashtags(post, window, cx);
     let media = &post.attachments;
     let active = state.active_index.min(media.len().saturating_sub(1));
     let active_video_key = media
@@ -370,7 +371,7 @@ pub fn media_post_card(
     let wheel_select = handlers.select.clone();
     let wheel_post_id = post.id.clone();
     let media_count = media.len();
-    card_paper(cx)
+    card_paper(&props, cx)
         .child(
             div()
                 .flex()
@@ -418,7 +419,7 @@ pub fn media_post_card(
                         .children(dots)
                         .children(volume),
                 )
-                .children(post_hashtags(post, cx))
+                .children(hashtags)
                 .child(actions),
         )
         .into_any_element()

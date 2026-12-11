@@ -18,6 +18,7 @@ pub const DM_HEADER_HEIGHT: f32 = 47.2;
 const DM_AVATAR_SIZE: f32 = 36.0;
 const ACTION_GAP: f32 = 10.0;
 const CIRCLE_RADIUS: f32 = 9999.0;
+const CALL_DIVIDER_ALPHA: u8 = 28;
 
 pub type DmHeaderAction = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type DmCallAction = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -159,6 +160,7 @@ pub fn dm_channel_header(
 ) -> impl IntoElement {
     let call_status = call.status();
     let muted = cx.theme().typography.colors.muted;
+    let call_divider = mutualzz_ui_core::with_alpha(cx.theme().colors.neutral, CALL_DIVIDER_ALPHA);
     div()
         .flex()
         .flex_row()
@@ -168,6 +170,9 @@ pub fn dm_channel_header(
         .flex_none()
         .px(theme_spacing(2.5))
         .h(px(DM_HEADER_HEIGHT))
+        .when(call.call_active, |header| {
+            header.border_b_1().border_color(call_divider)
+        })
         .child(
             div()
                 .flex()

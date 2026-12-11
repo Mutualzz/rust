@@ -10,6 +10,7 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 
 use super::call_join_controls::BAR_RADIUS;
 use super::{CallControlsData, chat_click};
+use crate::components::call::camera_menu_button::camera_menu_button;
 use crate::components::channel::channel_list::{VoiceClock, now_millis};
 use crate::components::icon_button;
 use crate::components::paper::{self, embossed, paper};
@@ -163,22 +164,36 @@ pub fn call_controls(
         )
         .color(data.deafened, Color::Danger)
         .render(chat, |chat, cx| chat.toggle_voice_deafen(cx), cx),
-        Control::new(
-            "call-camera",
-            if data.camera_on {
-                "chat:voice.controls.disableCamera"
-            } else {
-                "chat:voice.controls.enableCamera"
-            },
-            ControlIcon::Phosphor(if data.camera_on {
-                IconName::VideoCamera
-            } else {
-                IconName::VideoCameraSlash
-            }),
-        )
-        .color(data.camera_on, Color::Success)
-        .render(chat, |chat, cx| chat.toggle_camera(cx), cx),
     ];
+    let camera = Control::new(
+        "call-camera",
+        if data.camera_on {
+            "chat:voice.controls.disableCamera"
+        } else {
+            "chat:voice.controls.enableCamera"
+        },
+        ControlIcon::Phosphor(if data.camera_on {
+            IconName::VideoCamera
+        } else {
+            IconName::VideoCameraSlash
+        }),
+    )
+    .color(data.camera_on, Color::Success)
+    .render(chat, |chat, cx| chat.toggle_camera(cx), cx);
+    buttons.push(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(camera)
+            .children(camera_menu_button(
+                "call-camera-menu",
+                Variant::Plain,
+                ChatView::camera_menu_opener(chat.clone()),
+                cx,
+            ))
+            .into_any_element(),
+    );
     let mut share = Control::new(
         "call-screen-share",
         if data.sharing {

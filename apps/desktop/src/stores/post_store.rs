@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use gpui::{App, Global};
+use gpui::{App, Global, Task};
 use gpui_tokio::Tokio;
 use mutualzz_client::RestClient;
 use mutualzz_client::post_comments::{COMMENTS_PAGE_SIZE, PostCommentList, oldest_comment_id};
@@ -272,21 +272,21 @@ pub fn update_schedule(
     .detach();
 }
 
-pub fn delete(post_id: &str, rest: &RestClient, cx: &mut App) {
+pub fn delete(post_id: &str, rest: &RestClient, cx: &mut App) -> Task<bool> {
     let rest = rest.clone();
     let id = post_id.to_owned();
     let request_id = id.clone();
     let request = Tokio::spawn_result(cx, async move { rest.delete_post(&request_id).await });
     cx.spawn(async move |cx| {
         if request.await.is_err() {
-            return;
+            return false;
         }
         cx.update(|cx| {
             cx.global_mut::<PostStore>().posts.remove(&id);
             cx.refresh_windows();
         });
+        true
     })
-    .detach();
 }
 
 #[derive(Default, Clone, Copy)]
@@ -436,7 +436,12 @@ pub fn add_comment(
     })
 }
 
-pub fn delete_comment(post_id: &str, comment_id: &str, rest: &RestClient, cx: &mut App) {
+pub fn delete_comment(
+    post_id: &str,
+    comment_id: &str,
+    rest: &RestClient,
+    cx: &mut App,
+) -> Task<bool> {
     let rest = rest.clone();
     let id = post_id.to_owned();
     let target = comment_id.to_owned();
@@ -447,7 +452,7 @@ pub fn delete_comment(post_id: &str, comment_id: &str, rest: &RestClient, cx: &m
     });
     cx.spawn(async move |cx| {
         if request.await.is_err() {
-            return;
+            return false;
         }
         cx.update(|cx| {
             if let Some(entry) = cx.global_mut::<PostStore>().comments.get_mut(&id) {
@@ -455,8 +460,8 @@ pub fn delete_comment(post_id: &str, comment_id: &str, rest: &RestClient, cx: &m
             }
             cx.refresh_windows();
         });
+        true
     })
-    .detach();
 }
 
 #[derive(serde::Deserialize)]

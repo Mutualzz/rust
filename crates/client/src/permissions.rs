@@ -143,6 +143,7 @@ mod tests {
             deny,
             mentionable: false,
             hoist: false,
+            ..Role::default()
         }
     }
 

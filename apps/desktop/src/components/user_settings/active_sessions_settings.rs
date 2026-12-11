@@ -80,7 +80,13 @@ impl ActiveSessionsState {
                             cx,
                         );
                     }
-                    Err(error) => toast(SettingsToast::Error(error.to_string()), cx),
+                    Err(error) => toast(
+                        SettingsToast::Error(mutualzz_client::format_rest_error(
+                            &error,
+                            &t("settings:account.sessionRevokeError"),
+                        )),
+                        cx,
+                    ),
                 }
                 cx.notify();
             });
@@ -109,7 +115,13 @@ impl ActiveSessionsState {
                             cx,
                         );
                     }
-                    Err(error) => toast(SettingsToast::Error(error.to_string()), cx),
+                    Err(error) => toast(
+                        SettingsToast::Error(mutualzz_client::format_rest_error(
+                            &error,
+                            &t("settings:account.otherSessionsRevokeError"),
+                        )),
+                        cx,
+                    ),
                 }
                 cx.notify();
             });

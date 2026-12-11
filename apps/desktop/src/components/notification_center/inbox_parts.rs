@@ -177,6 +177,7 @@ pub struct InboxCardProps {
     pub id: SharedString,
     pub icon: AnyElement,
     pub title: String,
+    pub title_node: Option<AnyElement>,
     pub subtitle: Option<String>,
     pub actions: Vec<AnyElement>,
     pub on_open: Option<InboxAction>,
@@ -191,6 +192,7 @@ pub fn inbox_card(props: InboxCardProps, cx: &App) -> AnyElement {
         id,
         icon,
         title,
+        title_node,
         subtitle,
         actions,
         on_open,
@@ -233,8 +235,12 @@ pub fn inbox_card(props: InboxCardProps, cx: &App) -> AnyElement {
                             div()
                                 .typography(TypographyLevel::LabelSm)
                                 .font_weight(FontWeight::BOLD)
-                                .truncate()
-                                .child(title),
+                                .min_w_0()
+                                .when(title_node.is_none(), |title_text| title_text.truncate())
+                                .map(|title_text| match title_node {
+                                    Some(node) => title_text.child(node),
+                                    None => title_text.child(title),
+                                }),
                         )
                         .children(subtitle.map(|subtitle| {
                             div()

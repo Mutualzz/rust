@@ -106,7 +106,13 @@ impl ChatView {
         cx.spawn(async move |chat, cx| {
             if let Err(error) = request.await {
                 let _ = chat.update(cx, |_chat, cx| {
-                    crate::components::toast::show_error(mutualzz_client::rest_message(&error), cx);
+                    crate::components::toast::show_error(
+                        mutualzz_client::format_rest_error(
+                            &error,
+                            &t("space:channels.failedMoveMember"),
+                        ),
+                        cx,
+                    );
                 });
             }
         })

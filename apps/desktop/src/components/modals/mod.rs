@@ -7,6 +7,7 @@ pub mod confirm_dialog;
 pub mod custom_reminder_modal;
 pub mod delete_account;
 pub mod delete_application_confirm;
+pub mod delete_confirm;
 pub mod disconnect_connection_confirm;
 pub mod edit_scheduled_message_modal;
 pub mod email_change;

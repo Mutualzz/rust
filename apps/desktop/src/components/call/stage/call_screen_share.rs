@@ -63,6 +63,11 @@ pub fn call_screen_share(
                 ..crate::components::button::default_props()
             },
         )
+        .aria_label(format!(
+            "{}: {}",
+            t("chat:voice.watchStream"),
+            tile.display_name
+        ))
         .on_click(chat_click(&data.chat, move |chat, _window, cx| {
             chat.watch_screen_share(&user_id, WatchSource::CallStage(channel_id.clone()), cx)
         }))

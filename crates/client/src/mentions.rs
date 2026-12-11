@@ -21,7 +21,7 @@ pub fn mention_query(text: &str, cursor: usize) -> Option<MentionQuery> {
     let before = &text[..cursor];
     for (index, character) in before.char_indices().rev() {
         if character == '@' {
-            if before[..index].ends_with('<') {
+            if before[..index].ends_with('<') || crate::markdown::is_escaped_at(text, index) {
                 return None;
             }
             return Some(MentionQuery {

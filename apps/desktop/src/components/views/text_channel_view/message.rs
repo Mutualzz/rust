@@ -3,6 +3,36 @@ use crate::components::user::user_display_name::{UserDisplayNameProps, user_disp
 use mutualzz_i18n::{t, t_args};
 
 impl MessagePane {
+    pub(super) fn author_cosmetics(
+        &self,
+        message: &Message,
+        cx: &App,
+    ) -> Option<mutualzz_protocol::EquippedCosmetics> {
+        message
+            .member
+            .as_ref()
+            .and_then(|member| member.equipped_cosmetics.clone())
+            .or_else(|| {
+                let author_id = message.author_id.as_deref()?;
+                let state = self.client_state.read(cx);
+                let space_id = state.channels.get(&message.channel_id)?.space_id.clone()?;
+                state.known_member_cosmetics(&space_id, author_id).cloned()
+            })
+    }
+
+    pub(super) fn author_member_avatar(&self, message: &Message, cx: &App) -> Option<String> {
+        let author_id = message.author_id.as_deref()?;
+        let state = self.client_state.read(cx);
+        let space_id = state
+            .channels
+            .get(&message.channel_id)?
+            .space_id
+            .as_deref()?;
+        state
+            .known_member_avatar(space_id, author_id)
+            .map(str::to_owned)
+    }
+
     pub(super) fn resolve_author(&self, message: &Message, cx: &App) -> Option<User> {
         let cached = message.author_id.as_deref().and_then(|author_id| {
             self.chat_view
@@ -24,6 +54,7 @@ impl MessagePane {
     pub(super) fn coded_link_elements(
         &self,
         message: &Message,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let Some(links) = message.coded_links.as_ref() else {
@@ -82,6 +113,7 @@ impl MessagePane {
                             });
                         }),
                     },
+                    window,
                     cx,
                 )
             })
@@ -206,7 +238,7 @@ impl MessagePane {
         };
         let reveal_all_spoilers = account_settings_store::messages(cx).reveal_all_spoilers;
         let embed_elements = self.embed_elements(message, reveal_all_spoilers, window, cx);
-        let coded_link_elements = self.coded_link_elements(message, cx);
+        let coded_link_elements = self.coded_link_elements(message, window, cx);
         let attachment_elements: Vec<AnyElement> = message
             .attachments
             .iter()
@@ -232,6 +264,7 @@ impl MessagePane {
         let queued_status = self.messages.queued_status(&message.id).cloned();
         let is_sent = queued_status.is_none();
         let is_sending = queued_status == Some(QueuedMessageStatus::Sending);
+        let flight_text_probe = self.send_flight_text_probe(message);
         let is_failed = matches!(queued_status, Some(QueuedMessageStatus::Failed(_)));
         let sticker_elements: Vec<AnyElement> = message
             .expressions
@@ -256,15 +289,25 @@ impl MessagePane {
             Some(content.as_str()),
             message.coded_links.as_ref().map_or(0, Vec::len),
         );
-        let markdown_element =
-            (!is_editing && !content.is_empty() && !hide_invite_url).then(|| {
+        let trimmed_content = content.trim();
+        let is_only_gif_url = message
+            .embeds
+            .as_ref()
+            .is_some_and(|embeds| embeds.iter().any(|embed| embed.embed_type == "gifv"))
+            && !trimmed_content.contains(' ')
+            && crate::components::post::post_card::is_gif_url(trimmed_content);
+        let markdown_element = (!is_editing
+            && !content.is_empty()
+            && !hide_invite_url
+            && !is_only_gif_url)
+            .then(|| {
                 let blocks = markdown_blocks_for(&mut self.markdown_cache, &message.id, &content);
                 let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
                     space_roles(&self.chat_view, &self.channel_id, cx)
                 } else {
                     Vec::new()
                 };
-                let (users, member_names) = mention_users(
+                let (users, member_names, member_cosmetics) = mention_users(
                     &blocks,
                     self.messages.messages(),
                     &self.client_state,
@@ -277,6 +320,7 @@ impl MessagePane {
                         line_clamp: None,
                         line_height: None,
                         block_effect: None,
+                        block_fill: None,
                         on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
                             self.chat_view.clone(),
                         )),
@@ -284,12 +328,14 @@ impl MessagePane {
                         rest: &self.rest,
                         users: &users,
                         member_names: Some(&member_names),
+                        member_cosmetics: Some(&member_cosmetics),
                         roles: &roles,
                         text_color: if is_failed {
                             colors.danger
                         } else {
                             text_colors.primary
                         },
+                        font_weight: None,
                         level: None,
                         emoji_only: is_emoji_only_message(&content),
                         font_scale: account_settings_store::messages(cx).chat_font_scale,
@@ -315,7 +361,7 @@ impl MessagePane {
                     .user_select_none()
                     .typography(TypographyLevel::BodyXs)
                     .text_color(text_colors.muted)
-                    .child("(edited)"),
+                    .child(t("chat:message.edited")),
             )
         });
         let show_reactions = is_sent
@@ -327,19 +373,41 @@ impl MessagePane {
             let message_id = toggle_message_id.clone();
             let _ = toggle_pane.update(cx, |pane, cx| pane.toggle_reaction(message_id, emoji, cx));
         });
-        let author_name = message
-            .member
+        let author_hidden = message
+            .author
             .as_ref()
-            .and_then(|member| member.nickname.clone())
-            .filter(|nickname| !nickname.is_empty())
-            .or_else(|| {
-                message
-                    .author
-                    .as_ref()
-                    .map(|author| author.display_name().to_owned())
-            })
-            .unwrap_or_else(|| t("chat:unknown").to_owned());
+            .is_none_or(|author| is_system_author(author) && !is_system_message(message));
+        let author_name = if author_hidden {
+            t("chat:unknown").to_owned()
+        } else {
+            message
+                .member
+                .as_ref()
+                .and_then(|member| member.nickname.clone())
+                .filter(|nickname| !nickname.is_empty())
+                .or_else(|| {
+                    message
+                        .author
+                        .as_ref()
+                        .map(|author| author.display_name().to_owned())
+                })
+                .unwrap_or_else(|| t("chat:unknown").to_owned())
+        };
+        let author_pronouns = message
+            .author
+            .as_ref()
+            .filter(|_author| !author_hidden)
+            .and_then(|author| author.pronouns.clone())
+            .filter(|pronouns| !pronouns.is_empty());
         let show_role_colors = account_settings_store::messages(cx).show_role_colors_in_messages;
+        let (author_highest_role, author_icon_role) = self
+            .chat_view
+            .upgrade()
+            .map(|chat| {
+                chat.read(cx)
+                    .author_roles(&self.channel_id, message.member.as_ref(), cx)
+            })
+            .unwrap_or_default();
         let role_color = show_role_colors
             .then(|| {
                 self.chat_view.upgrade().and_then(|chat| {
@@ -348,13 +416,18 @@ impl MessagePane {
                 })
             })
             .flatten();
+        let author_accent_color = message.author.as_ref().and_then(|author| {
+            self.client_state
+                .read(cx)
+                .users
+                .get(&author.id)
+                .and_then(|user| user.accent_color.clone())
+                .or_else(|| author.accent_color.clone())
+        });
         let author_color = mutualzz_client::message_author_color(
-            show_role_colors,
+            show_role_colors && !author_hidden,
             role_color.as_deref(),
-            message
-                .author
-                .as_ref()
-                .and_then(|author| author.accent_color.as_deref()),
+            author_accent_color.as_deref(),
         )
         .and_then(|color| mutualzz_ui_core::parse_color(&color))
         .unwrap_or(text_colors.primary);
@@ -371,7 +444,37 @@ impl MessagePane {
                         .and_then(|user| user.display_name_style.clone())
                         .or_else(|| author.display_name_style.clone())
                 })
-            });
+            })
+            .filter(|_style| !author_hidden);
+        let author_style = if author_hidden {
+            None
+        } else {
+            mutualzz_client::with_role_name_style(
+                show_role_colors
+                    .then(|| {
+                        author_highest_role
+                            .as_ref()
+                            .map(mutualzz_client::role_name_style)
+                    })
+                    .flatten(),
+                author_style,
+                author_highest_role
+                    .as_ref()
+                    .is_some_and(mutualzz_client::role_overrides_member_style),
+            )
+        };
+        let mut author_role_icon = if author_hidden {
+            None
+        } else {
+            crate::components::role::role_icon::role_icon(
+                author_icon_role.as_ref(),
+                crate::components::role::role_icon::RoleIconProps::new(
+                    format!("author-role-icon-{}", message.id),
+                    px(TypographyLevel::BodyMd.style().font_size * 1.25),
+                ),
+                cx,
+            )
+        };
         let author_id = message.author.as_ref().map(|author| author.id.clone());
         let mut author_label = Some(user_display_name(
             UserDisplayNameProps {
@@ -393,7 +496,7 @@ impl MessagePane {
         let visual_header = is_header && !compact;
         let popout_opener =
             crate::routes::authenticated::profile_popout_opener(self.chat_view.clone());
-        let popout_author = message.author.clone();
+        let popout_author = message.author.clone().filter(|_author| !author_hidden);
         let popout_name = author_name.clone();
         let popout_wrap = move |id: SharedString, element: AnyElement| -> AnyElement {
             match popout_author.clone() {
@@ -419,14 +522,21 @@ impl MessagePane {
                 None => element,
             }
         };
+        let author_cosmetics = self.author_cosmetics(message, cx);
+        let author_member_avatar = self.author_member_avatar(message, cx);
         let header_avatar = visual_header.then(|| {
             let hover_message_id = message.id.clone();
             let is_hovered = self.hovered_avatar_message_id.as_deref() == Some(message.id.as_str());
-            avatar::user_avatar(
+            avatar::user_avatar_with_cosmetics(
                 message.author.as_ref(),
                 &self.rest,
                 avatar::AVATAR_SIZE_LARGE,
                 is_hovered,
+                avatar::AvatarCosmetics {
+                    member: author_cosmetics.as_ref(),
+                    member_avatar: author_member_avatar.as_deref(),
+                    ..avatar::AvatarCosmetics::default()
+                },
                 cx,
             )
             .id(SharedString::from(format!("avatar-{}", message.id)))
@@ -505,6 +615,10 @@ impl MessagePane {
             .and_then(|replied| replied.author_id.as_ref())
             .is_some_and(|author_id| self.blocked_user_ids.contains(author_id));
         let replied_author = replied_source.and_then(|replied| self.resolve_author(replied, cx));
+        let replied_cosmetics =
+            replied_source.and_then(|replied| self.author_cosmetics(replied, cx));
+        let replied_member_avatar =
+            replied_source.and_then(|replied| self.author_member_avatar(replied, cx));
         let reply_preview = (message.message_type == MESSAGE_TYPE_REPLY).then(|| {
             let replied_message = message
                 .replied_to_id
@@ -521,17 +635,36 @@ impl MessagePane {
             let reply_content = match replied_message {
                 Some(replied) => {
                     let replied_content = replied.content.clone().unwrap_or_default();
-                    let blocks = markdown_blocks_for(
+                    let reply_role_icon = self
+                        .chat_view
+                        .upgrade()
+                        .and_then(|chat| {
+                            chat.read(cx)
+                                .author_roles(&self.channel_id, replied.member.as_ref(), cx)
+                                .1
+                        })
+                        .and_then(|role| {
+                            crate::components::role::role_icon::role_icon(
+                                Some(&role),
+                                crate::components::role::role_icon::RoleIconProps::new(
+                                    format!("reply-role-icon-{}", message.id),
+                                    px(TypographyLevel::BodyXs.style().font_size * 1.1),
+                                ),
+                                cx,
+                            )
+                        });
+                    let blocks = markdown_blocks_for_role(
                         &mut self.markdown_cache,
-                        &replied.id,
+                        &format!("reply-{}", replied.id),
                         &replied_content,
+                        MarkdownRole::Preview,
                     );
                     let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
                         space_roles(&self.chat_view, &self.channel_id, cx)
                     } else {
                         Vec::new()
                     };
-                    let (users, member_names) = mention_users(
+                    let (users, member_names, member_cosmetics) = mention_users(
                         &blocks,
                         self.messages.messages(),
                         &self.client_state,
@@ -541,9 +674,10 @@ impl MessagePane {
                     let markdown = markdown_renderer(
                         &blocks,
                         MarkdownContext {
-                            line_clamp: None,
+                            line_clamp: Some(1),
                             line_height: None,
                             block_effect: None,
+                            block_fill: None,
                             on_open_profile: Some(
                                 crate::routes::authenticated::profile_popout_opener(
                                     self.chat_view.clone(),
@@ -553,10 +687,12 @@ impl MessagePane {
                             rest: &self.rest,
                             users: &users,
                             member_names: Some(&member_names),
+                            member_cosmetics: Some(&member_cosmetics),
                             roles: &roles,
                             text_color: muted,
+                            font_weight: None,
                             level: Some(TypographyLevel::BodyXs),
-                            emoji_only: is_emoji_only_message(&replied_content),
+                            emoji_only: false,
                             font_scale: 1.0,
                         },
                         window,
@@ -566,17 +702,22 @@ impl MessagePane {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(REPLY_CONTENT_GAP))
+                        .gap(theme_spacing(REPLY_CONTENT_GAP))
                         .flex_1()
                         .min_w_0()
                         .overflow_hidden()
                         .cursor_pointer()
                         .when(!compact, |reply| {
-                            reply.child(avatar::user_avatar(
+                            reply.child(avatar::user_avatar_with_cosmetics(
                                 replied_author.as_ref(),
                                 &self.rest,
                                 REPLY_AVATAR_SIZE,
                                 false,
+                                avatar::AvatarCosmetics {
+                                    member: replied_cosmetics.as_ref(),
+                                    member_avatar: replied_member_avatar.as_deref(),
+                                    ..avatar::AvatarCosmetics::default()
+                                },
                                 cx,
                             ))
                         })
@@ -585,32 +726,39 @@ impl MessagePane {
                                 .flex()
                                 .flex_none()
                                 .items_center()
+                                .gap(theme_spacing(0.5))
                                 .typography(TypographyLevel::BodyXs)
                                 .text_color(muted)
                                 .child(match replied_author.as_ref() {
-                                    Some(author) => user_display_name(
-                                        UserDisplayNameProps {
-                                            id: SharedString::from(format!(
-                                                "reply-author-{}",
-                                                message.id
-                                            )),
-                                            text: author.display_name(),
-                                            user_id: Some(&author.id),
-                                            style: replied_member_style
-                                                .as_ref()
-                                                .or(author.display_name_style.as_ref()),
-                                            fallback_color: None,
-                                        },
-                                        div,
-                                        window,
-                                        cx,
-                                    ),
-                                    None => t("chat:unknown").into_any_element(),
-                                }),
+                                    Some(author)
+                                        if !is_system_author(author)
+                                            || is_system_message(replied) =>
+                                    {
+                                        user_display_name(
+                                            UserDisplayNameProps {
+                                                id: SharedString::from(format!(
+                                                    "reply-author-{}",
+                                                    message.id
+                                                )),
+                                                text: author.display_name(),
+                                                user_id: Some(&author.id),
+                                                style: replied_member_style
+                                                    .as_ref()
+                                                    .or(author.display_name_style.as_ref()),
+                                                fallback_color: None,
+                                            },
+                                            div,
+                                            window,
+                                            cx,
+                                        )
+                                    }
+                                    _ => t("chat:unknown").into_any_element(),
+                                })
+                                .children(reply_role_icon),
                         )
                         .child(div().flex_1().min_w_0().overflow_hidden().child(markdown))
                 }
-                None => div().flex().flex_1().min_w_0().cursor_pointer().child(
+                None => div().flex().flex_1().min_w_0().child(
                     div()
                         .typography(TypographyLevel::BodyXs)
                         .text_color(muted)
@@ -628,7 +776,7 @@ impl MessagePane {
                 .flex()
                 .flex_row()
                 .items_center()
-                .mb(px(REPLY_MARGIN_BOTTOM))
+                .mb(theme_spacing(REPLY_MARGIN_BOTTOM))
                 .when_some(jump_target, |section, target| {
                     section.on_click(cx.listener(move |pane, _event, _window, cx| {
                         pane.jump_to_message(target.clone(), cx);
@@ -804,7 +952,11 @@ impl MessagePane {
                                                 "compact-time-{message_id}"
                                             )),
                                             TooltipProps {
-                                                placement: TooltipPlacement::Left,
+                                                placement: if message.edited {
+                                                    TooltipPlacement::Top
+                                                } else {
+                                                    TooltipPlacement::Left
+                                                },
                                                 ..crate::components::tooltip::props(
                                                     full_timestamp(&message.created_at),
                                                 )
@@ -825,31 +977,38 @@ impl MessagePane {
                             .justify_center()
                             .flex_1()
                             .min_w_0()
-                            .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                            .pr(theme_spacing(MESSAGE_CONTENT_PADDING_RIGHT))
                             .when(is_header && compact, |content| {
                                 content.child(
                                     div()
                                         .flex()
                                         .flex_row()
                                         .flex_none()
-                                        .pb(px(COMPACT_AUTHOR_PADDING_BOTTOM))
+                                        .items_baseline()
+                                        .pb(theme_spacing(COMPACT_AUTHOR_PADDING_BOTTOM))
                                         .child(popout_wrap(
                                             SharedString::from(format!(
                                                 "compact-author-trigger-{message_id}"
                                             )),
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "compact-author-{message_id}"
-                                                )))
-                                                .cursor_pointer()
-                                                .text_color(author_color)
-                                                .hover(|style| style.underline())
-                                                .child(
-                                                    author_label
-                                                        .take()
-                                                        .unwrap_or_else(|| div().into_any_element()),
-                                                )
-                                                .into_any_element(),
+                                            message_author_row(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "compact-author-{message_id}"
+                                                    )))
+                                                    .when(!author_hidden, |name| {
+                                                        name.cursor_pointer()
+                                                            .hover(|style| style.underline())
+                                                    })
+                                                    .text_color(author_color)
+                                                    .child(
+                                                        author_label
+                                                            .take()
+                                                            .unwrap_or_else(|| div().into_any_element()),
+                                                    ),
+                                                author_role_icon.take(),
+                                                author_pronouns.as_deref(),
+                                                text_colors.muted,
+                                            ),
                                         )),
                                 )
                             })
@@ -866,19 +1025,25 @@ impl MessagePane {
                                             SharedString::from(format!(
                                                 "author-trigger-{message_id}"
                                             )),
-                                            div()
-                                                .id(SharedString::from(format!(
-                                                    "author-{message_id}"
-                                                )))
-                                                .cursor_pointer()
-                                                .text_color(author_color)
-                                                .hover(|style| style.underline())
-                                                .child(
-                                                    author_label
-                                                        .take()
-                                                        .unwrap_or_else(|| div().into_any_element()),
-                                                )
-                                                .into_any_element(),
+                                            message_author_row(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "author-{message_id}"
+                                                    )))
+                                                    .when(!author_hidden, |name| {
+                                                        name.cursor_pointer()
+                                                            .hover(|style| style.underline())
+                                                    })
+                                                    .text_color(author_color)
+                                                    .child(
+                                                        author_label
+                                                            .take()
+                                                            .unwrap_or_else(|| div().into_any_element()),
+                                                    ),
+                                                author_role_icon.take(),
+                                                author_pronouns.as_deref(),
+                                                text_colors.muted,
+                                            ),
                                         ))
                                         .child(
                                             div()
@@ -933,6 +1098,15 @@ impl MessagePane {
                                         .items_center()
                                         .gap(theme_spacing(1.25))
                                         .when(is_sending, |row| row.opacity(SENDING_OPACITY))
+                                        .when_some(flight_text_probe, |row, probe| {
+                                            row.on_children_prepainted(
+                                                move |children_bounds, _window, _cx| {
+                                                    if let Some(bounds) = children_bounds.first() {
+                                                        probe.set(Some(bounds.origin.y));
+                                                    }
+                                                },
+                                            )
+                                        })
                                         .child(markdown)
                                         .children(edited_marker),
                                 )
@@ -1105,12 +1279,15 @@ impl MessagePane {
                                     &t("chat:actions.delete"),
                                     IconName::Trash,
                                     Some(ButtonColor::from(Color::Danger)),
-                                    cx.listener(move |pane, _event, _window, cx| {
+                                    cx.listener(move |pane, _event, window, cx| {
                                         if is_failed {
                                             pane.remove_queued(&delete_message_id, cx);
                                         } else {
-                                            pane.delete_message(delete_message_id.clone(), cx)
-                                                .detach();
+                                            pane.confirm_delete_message(
+                                                delete_message_id.clone(),
+                                                window,
+                                                cx,
+                                            );
                                         }
                                     }),
                                     cx,
@@ -1123,12 +1300,31 @@ impl MessagePane {
         self.row_frame(index, Some(message_row.into_any_element()), window, cx)
     }
 
+    pub(super) fn list_welcome(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let dm_data = self
+            .chat_view
+            .upgrade()
+            .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx));
+        match dm_data {
+            Some(data) => dm_end_message(&data, cx).into_any_element(),
+            None => {
+                let channel_name = self
+                    .channel_label
+                    .strip_prefix("# ")
+                    .unwrap_or(&self.channel_label)
+                    .to_owned();
+                space_end_message(&channel_name, self.can_read_history(cx), window, cx)
+                    .into_any_element()
+            }
+        }
+    }
+
     pub(super) fn row_frame(
         &mut self,
         index: usize,
         row: Option<AnyElement>,
         window: &mut Window,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let blocked_run = self.messages.blocked_run(index, &self.blocked_user_ids);
         let starts_blocked_run = blocked_run.is_some_and(|run| run.start == index);
@@ -1155,21 +1351,9 @@ impl MessagePane {
         let is_last = index + 1 == messages.len();
         let show_welcome = index == 0 && !self.messages.has_more_history();
         let show_history_skeleton = index == 0 && self.messages.has_more_history();
-        let dm_data = show_welcome
-            .then(|| {
-                self.chat_view
-                    .upgrade()
-                    .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx))
-            })
-            .flatten();
         let separator_label = show_date_separator
             .then(|| date_separator_label(&message.created_at, Local::now().date_naive()))
             .flatten();
-        let channel_name = self
-            .channel_label
-            .strip_prefix("# ")
-            .unwrap_or(&self.channel_label)
-            .to_owned();
         let keyboard_focusable = matches!(
             message.message_type,
             MESSAGE_TYPE_DEFAULT | MESSAGE_TYPE_REPLY
@@ -1179,6 +1363,7 @@ impl MessagePane {
             is_focused_message && self.focus_visible && self.message_list_focus.is_focused(window);
         let focus_bounds = is_focused_message.then(|| self.focused_message_bounds.clone());
         let focus_message_id = message.id.clone();
+        let flight_index = self.send_flight_index(message);
         let primary = cx.theme().colors.primary;
         let row = row.map(|row| {
             div()
@@ -1216,7 +1401,7 @@ impl MessagePane {
                 })
                 .into_any_element()
         });
-        div()
+        let column = div()
             .w_full()
             .flex()
             .flex_col()
@@ -1228,12 +1413,8 @@ impl MessagePane {
                     ),
                 )
             })
-            .when(show_welcome, |column| match &dm_data {
-                Some(data) => column.child(dm_end_message(data, cx).into_any_element()),
-                None => column.child(
-                    space_end_message(&channel_name, self.can_read_history(cx), cx)
-                        .into_any_element(),
-                ),
+            .when(show_welcome, |column| {
+                column.child(self.list_welcome(window, cx))
             })
             .when_some(separator_label, |column, label| {
                 column.child(message_date_separator(label, cx))
@@ -1252,7 +1433,8 @@ impl MessagePane {
             .when(is_last, |column| {
                 column.child(div().h(px(LIST_FOOTER_HEIGHT)))
             })
-            .into_any_element()
+            .into_any_element();
+        self.wrap_send_flight(flight_index, column)
     }
 
     fn blocked_notice_row(
@@ -1332,7 +1514,7 @@ impl MessagePane {
                 } else {
                     Vec::new()
                 };
-                let (users, member_names) = mention_users(
+                let (users, member_names, member_cosmetics) = mention_users(
                     &blocks,
                     self.messages.messages(),
                     &self.client_state,
@@ -1343,6 +1525,7 @@ impl MessagePane {
                     &blocks,
                     MarkdownContext {
                         block_effect: None,
+                        block_fill: None,
                         on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
                             self.chat_view.clone(),
                         )),
@@ -1350,8 +1533,10 @@ impl MessagePane {
                         rest: &self.rest,
                         users: &users,
                         member_names: Some(&member_names),
+                        member_cosmetics: Some(&member_cosmetics),
                         roles: &roles,
                         text_color: text_colors.primary,
+                        font_weight: None,
                         level: None,
                         emoji_only: is_emoji_only_message(&content),
                         font_scale: account_settings_store::messages(cx).chat_font_scale,
@@ -1363,11 +1548,16 @@ impl MessagePane {
                 )
             });
             (
-                avatar::user_avatar(
+                avatar::user_avatar_with_cosmetics(
                     message.author.as_ref(),
                     &self.rest,
                     avatar::AVATAR_SIZE_LARGE,
                     false,
+                    avatar::AvatarCosmetics {
+                        member: self.author_cosmetics(message, cx).as_ref(),
+                        member_avatar: self.author_member_avatar(message, cx).as_deref(),
+                        ..avatar::AvatarCosmetics::default()
+                    },
                     cx,
                 )
                 .into_any_element(),
@@ -1449,7 +1639,7 @@ fn system_message_row(
                 .justify_center()
                 .flex_1()
                 .min_w_0()
-                .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                .pr(theme_spacing(MESSAGE_CONTENT_PADDING_RIGHT))
                 .child(content),
         )
         .into_any_element()
@@ -1582,12 +1772,21 @@ pub(super) fn markdown_blocks_for(
     message_id: &str,
     content: &str,
 ) -> Rc<Vec<MarkdownBlock>> {
+    markdown_blocks_for_role(cache, message_id, content, MarkdownRole::Chat)
+}
+
+pub(super) fn markdown_blocks_for_role(
+    cache: &mut HashMap<String, CachedMarkdown>,
+    message_id: &str,
+    content: &str,
+    role: MarkdownRole,
+) -> Rc<Vec<MarkdownBlock>> {
     if let Some((cached_content, blocks)) = cache.get(message_id)
         && cached_content == content
     {
         return blocks.clone();
     }
-    let blocks = Rc::new(parse_markdown(content));
+    let blocks = Rc::new(parse_markdown_with_role(content, role));
     cache.insert(message_id.to_owned(), (content.to_owned(), blocks.clone()));
     blocks
 }
@@ -1626,19 +1825,26 @@ pub(super) fn mentioned_user_ids(blocks: &[MarkdownBlock]) -> Vec<String> {
     ids
 }
 
+pub(super) type MentionUsers = (
+    HashMap<String, User>,
+    HashMap<String, String>,
+    HashMap<String, mutualzz_protocol::EquippedCosmetics>,
+);
+
 pub(super) fn mention_users(
     blocks: &[MarkdownBlock],
     messages: &[Message],
     client_state: &Entity<mutualzz_client::ClientState>,
     channel_id: &str,
     cx: &mut App,
-) -> (HashMap<String, User>, HashMap<String, String>) {
+) -> MentionUsers {
     {
         let ids = mentioned_user_ids(blocks);
         let mut users = HashMap::new();
         let mut member_names = HashMap::new();
+        let mut member_cosmetics = HashMap::new();
         if ids.is_empty() {
-            return (users, member_names);
+            return (users, member_names, member_cosmetics);
         }
         let state = client_state.read(cx);
         let space_id = state
@@ -1708,6 +1914,17 @@ pub(super) fn mention_users(
             if let Some(nickname) = nickname {
                 member_names.insert(id.clone(), nickname);
             }
+            let cosmetics = space_id
+                .as_deref()
+                .and_then(|space_id| state.known_member_cosmetics(space_id, id).cloned())
+                .or_else(|| {
+                    author_message
+                        .and_then(|message| message.member.as_ref())
+                        .and_then(|member| member.equipped_cosmetics.clone())
+                });
+            if let Some(cosmetics) = cosmetics {
+                member_cosmetics.insert(id.clone(), cosmetics);
+            }
             let member_style = space_id
                 .as_deref()
                 .and_then(|space_id| state.known_member_name_style(space_id, id).cloned())
@@ -1729,11 +1946,47 @@ pub(super) fn mention_users(
         if let (Some(space_id), false) = (space_id, missing.is_empty()) {
             crate::stores::member_search::request_members(client_state, &space_id, missing, cx);
         }
-        (users, member_names)
+        (users, member_names, member_cosmetics)
     }
 }
 
 const EPHEMERAL_ICON_SIZE: f32 = 14.0;
+
+fn message_author_row(
+    name: impl IntoElement,
+    role_icon: Option<AnyElement>,
+    pronouns: Option<&str>,
+    muted: gpui::Hsla,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(theme_spacing(0.75))
+        .min_w_0()
+        .child(name)
+        .children(role_icon)
+        .when_some(pronouns, |row, pronouns| {
+            row.child(
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .text_color(muted)
+                    .child("·"),
+            )
+            .child(
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .text_color(muted)
+                    .child(pronouns.to_owned()),
+            )
+        })
+        .into_any_element()
+}
+
+fn is_system_author(author: &mutualzz_protocol::User) -> bool {
+    author.id == mutualzz_protocol::SYSTEM_USER_ID
+        || author.username.trim().eq_ignore_ascii_case("asmodeus")
+}
 
 pub(super) fn is_system_message(message: &Message) -> bool {
     message.message_type != MESSAGE_TYPE_DEFAULT && message.message_type != MESSAGE_TYPE_REPLY
@@ -1776,8 +2029,8 @@ const PENDING_IMAGE_RADIUS: f32 = 6.0;
 const PENDING_IMAGE_OPACITY: f32 = 0.5;
 const PENDING_CARD_RADIUS: f32 = 8.0;
 const PENDING_CARD_MIN_WIDTH: f32 = 180.0;
-const PENDING_CARD_PADDING_X: f32 = 10.0;
-const PENDING_CARD_PADDING_Y: f32 = 7.0;
+const PENDING_CARD_PADDING_X: f32 = 2.5;
+const PENDING_CARD_PADDING_Y: f32 = 1.75;
 const PENDING_ICON_BOX: f32 = 30.0;
 const PENDING_ICON_RADIUS: f32 = 6.0;
 const PENDING_ICON_SIZE: f32 = 15.0;
@@ -1785,7 +2038,7 @@ const PENDING_ICON_BACKGROUND_ALPHA: f32 = 34.0 / 255.0;
 const PENDING_TRACK_ALPHA: f32 = 136.0 / 255.0;
 const PENDING_BAR_HEIGHT: f32 = 3.0;
 const PENDING_BAR_RADIUS: f32 = 2.0;
-const PENDING_BAR_MARGIN_TOP: f32 = 6.0;
+const PENDING_BAR_MARGIN_TOP: f32 = 1.5;
 
 fn pending_progress_fill(progress: u8, primary: Hsla) -> gpui::Div {
     div()
@@ -1864,8 +2117,8 @@ fn pending_attachments_element(
                     .rounded(px(PENDING_CARD_RADIUS))
                     .border_1()
                     .border_color(surface)
-                    .px(px(PENDING_CARD_PADDING_X))
-                    .py(px(PENDING_CARD_PADDING_Y))
+                    .px(theme_spacing(PENDING_CARD_PADDING_X))
+                    .py(theme_spacing(PENDING_CARD_PADDING_Y))
                     .overflow_hidden()
                     .child(
                         div()
@@ -1920,7 +2173,7 @@ fn pending_attachments_element(
                     )
                     .child(
                         div()
-                            .mt(px(PENDING_BAR_MARGIN_TOP))
+                            .mt(theme_spacing(PENDING_BAR_MARGIN_TOP))
                             .h(px(PENDING_BAR_HEIGHT))
                             .rounded(px(PENDING_BAR_RADIUS))
                             .bg(surface)

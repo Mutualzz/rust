@@ -155,6 +155,7 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
                             confirm_label: title.into(),
                             cancel_label: t("common:cancel").into(),
                             pending: *pending,
+                            body_opacity: 1.0,
                             on_close: on_close.clone(),
                             on_confirm: Rc::new(|_window, cx| confirm_delete(cx)),
                         },

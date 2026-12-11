@@ -57,9 +57,9 @@ pub fn comment_context_menu(
     if target.can_delete {
         let delete_id = target.comment_id;
         danger_group.push(ContextMenuEntry::Item(
-            ContextItem::new(t("chat:feed.actions.deleteComment"), move |_window, cx| {
+            ContextItem::new(t("chat:feed.actions.deleteComment"), move |window, cx| {
                 let _ = comments.update(cx, |comments, cx| {
-                    comments.delete_comment(&delete_id, cx);
+                    comments.delete_comment(&delete_id, window, cx);
                 });
             })
             .color(Color::Danger)

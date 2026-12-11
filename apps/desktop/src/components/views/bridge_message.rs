@@ -29,21 +29,21 @@ use crate::stores::account_settings_store;
 
 const MESSAGE_INFO_WIDTH: f32 = 62.0;
 const MESSAGE_INFO_PADDING_TOP: f32 = 2.0;
-const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 48.0;
+const MESSAGE_CONTENT_PADDING_RIGHT: f32 = 12.0;
 const MESSAGE_TIME_FONT_SIZE: f32 = 12.0;
 const SENDING_OPACITY: f32 = 0.5;
 const EVENT_ICON_SIZE: f32 = 18.0;
 const EVENT_AVATAR_SIZE: f32 = 20.0;
 const SOURCE_BADGE_SIZE: f32 = 18.0;
 const SOURCE_BADGE_RADIUS: f32 = 4.0;
-const SOURCE_BADGE_MARGIN: f32 = 6.0;
+const SOURCE_BADGE_MARGIN: f32 = 1.5;
 const SOURCE_BADGE_ICON_SIZE: f32 = 12.0;
 const SOURCE_BADGE_ALPHA: u8 = 18;
-const STATUS_PADDING_LEFT: f32 = 6.0;
+const STATUS_PADDING_LEFT: f32 = 1.5;
 const NAME_WEIGHT: f32 = 600.0;
 const ADVANCEMENT_CARD_MAX_WIDTH: f32 = 420.0;
-const ADVANCEMENT_CARD_PADDING_X: f32 = 12.0;
-const ADVANCEMENT_CARD_PADDING_Y: f32 = 8.0;
+const ADVANCEMENT_CARD_PADDING_X: f32 = 3.0;
+const ADVANCEMENT_CARD_PADDING_Y: f32 = 2.0;
 const ADVANCEMENT_CARD_RADIUS: f32 = 6.0;
 const ADVANCEMENT_CARD_BORDER: f32 = 3.0;
 const ADVANCEMENT_CARD_ALPHA: u8 = 8;
@@ -124,7 +124,7 @@ fn source_badge(entry: &BridgeFeedEntry, cx: &App) -> AnyElement {
             .items_center()
             .justify_center()
             .self_center()
-            .mx(px(SOURCE_BADGE_MARGIN))
+            .mx(theme_spacing(SOURCE_BADGE_MARGIN))
             .size(px(SOURCE_BADGE_SIZE))
             .rounded(px(SOURCE_BADGE_RADIUS))
             .text_color(color)
@@ -414,8 +414,8 @@ fn advancement_card(
                         .items_center()
                         .gap(theme_spacing(1.5))
                         .max_w(px(ADVANCEMENT_CARD_MAX_WIDTH))
-                        .px(px(ADVANCEMENT_CARD_PADDING_X))
-                        .py(px(ADVANCEMENT_CARD_PADDING_Y))
+                        .px(theme_spacing(ADVANCEMENT_CARD_PADDING_X))
+                        .py(theme_spacing(ADVANCEMENT_CARD_PADDING_Y))
                         .rounded(px(ADVANCEMENT_CARD_RADIUS))
                         .border_l(px(ADVANCEMENT_CARD_BORDER))
                         .border_color(color)
@@ -487,17 +487,20 @@ pub fn bridge_message(
                 rest: context.rest,
                 users: context.users,
                 member_names: None,
+                member_cosmetics: None,
                 roles: &[],
                 text_color: if entry.failed {
                     danger
                 } else {
                     text_colors.primary
                 },
+                font_weight: None,
                 level: None,
                 emoji_only: false,
                 font_scale: account_settings_store::messages(cx).chat_font_scale,
                 on_open_profile: None,
                 block_effect: None,
+                block_fill: None,
                 line_clamp: None,
                 line_height: None,
             },
@@ -507,7 +510,7 @@ pub fn bridge_message(
     });
     let status_label = |key: &str| {
         div()
-            .pl(px(STATUS_PADDING_LEFT))
+            .pl(theme_spacing(STATUS_PADDING_LEFT))
             .typography(TypographyLevel::BodyXs)
             .text_color(text_colors.muted)
             .child(t(key))
@@ -544,7 +547,7 @@ pub fn bridge_message(
                         .justify_center()
                         .flex_1()
                         .min_w_0()
-                        .pr(px(MESSAGE_CONTENT_PADDING_RIGHT))
+                        .pr(theme_spacing(MESSAGE_CONTENT_PADDING_RIGHT))
                         .when(header, |column| {
                             column.child(
                                 div()

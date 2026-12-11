@@ -7,7 +7,7 @@ const CARET_SIZE: f32 = 12.0;
 
 pub fn list_section_header(
     id: impl Into<SharedString>,
-    name: impl Into<SharedString>,
+    name: impl IntoElement,
     open: bool,
     on_toggle: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
@@ -19,11 +19,7 @@ pub fn list_section_header(
         .items_center()
         .justify_between()
         .cursor_pointer()
-        .child(
-            div()
-                .typography(TypographyLevel::LabelXs)
-                .child(name.into()),
-        )
+        .child(div().typography(TypographyLevel::LabelXs).child(name))
         .child(icon_slot(
             CARET_SIZE,
             Icon::new(if open {
