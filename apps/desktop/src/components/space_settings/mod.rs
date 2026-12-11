@@ -6,6 +6,7 @@ mod partner;
 mod profile;
 pub mod role_add_members;
 mod role_edit;
+mod role_icon_picker;
 pub mod role_members;
 mod role_preview;
 mod role_row;
@@ -101,6 +102,12 @@ pub struct SpaceSettingsModal {
     role_draft: Option<mutualzz_client::roles::RoleDraft>,
     role_base: Option<mutualzz_client::roles::RoleDraft>,
     role_name: Entity<InputState>,
+    role_name_addons: crate::components::channel::channel_name::ChannelTextAddons,
+    role_icon_change: Option<role_icon_picker::RoleIconChange>,
+    role_icon_picker: Option<(
+        Entity<crate::components::expression::emoji_picker::EmojiPicker>,
+        Subscription,
+    )>,
     role_permission_search: Entity<InputState>,
     role_member_search: Entity<InputState>,
     role_member_query: String,
@@ -205,7 +212,21 @@ impl SpaceSettingsModal {
         };
         let role_search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:roles.searchPlaceholder")));
-        let role_name = cx.new(InputState::new);
+        let role_name = crate::components::channel::channel_name::channel_name_input(&rest, "", cx);
+        let role_name_addons = crate::components::channel::channel_name::ChannelTextAddons::new(
+            crate::components::channel::channel_name::ChannelTextAddonsOptions {
+                id: "space-role-name",
+                input: &role_name,
+                rest: &rest,
+                space_id: None,
+                channel_id: None,
+                mentions: false,
+                timestamp_picker: false,
+                label_formatting: true,
+                style_formatting: false,
+            },
+            cx,
+        );
         let role_permission_search = cx.new(|cx| {
             InputState::new(cx).with_placeholder(t("space:roles.permissions.searchPlaceholder"))
         });
@@ -318,6 +339,9 @@ impl SpaceSettingsModal {
             role_draft: None,
             role_base: None,
             role_name,
+            role_name_addons,
+            role_icon_change: None,
+            role_icon_picker: None,
             role_permission_search,
             role_member_search,
             role_member_query: String::new(),
@@ -517,5 +541,6 @@ impl Render for SpaceSettingsModal {
             .child(frame)
             .child(self.description_emojis.clone())
             .child(self.description_toolbar.clone())
+            .children(self.role_name_addons.overlays())
     }
 }

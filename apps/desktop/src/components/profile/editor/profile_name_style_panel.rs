@@ -47,6 +47,7 @@ const EFFECT_RADIUS: f32 = 8.0;
 const EFFECT_PREVIEW_SIZE: f32 = 18.0;
 const PREVIEW_RADIUS: f32 = 8.0;
 const DEFAULT_COLOR: &str = "#ffffff";
+const DISABLED_OPACITY: f32 = 0.6;
 
 #[derive(IntoElement)]
 struct NamePreview {
@@ -83,53 +84,78 @@ impl RenderOnce for NamePreview {
     }
 }
 
+pub type NameStyleChange = Rc<dyn Fn(Option<DisplayNameStyle>, &mut App)>;
+
+pub struct NameStylePanelProps {
+    pub id: SharedString,
+    pub value: Option<DisplayNameStyle>,
+    pub on_change: NameStyleChange,
+    pub display_name: String,
+    pub owner_id: Option<String>,
+    pub opened_at: Instant,
+    pub rest: mutualzz_client::RestClient,
+    pub show_font: bool,
+    pub disabled: bool,
+}
+
 fn update_style(
-    state: &Entity<ProfileEditorState>,
+    value: &Option<DisplayNameStyle>,
+    on_change: &NameStyleChange,
     cx: &mut App,
     patch: impl FnOnce(&mut DisplayNameStyle),
 ) {
-    state.update(cx, |state, cx| {
-        state.update_draft(cx, |draft| {
-            let mut next = draft.display_name_style.clone().unwrap_or_default();
-            patch(&mut next);
-            let empty = |value: &Option<String>| value.as_deref().is_none_or(str::is_empty);
-            draft.display_name_style = (!(empty(&next.color)
-                && empty(&next.font)
-                && empty(&next.effect)
-                && empty(&next.effect_color)))
-            .then_some(next);
-        });
-    });
+    let mut next = value.clone().unwrap_or_default();
+    patch(&mut next);
+    let empty = |value: &Option<String>| value.as_deref().is_none_or(str::is_empty);
+    let next = (!(empty(&next.color)
+        && empty(&next.font)
+        && empty(&next.effect)
+        && empty(&next.effect_color)))
+    .then_some(next);
+    on_change(next, cx);
+}
+
+struct ColorFieldProps<'a> {
+    id: SharedString,
+    label: &'a str,
+    hint: &'a str,
+    current: Option<String>,
+    allow_gradient: bool,
+    apply: fn(&mut DisplayNameStyle, Option<String>),
 }
 
 fn color_field(
-    state: &Entity<ProfileEditorState>,
-    id: &'static str,
-    label: &str,
-    hint: &str,
-    value: Option<String>,
-    apply: fn(&mut DisplayNameStyle, Option<String>),
+    field: ColorFieldProps,
+    value: &Option<DisplayNameStyle>,
+    on_change: &NameStyleChange,
     cx: &App,
 ) -> AnyElement {
-    let reset_state = state.clone();
-    let change_state = state.clone();
-    let on_reset: Option<InspectorAction> = value
+    let apply = field.apply;
+    let reset_value = value.clone();
+    let reset_change = on_change.clone();
+    let change_value = value.clone();
+    let change_change = on_change.clone();
+    let on_reset: Option<InspectorAction> = field
+        .current
         .as_deref()
-        .is_some_and(|value| !value.is_empty())
+        .is_some_and(|current| !current.is_empty())
         .then(|| {
             Rc::new(move |_window: &mut Window, cx: &mut App| {
-                update_style(&reset_state, cx, |style| apply(style, None))
+                update_style(&reset_value, &reset_change, cx, |style| apply(style, None))
             }) as InspectorAction
         });
     profile_inspector_field(
-        InspectorField::new(id, label).hint(hint).on_reset(on_reset),
+        InspectorField::new(field.id.clone(), field.label)
+            .hint(field.hint)
+            .on_reset(on_reset),
         Some(
             InputColor::new(
-                SharedString::from(format!("{id}-input")),
-                value.unwrap_or_else(|| DEFAULT_COLOR.to_owned()),
+                SharedString::from(format!("{}-input", field.id)),
+                field.current.unwrap_or_else(|| DEFAULT_COLOR.to_owned()),
                 InputColorProps {
                     size: SizeValue::Size(Size::Sm),
                     full_width: true,
+                    allow_gradient: field.allow_gradient,
                     ..InputColorProps::default()
                 },
             )
@@ -138,7 +164,9 @@ fn color_field(
                     return;
                 }
                 let color = color.to_string();
-                update_style(&change_state, cx, |style| apply(style, Some(color)));
+                update_style(&change_value, &change_change, cx, |style| {
+                    apply(style, Some(color))
+                });
             })
             .into_any_element(),
         ),
@@ -152,17 +180,46 @@ pub fn profile_name_style_panel(
     cx: &App,
 ) -> AnyElement {
     let snapshot = state.read(cx);
-    let rest = snapshot.rest().clone();
-    let opened_at = snapshot.opened_at;
     let account = snapshot
         .client_state
         .as_ref()
         .and_then(|client_state| client_state.read(cx).current_user.clone());
-    let owner_id = account.as_ref().map(|account| account.id.clone());
-    let display_name = account
-        .as_ref()
-        .map(|account| account.display_name().to_owned())
-        .unwrap_or_default();
+    let change_state = state.clone();
+    name_style_panel(
+        NameStylePanelProps {
+            id: "name-style".into(),
+            value,
+            on_change: Rc::new(move |next, cx| {
+                change_state.update(cx, |state, cx| {
+                    state.update_draft(cx, |draft| draft.display_name_style = next);
+                });
+            }),
+            display_name: account
+                .as_ref()
+                .map(|account| account.display_name().to_owned())
+                .unwrap_or_default(),
+            owner_id: account.as_ref().map(|account| account.id.clone()),
+            opened_at: snapshot.opened_at,
+            rest: snapshot.rest().clone(),
+            show_font: true,
+            disabled: false,
+        },
+        cx,
+    )
+}
+
+pub fn name_style_panel(props: NameStylePanelProps, cx: &App) -> AnyElement {
+    let NameStylePanelProps {
+        id,
+        value,
+        on_change,
+        display_name,
+        owner_id,
+        opened_at,
+        rest,
+        show_font,
+        disabled,
+    } = props;
     let name_font = value
         .as_ref()
         .and_then(|style| style.font.as_deref())
@@ -179,8 +236,6 @@ pub fn profile_name_style_panel(
     let theme = cx.theme();
     let primary = theme.colors.primary;
     let neutral = theme.colors.neutral;
-    let font_state = state.clone();
-    let reset_effect_state = state.clone();
 
     let effect_buttons: Vec<AnyElement> = EFFECTS
         .iter()
@@ -192,9 +247,10 @@ pub fn profile_name_style_panel(
             };
             let mut preview_style = value.clone().unwrap_or_default();
             preview_style.effect = (option != "none").then(|| option.to_owned());
-            let click_state = state.clone();
+            let click_value = value.clone();
+            let click_change = on_change.clone();
             div()
-                .id(SharedString::from(format!("name-effect-{option}")))
+                .id(SharedString::from(format!("{id}-effect-{option}")))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -206,7 +262,7 @@ pub fn profile_name_style_panel(
                 .border(px(if selected { 2.0 } else { 1.0 }))
                 .border_color(if selected { primary } else { neutral })
                 .on_click(move |_event, _window, cx| {
-                    update_style(&click_state, cx, |style| {
+                    update_style(&click_value, &click_change, cx, |style| {
                         style.effect = (option != "none").then(|| option.to_owned())
                     });
                 })
@@ -240,16 +296,24 @@ pub fn profile_name_style_panel(
                 .children((0..filler).map(|_| div().flex_1())),
         );
     }
+    let reset_effect_value = value.clone();
+    let reset_effect_change = on_change.clone();
     let on_reset_effect: Option<InspectorAction> = effect.is_some().then(|| {
         Rc::new(move |_window: &mut Window, cx: &mut App| {
-            update_style(&reset_effect_state, cx, |style| style.effect = None)
+            update_style(&reset_effect_value, &reset_effect_change, cx, |style| {
+                style.effect = None
+            })
         }) as InspectorAction
     });
+    let font_value = value.clone();
+    let font_change = on_change.clone();
 
     div()
+        .relative()
         .flex()
         .flex_col()
         .gap(theme_spacing(2.0))
+        .when(disabled, |panel| panel.opacity(DISABLED_OPACITY))
         .child(
             paper(
                 PaperProps {
@@ -272,32 +336,38 @@ pub fn profile_name_style_panel(
                 opened_at,
             }),
         )
-        .child(CompactFontPicker {
-            id: "name-style-font".into(),
-            label: t("settings:profile.inspector.appearance.nameFont").into(),
-            description: Some(
-                t("settings:profile.inspector.appearance.nameFontDescription").into(),
-            ),
-            owner_id: owner_id.clone(),
-            value: value.as_ref().and_then(|style| style.font.clone()),
-            allow_clear: true,
-            rest,
-            on_change: Rc::new(move |font, _window, cx| {
-                update_style(&font_state, cx, |style| style.font = font);
-            }),
+        .when(show_font, |panel| {
+            panel.child(CompactFontPicker {
+                id: SharedString::from(format!("{id}-font")),
+                label: t("settings:profile.inspector.appearance.nameFont").into(),
+                description: Some(
+                    t("settings:profile.inspector.appearance.nameFontDescription").into(),
+                ),
+                owner_id: owner_id.clone(),
+                value: value.as_ref().and_then(|style| style.font.clone()),
+                allow_clear: true,
+                rest,
+                on_change: Rc::new(move |font, _window, cx| {
+                    update_style(&font_value, &font_change, cx, |style| style.font = font);
+                }),
+            })
         })
         .child(color_field(
-            state,
-            "name-style-color",
-            &t("settings:profile.inspector.appearance.nameColor"),
-            &t("settings:profile.inspector.appearance.nameColorDescription"),
-            value.as_ref().and_then(|style| style.color.clone()),
-            |style, color| style.color = color,
+            ColorFieldProps {
+                id: SharedString::from(format!("{id}-color")),
+                label: &t("settings:profile.inspector.appearance.nameColor"),
+                hint: &t("settings:profile.inspector.appearance.nameColorDescription"),
+                current: value.as_ref().and_then(|style| style.color.clone()),
+                allow_gradient: true,
+                apply: |style, color| style.color = color,
+            },
+            &value,
+            &on_change,
             cx,
         ))
         .child(profile_inspector_field(
             InspectorField::new(
-                "name-style-effect",
+                SharedString::from(format!("{id}-effect")),
                 t("settings:profile.inspector.appearance.nameEffect"),
             )
             .on_reset(on_reset_effect),
@@ -313,14 +383,27 @@ pub fn profile_name_style_panel(
         ))
         .when(show_effect_color, |panel| {
             panel.child(color_field(
-                state,
-                "name-style-effect-color",
-                &t("settings:profile.inspector.appearance.effectColor"),
-                &t("settings:profile.inspector.appearance.effectColorDescription"),
-                value.as_ref().and_then(|style| style.effect_color.clone()),
-                |style, color| style.effect_color = color,
+                ColorFieldProps {
+                    id: SharedString::from(format!("{id}-effect-color")),
+                    label: &t("settings:profile.inspector.appearance.effectColor"),
+                    hint: &t("settings:profile.inspector.appearance.effectColorDescription"),
+                    current: value.as_ref().and_then(|style| style.effect_color.clone()),
+                    allow_gradient: false,
+                    apply: |style, color| style.effect_color = color,
+                },
+                &value,
+                &on_change,
                 cx,
             ))
+        })
+        .when(disabled, |panel| {
+            panel.child(
+                div()
+                    .id(SharedString::from(format!("{id}-disabled")))
+                    .absolute()
+                    .inset_0()
+                    .occlude(),
+            )
         })
         .into_any_element()
 }

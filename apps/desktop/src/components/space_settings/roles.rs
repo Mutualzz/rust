@@ -194,6 +194,8 @@ impl SpaceSettingsModal {
             };
         self.role_base = role.as_ref().map(RoleDraft::from_role);
         self.role_draft = self.role_base.clone();
+        self.role_icon_change = None;
+        self.role_icon_picker = None;
         self.role_member_query = String::new();
         self.role_member_search_task = None;
         self.settings

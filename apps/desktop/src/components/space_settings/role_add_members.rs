@@ -16,7 +16,7 @@ use mutualzz_ui::{
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, dynamic_elevation, theme_spacing};
 
 use crate::components::paper::{self, paper};
-use crate::components::user::user_avatar::user_avatar;
+use crate::components::user::user_avatar::{AvatarCosmetics, user_avatar_with_cosmetics};
 
 pub const MAX_BULK_MEMBERS: usize = 30;
 const MODAL_WIDTH_FRACTION: f32 = 0.35;
@@ -91,7 +91,7 @@ impl SpaceRoleAddMembersModal {
             .find(|space| space.id == self.space_id)
             .and_then(|space| space.roles.as_ref())
             .and_then(|roles| roles.iter().find(|role| role.id == self.role_id))
-            .map(|role| role.name.clone())
+            .map(|role| mutualzz_client::role_name_plain(&role.name))
             .unwrap_or_default()
     }
 
@@ -271,11 +271,15 @@ impl Render for SpaceRoleAddMembersModal {
                                 check_modal.update(cx, |modal, cx| modal.toggle(&check_user, cx));
                         }),
                     )
-                    .child(user_avatar(
+                    .child(user_avatar_with_cosmetics(
                         member.user.as_ref(),
                         &self.rest,
                         AVATAR_SIZE,
                         false,
+                        AvatarCosmetics {
+                            member: member.equipped_cosmetics.as_ref(),
+                            ..AvatarCosmetics::default()
+                        },
                         cx,
                     ))
                     .child(
@@ -464,6 +468,7 @@ mod tests {
             nickname: Some("Azzy".to_owned()),
             user: None,
             role_ids: Vec::new(),
+            equipped_cosmetics: None,
         };
         assert!(eligible_member_matches(&member, " AZZ "));
         assert!(!eligible_member_matches(&member, "bob"));

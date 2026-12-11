@@ -193,17 +193,51 @@ impl SpaceSettingsModal {
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .child(
+                            .child(if is_everyone {
                                 div()
                                     .typography(TypographyLevel::BodyMd)
                                     .font_weight(FontWeight::BOLD)
                                     .truncate()
-                                    .child(if is_everyone {
-                                        t("space:roles.defaultPermissions")
-                                    } else {
-                                        role.name.clone()
-                                    }),
-                            )
+                                    .child(t("space:roles.defaultPermissions"))
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .min_w_0()
+                                    .gap(theme_spacing(1.0))
+                                    .children(crate::components::role::role_icon::role_icon(
+                                        Some(role),
+                                        crate::components::role::role_icon::RoleIconProps {
+                                            respect_setting: false,
+                                            with_tooltip: false,
+                                            ..crate::components::role::role_icon::RoleIconProps::new(
+                                                format!("role-list-icon-{}", role.id),
+                                                px(TypographyLevel::BodyMd.style().font_size * 1.25),
+                                            )
+                                        },
+                                        cx,
+                                    ))
+                                    .child(
+                                        div()
+                                            .typography(TypographyLevel::BodyMd)
+                                            .font_weight(FontWeight::BOLD)
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(
+                                                crate::components::role::role_name::RoleName::new(
+                                                    format!("role-list-name-{}", role.id),
+                                                    role.name.clone(),
+                                                    text_colors.primary,
+                                                )
+                                                .level(TypographyLevel::BodyMd)
+                                                .font_weight(FontWeight::BOLD)
+                                                .name_style(Some(mutualzz_client::role_name_style(role))),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            })
                             .when(is_everyone, |column| {
                                 column.child(
                                     div()

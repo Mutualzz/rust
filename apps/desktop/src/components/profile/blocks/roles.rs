@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, FontWeight, SharedString, div, hsla, prelude::*};
+use gpui::{AnyElement, App, FontWeight, div, hsla, prelude::*};
 use gpui_phosphor::IconName;
 use mutualzz_i18n::t;
 use mutualzz_ui_core::parse_css_color;
@@ -12,6 +12,7 @@ const CHIP_BACKGROUND_ALPHA: f32 = 0.08;
 const CHIP_BORDER_ALPHA: f32 = 0.14;
 
 struct RoleChip {
+    role: mutualzz_protocol::Role,
     name: String,
     color: Option<gpui::Hsla>,
 }
@@ -38,6 +39,7 @@ pub fn roles_block(
                     (
                         role.position,
                         RoleChip {
+                            role: role.clone(),
                             name: role.name.clone(),
                             color: role.color.as_deref().and_then(parse_css_color),
                         },
@@ -49,6 +51,10 @@ pub fn roles_block(
     roles.sort_by_key(|role| std::cmp::Reverse(role.0));
     roles.truncate(max_roles.unwrap_or(DEFAULT_MAX_ROLES) as usize);
     let white = hsla(0.0, 0.0, 1.0, 1.0);
+    let primary_text = mutualzz_ui::ActiveTheme::theme(cx)
+        .typography
+        .colors
+        .primary;
     let content = if roles.is_empty() {
         muted_note(
             if has_member {
@@ -84,7 +90,29 @@ pub fn roles_block(
                     .when_some(role.color, |chip, color| chip.text_color(color))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(scale.font_xs())
-                    .child(SharedString::from(role.name))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(scale.spacing(0.5))
+                    .children(crate::components::role::role_icon::role_icon(
+                        Some(&role.role),
+                        crate::components::role::role_icon::RoleIconProps {
+                            respect_setting: false,
+                            ..crate::components::role::role_icon::RoleIconProps::new(
+                                format!("profile-role-icon-{}", role.role.id),
+                                scale.font_xs() * 1.2,
+                            )
+                        },
+                        cx,
+                    ))
+                    .child(
+                        crate::components::role::role_name::RoleName::new(
+                            format!("profile-role-name-{}", role.role.id),
+                            role.name,
+                            role.color.unwrap_or(primary_text),
+                        )
+                        .font_size(scale.font_xs()),
+                    )
             }))
             .into_any_element()
     };

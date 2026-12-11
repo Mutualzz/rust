@@ -18,16 +18,16 @@ use crate::components::presence::activities_list::ToggleExpanded;
 use crate::components::profile::popout::scrim;
 
 pub const MAX_VISIBLE_ROLES: usize = 6;
-const TITLE_MARGIN_BOTTOM: f32 = 6.0;
-const LIST_GAP: f32 = 6.0;
+const TITLE_MARGIN_BOTTOM: f32 = 1.5;
+const LIST_GAP: f32 = 1.5;
 const PILL_RADIUS: f32 = 6.0;
 const DOT_SIZE: f32 = 10.0;
 const REMOVE_ICON_SIZE: f32 = 12.0;
 const DOT_TRANSITION: std::time::Duration = std::time::Duration::from_millis(150);
 const CHIP_MIN_WIDTH: f32 = 24.0;
-const CHIP_PADDING_X: f32 = 8.0;
-const CHIP_ADD_PADDING_X: f32 = 6.0;
-const CHIP_PADDING_Y: f32 = 3.0;
+const CHIP_PADDING_X: f32 = 2.0;
+const CHIP_ADD_PADDING_X: f32 = 1.5;
+const CHIP_PADDING_Y: f32 = 0.75;
 const CHIP_FONT_SIZE: f32 = 12.0;
 const CHIP_LINE_HEIGHT: f32 = 1.2;
 const CHIP_ALPHA: u8 = 15;
@@ -35,9 +35,9 @@ const CHIP_HOVER_ALPHA: u8 = 25;
 const PICKER_WIDTH: f32 = 240.0;
 const PICKER_ELEVATION: i8 = 8;
 const PICKER_LIST_HEIGHT: f32 = 240.0;
-const PICKER_ROW_GAP: f32 = 8.0;
-const PICKER_ROW_PADDING_X: f32 = 8.0;
-const PICKER_ROW_PADDING_Y: f32 = 6.0;
+const PICKER_ROW_GAP: f32 = 2.0;
+const PICKER_ROW_PADDING_X: f32 = 2.0;
+const PICKER_ROW_PADDING_Y: f32 = 1.5;
 const PICKER_ROW_FONT_SIZE: f32 = 14.0;
 
 pub type RoleUpdate = Rc<dyn Fn(String, bool, &mut Window, &mut App)>;
@@ -49,6 +49,7 @@ pub struct RoleEntry {
     pub name: String,
     pub color: Option<Hsla>,
     pub removable: bool,
+    pub role: Option<mutualzz_protocol::Role>,
 }
 
 pub struct UserRolesListProps {
@@ -89,8 +90,8 @@ fn chip(id: SharedString, padding_x: f32, cx: &App) -> gpui::Stateful<gpui::Div>
         .items_center()
         .justify_center()
         .min_w(px(CHIP_MIN_WIDTH))
-        .px(px(padding_x))
-        .py(px(CHIP_PADDING_Y))
+        .px(theme_spacing(padding_x))
+        .py(theme_spacing(CHIP_PADDING_Y))
         .rounded(px(PILL_RADIUS))
         .text_size(px(CHIP_FONT_SIZE))
         .font_weight(FontWeight::SEMIBOLD)
@@ -116,6 +117,7 @@ fn chip(id: SharedString, padding_x: f32, cx: &App) -> gpui::Stateful<gpui::Div>
 
 fn role_pill(list_id: &str, role: RoleEntry, on_update_role: RoleUpdate, cx: &App) -> AnyElement {
     let neutral = cx.theme().colors.neutral;
+    let primary_text = cx.theme().typography.colors.primary;
     let color = role.color.unwrap_or(neutral);
     let group = SharedString::from(format!("{list_id}-pill-{}", role.id));
     let dot = div()
@@ -196,11 +198,29 @@ fn role_pill(list_id: &str, role: RoleEntry, on_update_role: RoleUpdate, cx: &Ap
         .border_color(color)
         .group(group)
         .child(marker)
+        .children(crate::components::role::role_icon::role_icon(
+            role.role.as_ref(),
+            crate::components::role::role_icon::RoleIconProps {
+                respect_setting: false,
+                ..crate::components::role::role_icon::RoleIconProps::new(
+                    format!("{list_id}-pill-icon-{}", role.id),
+                    px(TypographyLevel::BodyXs.style().font_size * 1.2),
+                )
+            },
+            cx,
+        ))
         .child(
             div()
                 .typography(TypographyLevel::BodyXs)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(role.name),
+                .child(
+                    crate::components::role::role_name::RoleName::new(
+                        format!("{list_id}-pill-name-{}", role.id),
+                        role.name,
+                        role.color.unwrap_or(primary_text),
+                    )
+                    .level(TypographyLevel::BodyXs),
+                ),
         )
         .into_any_element()
 }
@@ -222,10 +242,10 @@ fn picker_row(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(PICKER_ROW_GAP))
+        .gap(theme_spacing(PICKER_ROW_GAP))
         .w_full()
-        .px(px(PICKER_ROW_PADDING_X))
-        .py(px(PICKER_ROW_PADDING_Y))
+        .px(theme_spacing(PICKER_ROW_PADDING_X))
+        .py(theme_spacing(PICKER_ROW_PADDING_Y))
         .rounded(px(PILL_RADIUS))
         .text_size(px(PICKER_ROW_FONT_SIZE))
         .text_color(theme.typography.colors.primary)
@@ -238,13 +258,29 @@ fn picker_row(
                 .rounded_full()
                 .bg(color),
         )
+        .children(crate::components::role::role_icon::role_icon(
+            role.role.as_ref(),
+            crate::components::role::role_icon::RoleIconProps {
+                respect_setting: false,
+                with_tooltip: false,
+                ..crate::components::role::role_icon::RoleIconProps::new(
+                    format!("{list_id}-pick-icon-{}", role.id),
+                    px(PICKER_ROW_FONT_SIZE * 1.2),
+                )
+            },
+            cx,
+        ))
         .child(
             div()
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .child(role.name),
+                .child(crate::components::role::role_name::RoleName::new(
+                    format!("{list_id}-pick-name-{}", role.id),
+                    role.name,
+                    role.color.unwrap_or(theme.typography.colors.primary),
+                )),
         )
         .child(
             mutualzz_ui::KeyTarget::new(SharedString::from(format!(
@@ -312,15 +348,17 @@ pub fn user_roles_list(props: UserRolesListProps, cx: &App) -> Option<AnyElement
             .into_iter()
             .filter(|role| {
                 query.is_empty()
-                    || role.name.to_lowercase().contains(&query)
+                    || mutualzz_client::role_name_plain(&role.name)
+                        .to_lowercase()
+                        .contains(&query)
                     || role.id.to_lowercase().contains(&query)
             })
             .collect();
         let rows: Vec<AnyElement> = if matching.is_empty() {
             vec![
                 div()
-                    .px(px(PICKER_ROW_PADDING_X))
-                    .py(px(PICKER_ROW_PADDING_Y))
+                    .px(theme_spacing(PICKER_ROW_PADDING_X))
+                    .py(theme_spacing(PICKER_ROW_PADDING_Y))
                     .typography(TypographyLevel::BodySm)
                     .text_color(muted)
                     .child(t("chat:contextMenu.noRolesToAssign"))
@@ -407,7 +445,7 @@ pub fn user_roles_list(props: UserRolesListProps, cx: &App) -> Option<AnyElement
         scrim(cx)
             .child(
                 div()
-                    .mb(px(TITLE_MARGIN_BOTTOM))
+                    .mb(theme_spacing(TITLE_MARGIN_BOTTOM))
                     .typography(TypographyLevel::BodyXs)
                     .font_weight(FontWeight::BOLD)
                     .text_color(muted)
@@ -419,7 +457,7 @@ pub fn user_roles_list(props: UserRolesListProps, cx: &App) -> Option<AnyElement
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(LIST_GAP))
+                    .gap(theme_spacing(LIST_GAP))
                     .children(pills)
                     .children(overflow)
                     .children(add_button),
@@ -439,6 +477,7 @@ mod tests {
                 name: format!("Role {index}"),
                 color: None,
                 removable: false,
+                role: None,
             })
             .collect()
     }

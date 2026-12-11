@@ -181,7 +181,10 @@ impl MentionPicker {
                         .map(|role| MentionCandidate {
                             kind: MentionKind::Role,
                             id: role.id.clone(),
-                            display_name: format!("@{}", role.name),
+                            display_name: format!(
+                                "@{}",
+                                mutualzz_client::role_name_plain(&role.name)
+                            ),
                             username: None,
                         })
                         .collect();
@@ -260,6 +263,66 @@ impl MentionPicker {
         }
     }
 
+    fn candidate_roles(
+        &self,
+        candidate: &MentionCandidate,
+        cx: &gpui::App,
+    ) -> (
+        Option<mutualzz_protocol::Role>,
+        Option<mutualzz_protocol::Role>,
+    ) {
+        let Some(space_id) = self.space_id.as_deref() else {
+            return (None, None);
+        };
+        let state = self.client_state.read(cx);
+        let Some(space) = state.spaces.iter().find(|space| space.id == space_id) else {
+            return (None, None);
+        };
+        match candidate.kind {
+            MentionKind::Role => (
+                space
+                    .roles
+                    .iter()
+                    .flatten()
+                    .find(|role| role.id == candidate.id)
+                    .cloned(),
+                None,
+            ),
+            MentionKind::User => {
+                let window_member = state
+                    .member_list_windows
+                    .get(space_id)
+                    .into_iter()
+                    .flat_map(|window| window.rows.iter().flatten())
+                    .find_map(|row| match row {
+                        MemberListRow::Member(member) if member.user_id == candidate.id => {
+                            Some(member.as_ref())
+                        }
+                        _ => None,
+                    });
+                let member = window_member.or_else(|| {
+                    state
+                        .searched_members
+                        .get(space_id)
+                        .and_then(|members| members.get(&candidate.id))
+                });
+                let icon_role = member.and_then(|member| {
+                    mutualzz_client::icon_role(
+                        space,
+                        member
+                            .roles
+                            .iter()
+                            .flatten()
+                            .map(|member_role| member_role.role_id.as_str()),
+                    )
+                    .cloned()
+                });
+                (None, icon_role)
+            }
+            _ => (None, None),
+        }
+    }
+
     fn select(&mut self, candidate: MentionCandidate, window: &mut Window, cx: &mut Context<Self>) {
         let Some(query) = self.query.take() else {
             return;
@@ -278,8 +341,57 @@ impl MentionPicker {
         index: usize,
         candidate: &MentionCandidate,
         user: Option<&User>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (mention_role, icon_role) = self.candidate_roles(candidate, cx);
+        let role_icon = match &mention_role {
+            Some(role) => crate::components::role::role_icon::role_icon(
+                Some(role),
+                crate::components::role::role_icon::RoleIconProps {
+                    respect_setting: false,
+                    with_tooltip: false,
+                    ..crate::components::role::role_icon::RoleIconProps::new(
+                        format!("mention-role-icon-{}", candidate.id),
+                        gpui::px(TypographyLevel::BodyMd.style().font_size * 1.25),
+                    )
+                },
+                cx,
+            ),
+            None => crate::components::role::role_icon::role_icon(
+                icon_role.as_ref(),
+                crate::components::role::role_icon::RoleIconProps {
+                    with_tooltip: false,
+                    ..crate::components::role::role_icon::RoleIconProps::new(
+                        format!("mention-user-role-icon-{}", candidate.id),
+                        gpui::px(TypographyLevel::BodyMd.style().font_size * 1.25),
+                    )
+                },
+                cx,
+            ),
+        };
+        let primary_text = cx.theme().typography.colors.primary;
+        let candidate_label = match &mention_role {
+            Some(role) => crate::components::role::role_name::role_name(
+                crate::components::role::role_name::RoleNameProps {
+                    id: SharedString::from(format!("mention-role-name-{}", role.id)),
+                    name: &role.name,
+                    text_color: role
+                        .color
+                        .as_deref()
+                        .and_then(mutualzz_ui_core::parse_color)
+                        .unwrap_or(primary_text),
+                    level: Some(TypographyLevel::BodySm),
+                    name_style: None,
+                    prefix: Some("@"),
+                    font_scale: 1.0,
+                    font_weight: None,
+                },
+                window,
+                cx,
+            ),
+            None => candidate.display_name.clone().into_any_element(),
+        };
         let theme = cx.theme();
         let elevation = if index == self.selected {
             ROW_SELECTED_ELEVATION
@@ -340,8 +452,9 @@ impl MentionPicker {
                         div()
                             .typography(TypographyLevel::BodySm)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(candidate.display_name.clone()),
-                    ),
+                            .child(candidate_label),
+                    )
+                    .children(role_icon),
             )
             .child(
                 div()
@@ -364,7 +477,7 @@ impl MentionPicker {
 }
 
 impl Render for MentionPicker {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(query) = self.query.clone() else {
             return div().into_any_element();
         };
@@ -389,7 +502,9 @@ impl Render for MentionPicker {
         let rows: Vec<AnyElement> = candidates
             .iter()
             .enumerate()
-            .map(|(index, (candidate, user))| self.render_row(index, candidate, user.as_ref(), cx))
+            .map(|(index, (candidate, user))| {
+                self.render_row(index, candidate, user.as_ref(), window, cx)
+            })
             .collect();
         deferred(
             anchored()

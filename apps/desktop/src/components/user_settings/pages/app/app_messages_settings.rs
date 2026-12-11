@@ -222,6 +222,17 @@ fn display_rows(props: &MessagesProps, window: &mut Window, cx: &mut App) -> Vec
         ),
         message_toggle(
             on_action,
+            "show-role-icons",
+            "settings:textAndChat.showRoleIcons",
+            values.show_role_icons,
+            |checked| MessagePreferencesPatch {
+                show_role_icons: Some(checked),
+                ..MessagePreferencesPatch::default()
+            },
+            cx,
+        ),
+        message_toggle(
+            on_action,
             "show-typing-indicators",
             "settings:textAndChat.showTypingIndicators",
             values.show_typing_indicators,
@@ -247,6 +258,18 @@ fn display_rows(props: &MessagesProps, window: &mut Window, cx: &mut App) -> Vec
                 show_custom_typing_emojis: Some(checked),
                 ..MessagePreferencesPatch::default()
             }),
+            cx,
+        )
+        .into_any_element(),
+        settings_toggle_row(
+            "confirm-deletes",
+            &t("settings:textAndChat.confirmDeletes"),
+            Some(&t("settings:textAndChat.confirmDeletesDescription")),
+            cx.global::<AppStore>().confirm_deletes,
+            |checked, _window, cx| {
+                cx.update_global::<AppStore, _>(|store, _cx| store.set_confirm_deletes(checked));
+                cx.refresh_windows();
+            },
             cx,
         )
         .into_any_element(),

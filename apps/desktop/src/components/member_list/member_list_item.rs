@@ -11,6 +11,7 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::{TypographyLevel, theme_spacing, with_alpha};
 
+use crate::components::cosmetics::cosmetic_nameplate::CosmeticNameplate;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
 use crate::components::user_typing_trio::{
@@ -27,7 +28,7 @@ const UNSTYLED_NAME_COLOR: u32 = 0x99aab5;
 
 pub struct MemberListItemData {
     pub member: SpaceMemberPayload,
-    pub role_color: Option<String>,
+    pub roles: super::MemberRoles,
     pub status: Option<String>,
     pub summary: Option<crate::components::presence::ActivitySummary>,
     pub is_owner: bool,
@@ -63,25 +64,46 @@ pub fn member_list_item(
         })
         .unwrap_or_else(|| t("chat:deletedUser").to_owned());
     let name_color = data
-        .role_color
-        .as_deref()
+        .roles
+        .highest
+        .as_ref()
+        .and_then(|role| role.color.as_deref())
         .and_then(mutualzz_ui_core::parse_color)
         .unwrap_or(if hovered {
             theme.typography.colors.primary
         } else {
             gpui::rgb(UNSTYLED_NAME_COLOR).into()
         });
+    let name_style = mutualzz_client::with_role_name_style(
+        data.roles
+            .highest
+            .as_ref()
+            .map(mutualzz_client::role_name_style),
+        member.display_name_style.clone().or_else(|| {
+            member
+                .user
+                .as_ref()
+                .and_then(|user| user.display_name_style.clone())
+        }),
+        data.roles
+            .highest
+            .as_ref()
+            .is_some_and(mutualzz_client::role_overrides_member_style),
+    );
+    let role_icon = crate::components::role::role_icon::role_icon(
+        data.roles.icon.as_ref(),
+        crate::components::role::role_icon::RoleIconProps::new(
+            format!("member-role-icon-{}", member.user_id),
+            px(TypographyLevel::LabelSm.style().font_size * 1.1),
+        ),
+        cx,
+    );
     let name_element = user_display_name(
         UserDisplayNameProps {
             id: SharedString::from(format!("member-name-{}", member.user_id)),
             text: &display_name,
             user_id: Some(&member.user_id),
-            style: member.display_name_style.as_ref().or_else(|| {
-                member
-                    .user
-                    .as_ref()
-                    .and_then(|user| user.display_name_style.as_ref())
-            }),
+            style: name_style.as_ref(),
             fallback_color: Some(name_color),
         },
         div,
@@ -168,12 +190,27 @@ pub fn member_list_item(
             cx.notify();
         });
     })
+    .relative()
+    .child(CosmeticNameplate {
+        user_cosmetics: member
+            .user
+            .as_ref()
+            .and_then(|user| user.equipped_cosmetics.clone()),
+        member_cosmetics: member.equipped_cosmetics.clone(),
+        spec_override: None,
+        hovered,
+        active: false,
+        radius: ITEM_RADIUS,
+        rest: rest.clone(),
+    })
     .child(user_avatar_with_badge_without_menu(
         member.user.as_ref(),
         rest,
         AVATAR_SIZE,
         false,
         AvatarBadge {
+            member_cosmetics: member.equipped_cosmetics.as_ref(),
+            member_avatar: member.avatar.as_deref().filter(|avatar| !avatar.is_empty()),
             status: &status,
             cut_color,
             show_offline: false,
@@ -201,7 +238,7 @@ pub fn member_list_item(
                             .flex_1()
                             .min_w_0()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(theme_spacing(0.5))
                             .child(
                                 div()
                                     .flex_initial()
@@ -213,6 +250,7 @@ pub fn member_list_item(
                                     .text_color(name_color)
                                     .child(name_element),
                             )
+                            .children(role_icon)
                             .children(typing_trio),
                     )
                     .when(data.is_owner, |row| {

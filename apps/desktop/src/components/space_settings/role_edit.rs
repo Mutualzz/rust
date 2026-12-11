@@ -10,9 +10,9 @@ use mutualzz_client::roles::RoleDraft;
 use mutualzz_i18n::t;
 use mutualzz_protocol::Role;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, IconButton, IconButtonProps, InputColor, InputColorProps,
-    OptionContent, Select, SelectOption, SelectProps, StyledTypography, Tooltip, TooltipPlacement,
-    TooltipProps, icon_slot,
+    ActiveTheme, Button, ButtonProps, IconButton, IconButtonProps, OptionContent, Select,
+    SelectOption, SelectProps, StyledTypography, Tooltip, TooltipPlacement, TooltipProps,
+    icon_slot,
 };
 use mutualzz_ui_core::{
     Color, ColorValue, Size, SizeValue, TypographyLevel, Variant, theme_spacing,
@@ -21,13 +21,14 @@ use mutualzz_ui_core::{
 use super::role_preview::{RolePreviewProps, role_preview};
 use super::roles::{RoleTab, role_color};
 use super::{SpaceSettingsEvent, SpaceSettingsModal};
-use crate::components::input_with_label::{
-    InputWithLabelProps, LabeledField, input_size, input_with_label, labeled_field,
-};
+use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::permissions::permission_editor_controls::{
     jump_to_group, permission_bar, permission_editor_controls,
 };
-use crate::components::settings::settings_card::settings_card;
+use crate::components::profile::editor::profile_name_style_panel::{
+    NameStylePanelProps, name_style_panel,
+};
+use crate::components::settings::settings_card::{card_heading, settings_card};
 use crate::components::settings::settings_tabs::settings_tabs;
 use crate::components::settings::state::{leave, register_draft};
 use crate::components::settings::sticky_top::sticky_top;
@@ -40,6 +41,28 @@ use crate::components::{button, icon_button, toast, tooltip};
 const ROLE_SELECT_WIDTH: f32 = 260.0;
 const OPTION_ICON_SIZE: f32 = 16.0;
 const LOCK_SIZE: f32 = 16.0;
+const DEFAULT_ROLE_STYLE_COLOR: &str = "#99aab5";
+
+fn apply_role_name_style(
+    draft: &mut RoleDraft,
+    style: Option<mutualzz_protocol::DisplayNameStyle>,
+) {
+    let color = style
+        .as_ref()
+        .and_then(|style| style.color.clone())
+        .unwrap_or_else(|| DEFAULT_ROLE_STYLE_COLOR.to_owned());
+    let gradient = mutualzz_ui_core::parse_linear_gradient(&color);
+    draft.color = match &gradient {
+        Some(gradient) => gradient
+            .first_color()
+            .map(|first| mutualzz_ui_core::Hsva::from_hsla(first).to_hex())
+            .unwrap_or_else(|| DEFAULT_ROLE_STYLE_COLOR.to_owned()),
+        None => color.clone(),
+    };
+    draft.gradient = gradient.is_some().then_some(color);
+    draft.effect = style.as_ref().and_then(|style| style.effect.clone());
+    draft.effect_color = style.and_then(|style| style.effect_color);
+}
 
 fn top_tooltip(id: &'static str, text: String) -> Tooltip {
     Tooltip::new(
@@ -71,6 +94,8 @@ impl SpaceSettingsModal {
 
     fn reset_role(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.role_draft = self.role_base.clone();
+        self.role_icon_change = None;
+        self.role_icon_picker = None;
         let name = self
             .role_base
             .as_ref()
@@ -90,7 +115,8 @@ impl SpaceSettingsModal {
             return;
         };
         let patch = draft.patch_against(&base);
-        if self.updating_role || patch.is_empty() {
+        let icon_change = self.role_icon_change.clone();
+        if self.updating_role || (patch.is_empty() && icon_change.is_none()) {
             return;
         }
         let window_handle = window.window_handle();
@@ -99,8 +125,23 @@ impl SpaceSettingsModal {
         let rest = self.rest.clone();
         let space_id = self.space_id.clone();
         let request = Tokio::spawn_result(cx, async move {
-            rest.update_space_role(&space_id, &role_id, &serde_json::Value::Object(patch))
-                .await
+            let mut saved = None;
+            if !patch.is_empty() {
+                saved = Some(
+                    rest.update_space_role(&space_id, &role_id, &serde_json::Value::Object(patch))
+                        .await?,
+                );
+            }
+            if let Some(change) = icon_change {
+                saved = Some(match change.into_update()? {
+                    Some(update) => {
+                        rest.set_space_role_icon(&space_id, &role_id, update)
+                            .await?
+                    }
+                    None => rest.remove_space_role_icon(&space_id, &role_id).await?,
+                });
+            }
+            saved.ok_or_else(|| anyhow::anyhow!("nothing to save"))
         });
         cx.spawn(async move |modal, cx| {
             let result = request.await;
@@ -120,6 +161,8 @@ impl SpaceSettingsModal {
 
     fn apply_saved_role(&mut self, role: Role, window: &mut Window, cx: &mut Context<Self>) {
         let role_id = role.id.clone();
+        self.role_icon_change = None;
+        self.role_icon_picker = None;
         let next = RoleDraft::from_role(&role);
         self.client_state.update(cx, |state, cx| {
             state.upsert_role(role);
@@ -171,11 +214,13 @@ impl SpaceSettingsModal {
                 let label: SharedString = if is_everyone {
                     t("space:roles.defaultPermissions").into()
                 } else {
-                    option.name.clone().into()
+                    mutualzz_client::role_name_plain(&option.name).into()
                 };
                 let color = role_color(&option).unwrap_or(primary_text);
                 let content_label = label.clone();
-                let content: OptionContent = Rc::new(move || {
+                let option_name = option.name.clone();
+                let option_id = option.id.clone();
+                let content: OptionContent = Rc::new(move |_window: &mut Window, _cx: &mut App| {
                     let icon = if is_everyone {
                         icon_slot(
                             OPTION_ICON_SIZE,
@@ -195,7 +240,17 @@ impl SpaceSettingsModal {
                         .min_w_0()
                         .gap(theme_spacing(2.0))
                         .child(icon)
-                        .child(div().min_w_0().truncate().child(content_label.clone()))
+                        .child(div().min_w_0().truncate().map(|text| {
+                            if is_everyone {
+                                text.child(content_label.clone())
+                            } else {
+                                text.child(crate::components::role::role_name::RoleName::new(
+                                    format!("space-role-select-name-{option_id}"),
+                                    option_name.clone(),
+                                    color,
+                                ))
+                            }
+                        }))
                         .into_any_element()
                 });
                 SelectOption {
@@ -290,25 +345,38 @@ impl SpaceSettingsModal {
 
     fn display_tab(
         &mut self,
+        role: &Role,
         draft: &RoleDraft,
         can_edit: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let preview = {
+        let (account, status) = {
             let state = self.client_state.read(cx);
-            state.current_user.as_ref().map(|account| {
-                role_preview(
-                    RolePreviewProps {
-                        draft,
-                        account,
-                        status: state.current_status(),
-                        rest: &self.rest,
-                    },
-                    cx,
-                )
-            })
+            (
+                state.current_user.clone(),
+                state.current_status().to_owned(),
+            )
         };
+        let icon_preview = super::role_icon_picker::role_icon_preview(
+            role,
+            self.role_icon_change.as_ref(),
+            &self.rest,
+        );
+        let rest = self.rest.clone();
+        let preview = account.as_ref().map(|account| {
+            role_preview(
+                RolePreviewProps {
+                    draft,
+                    account,
+                    status: &status,
+                    rest: &rest,
+                    icon_preview,
+                },
+                window,
+                cx,
+            )
+        });
         let name_field = input_with_label(
             InputWithLabelProps {
                 id: "space-role-name".into(),
@@ -317,42 +385,9 @@ impl SpaceSettingsModal {
                 required: true,
                 api_error: None,
                 disabled: !can_edit,
-                end_decorator: None,
+                end_decorator: self.role_name_addons.picker_element(),
             },
             &self.role_name,
-            window,
-            cx,
-        );
-        let color_modal = cx.weak_entity();
-        let color_input = InputColor::new(
-            "space-role-color",
-            draft.color.clone(),
-            InputColorProps {
-                size: SizeValue::Size(input_size(window)),
-                full_width: true,
-                show_random: true,
-                disabled: !can_edit,
-                ..InputColorProps::default()
-            },
-        )
-        .on_change(move |value, _window, cx| {
-            if !mutualzz_ui::is_valid_hex(&value) {
-                return;
-            }
-            let color = value.trim().to_owned();
-            let _ = color_modal.update(cx, |modal, cx| {
-                modal.change_role_draft(|draft| draft.color = color, cx)
-            });
-        })
-        .into_any_element();
-        let color_field = labeled_field(
-            LabeledField {
-                label: t("space:roles.display.roleColor").into(),
-                description: None,
-                required: false,
-                api_error: None,
-            },
-            color_input,
             window,
             cx,
         );
@@ -394,6 +429,9 @@ impl SpaceSettingsModal {
             cx,
         )
         .into_any_element();
+        let name_style_card =
+            self.role_name_style_card(draft, account.as_ref(), can_edit, window, cx);
+        let icon_card = self.role_icon_card(role, can_edit, cx);
         div()
             .flex()
             .flex_col()
@@ -401,9 +439,75 @@ impl SpaceSettingsModal {
             .children(preview)
             .child(settings_section(
                 "",
-                vec![name_field, color_field, hoist, mentionable],
+                vec![name_field, hoist, mentionable],
                 cx,
             ))
+            .child(name_style_card)
+            .child(icon_card)
+            .into_any_element()
+    }
+
+    fn role_name_style_card(
+        &mut self,
+        draft: &RoleDraft,
+        account: Option<&mutualzz_protocol::User>,
+        can_edit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let opened_at = *window
+            .use_keyed_state("space-role-style-opened-at", cx, |_window, _cx| {
+                std::time::Instant::now()
+            })
+            .read(cx);
+        let style_modal = cx.weak_entity();
+        let panel = name_style_panel(
+            NameStylePanelProps {
+                id: "space-role-name-style".into(),
+                value: Some(draft.name_style()),
+                on_change: Rc::new(move |style, cx| {
+                    let _ = style_modal.update(cx, |modal, cx| {
+                        modal.change_role_draft(|draft| apply_role_name_style(draft, style), cx)
+                    });
+                }),
+                display_name: account
+                    .map(|account| account.display_name().to_owned())
+                    .unwrap_or_default(),
+                owner_id: account.map(|account| account.id.clone()),
+                opened_at,
+                rest: self.rest.clone(),
+                show_font: false,
+                disabled: !can_edit,
+            },
+            cx,
+        );
+        let override_modal = cx.weak_entity();
+        let override_toggle = settings_toggle_row_with(
+            "space-role-override-member-style",
+            ToggleRowProps {
+                title: t("space:roles.display.overrideMemberStyle").into(),
+                description: Some(t("space:roles.display.overrideMemberStyleHint").into()),
+                checked: draft.override_member_style,
+                disabled: !can_edit,
+                before_switch: None,
+                description_danger: None,
+            },
+            move |checked, _window, cx| {
+                let _ = override_modal.update(cx, |modal, cx| {
+                    modal.change_role_draft(|draft| draft.override_member_style = checked, cx)
+                });
+            },
+            cx,
+        )
+        .into_any_element();
+        settings_card(cx)
+            .children(card_heading(
+                Some(t("space:roles.display.nameStyle").into()),
+                Some(t("space:roles.display.nameStyleHint").into()),
+                cx,
+            ))
+            .child(panel)
+            .child(override_toggle)
             .into_any_element()
     }
 
@@ -549,7 +653,7 @@ impl SpaceSettingsModal {
         let draft = self.role_draft.clone()?;
         let is_everyone = role.id == self.space_id;
         let can_edit = self.can_edit_role(&role, cx);
-        if self.role_draft != self.role_base {
+        if self.role_draft != self.role_base || self.role_icon_change.is_some() {
             let save = cx.weak_entity();
             let reset = cx.weak_entity();
             register_draft(
@@ -569,7 +673,7 @@ impl SpaceSettingsModal {
         }
         let header = self.role_header(&role, can_edit && !is_everyone, cx);
         let content = match self.role_tab {
-            RoleTab::Display => self.display_tab(&draft, can_edit, window, cx),
+            RoleTab::Display => self.display_tab(&role, &draft, can_edit, window, cx),
             RoleTab::Permissions => self.permissions_tab(&draft, can_edit, window, cx),
             RoleTab::Members => self.role_members_tab(&role, can_edit, window, cx),
         };

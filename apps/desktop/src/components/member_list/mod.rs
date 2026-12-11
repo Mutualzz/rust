@@ -32,6 +32,12 @@ const LIST_OVERDRAW: f32 = 400.0;
 const WINDOW_DEBOUNCE: Duration = Duration::from_millis(100);
 const MIN_ROW_HEIGHT: f32 = 36.0;
 
+#[derive(Clone, Default)]
+pub struct MemberRoles {
+    pub highest: Option<mutualzz_protocol::Role>,
+    pub icon: Option<mutualzz_protocol::Role>,
+}
+
 pub type SubscribeMemberChunks = Rc<dyn Fn(Vec<usize>, &mut App)>;
 
 pub struct MemberListData {
@@ -39,7 +45,7 @@ pub struct MemberListData {
     pub window: SpaceMemberWindow,
     pub owner_id: Option<String>,
     pub statuses: HashMap<String, String>,
-    pub role_colors: HashMap<String, String>,
+    pub member_roles: HashMap<String, MemberRoles>,
     pub summaries: HashMap<String, crate::components::presence::ActivitySummary>,
     pub typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     pub on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
@@ -99,7 +105,7 @@ struct RenderData {
     window: SpaceMemberWindow,
     owner_id: Option<String>,
     statuses: HashMap<String, String>,
-    role_colors: HashMap<String, String>,
+    member_roles: HashMap<String, MemberRoles>,
     summaries: HashMap<String, crate::components::presence::ActivitySummary>,
     typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
@@ -140,11 +146,7 @@ fn render_row(
                 .px(px(SIDE_PADDING))
                 .child(list_section_header(
                     SharedString::from(format!("member-group-{group_id}")),
-                    format!(
-                        "{} - {}",
-                        member_list_group_name(&segment.group),
-                        segment.group.count
-                    ),
+                    member_group_header(&segment.group, window, cx),
                     segment.open,
                     move |_window, cx| {
                         toggle_state.update(cx, |collapsed, cx| {
@@ -168,7 +170,11 @@ fn render_row(
                         status: data.statuses.get(&member.user_id).cloned(),
                         summary: data.summaries.get(&member.user_id).cloned(),
                         is_owner: data.owner_id.as_deref() == Some(member.user_id.as_str()),
-                        role_color: data.role_colors.get(&member.user_id).cloned(),
+                        roles: data
+                            .member_roles
+                            .get(&member.user_id)
+                            .cloned()
+                            .unwrap_or_default(),
                         typing: data.typing.get(&member.user_id).cloned(),
                         member: *member,
                     };
@@ -222,7 +228,7 @@ impl RenderOnce for MemberList {
             window: data.window,
             owner_id: data.owner_id,
             statuses: data.statuses,
-            role_colors: data.role_colors,
+            member_roles: data.member_roles,
             summaries: data.summaries,
             typing: data.typing,
             on_open_profile: data.on_open_profile,
@@ -297,4 +303,40 @@ impl RenderOnce for MemberList {
         .overflow_x_hidden()
         .child(content)
     }
+}
+
+fn member_group_header(
+    group: &mutualzz_protocol::MemberListGroupSummary,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let label = format!("{} - {}", member_list_group_name(group), group.count);
+    if group.id == "online" || group.id == "offline" {
+        return label.into_any_element();
+    }
+    let text_color = mutualzz_ui::ActiveTheme::theme(cx)
+        .typography
+        .colors
+        .primary;
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .min_w_0()
+        .child(crate::components::role::role_name::role_name(
+            crate::components::role::role_name::RoleNameProps {
+                id: SharedString::from(format!("member-group-name-{}", group.id)),
+                name: &group.name,
+                text_color,
+                level: Some(mutualzz_ui_core::TypographyLevel::LabelXs),
+                name_style: None,
+                prefix: None,
+                font_scale: 1.0,
+                font_weight: None,
+            },
+            window,
+            cx,
+        ))
+        .child(format!(" - {}", group.count))
+        .into_any_element()
 }

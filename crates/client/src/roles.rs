@@ -1,8 +1,103 @@
-use mutualzz_protocol::{Role, Space};
+use std::sync::LazyLock;
+
+use mutualzz_protocol::{DisplayNameStyle, Role, Space};
+use regex::Regex;
+
+use crate::markdown::{MarkdownRole, emoji_for_unicode, markdown_plain_text};
+
+static ROLE_NAME_STYLE_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\[(?:color|effect|anim)=[^\]]*\]|\[/(?:color|effect|anim)\]")
+        .expect("role name style tag pattern")
+});
+
+pub fn strip_role_name_style_tags(name: &str) -> String {
+    ROLE_NAME_STYLE_TAG.replace_all(name, "").into_owned()
+}
+
+pub fn role_name_plain(name: &str) -> String {
+    markdown_plain_text(&strip_role_name_style_tags(name), MarkdownRole::Label)
+}
+
+pub fn role_name_style(role: &Role) -> DisplayNameStyle {
+    let style = role.style.as_ref();
+    DisplayNameStyle {
+        color: style
+            .and_then(|style| style.gradient.clone())
+            .or_else(|| role.color.clone()),
+        font: None,
+        effect: style.and_then(|style| style.effect.clone()),
+        effect_color: style.and_then(|style| style.effect_color.clone()),
+    }
+}
+
+pub fn role_overrides_member_style(role: &Role) -> bool {
+    role.style
+        .as_ref()
+        .and_then(|style| style.r#override)
+        .unwrap_or(false)
+}
+
+pub fn role_has_icon(role: &Role) -> bool {
+    role.icon.is_some() || role.unicode_emoji.is_some()
+}
+
+pub fn role_unicode_icon_url(role: &Role) -> Option<String> {
+    let emoji = emoji_for_unicode(role.unicode_emoji.as_deref()?)?;
+    Some(format!(
+        "{}/{}.svg",
+        crate::markdown::TWEMOJI_URL,
+        emoji.hexcode.to_lowercase()
+    ))
+}
+
+pub fn with_role_name_style(
+    role_style: Option<DisplayNameStyle>,
+    user_style: Option<DisplayNameStyle>,
+    override_member_style: bool,
+) -> Option<DisplayNameStyle> {
+    let Some(role_style) = role_style else {
+        return user_style;
+    };
+    let Some(user_style) = user_style else {
+        return Some(role_style);
+    };
+    if override_member_style {
+        return Some(DisplayNameStyle {
+            font: user_style.font.or(role_style.font),
+            ..role_style
+        });
+    }
+    let effect_color = if user_style.effect.is_some() {
+        user_style.effect_color
+    } else {
+        role_style.effect_color
+    };
+    Some(DisplayNameStyle {
+        color: user_style.color.or(role_style.color),
+        font: user_style.font.or(role_style.font),
+        effect: user_style.effect.or(role_style.effect),
+        effect_color,
+    })
+}
 
 pub fn highest_role<'space>(
     space: &'space Space,
     member_role_ids: impl IntoIterator<Item = &'space str>,
+) -> Option<&'space Role> {
+    pick_highest_role(space, member_role_ids, |_role| true)
+}
+
+pub fn icon_role<'space>(
+    space: &'space Space,
+    member_role_ids: impl IntoIterator<Item = &'space str>,
+) -> Option<&'space Role> {
+    pick_highest_role(space, member_role_ids, role_has_icon)
+}
+
+fn pick_highest_role<'space>(
+    space: &'space Space,
+    member_role_ids: impl IntoIterator<Item = &'space str>,
+    matches: impl Fn(&Role) -> bool,
 ) -> Option<&'space Role> {
     let roles = space.roles.as_deref().unwrap_or_default();
     let mut highest: Option<&Role> = None;
@@ -10,7 +105,10 @@ pub fn highest_role<'space>(
         if role_id == space.id {
             continue;
         }
-        let Some(role) = roles.iter().find(|role| role.id == role_id) else {
+        let Some(role) = roles
+            .iter()
+            .find(|role| role.id == role_id && matches(role))
+        else {
             continue;
         };
         highest = match highest {
@@ -159,7 +257,8 @@ pub fn filter_roles<'space>(roles: &[&'space Role], search: &str) -> Vec<&'space
         .iter()
         .copied()
         .filter(|role| {
-            role.name.to_lowercase().contains(&query) || role.id.to_lowercase().contains(&query)
+            role_name_plain(&role.name).to_lowercase().contains(&query)
+                || role.id.to_lowercase().contains(&query)
         })
         .collect()
 }
@@ -219,6 +318,10 @@ pub struct RoleDraft {
     pub allow: u64,
     pub hoist: bool,
     pub mentionable: bool,
+    pub gradient: Option<String>,
+    pub effect: Option<String>,
+    pub effect_color: Option<String>,
+    pub override_member_style: bool,
 }
 
 impl RoleDraft {
@@ -233,7 +336,46 @@ impl RoleDraft {
             allow: role.allow,
             hoist: role.hoist,
             mentionable: role.mentionable,
+            gradient: role.style.as_ref().and_then(|style| style.gradient.clone()),
+            effect: role.style.as_ref().and_then(|style| style.effect.clone()),
+            effect_color: role
+                .style
+                .as_ref()
+                .and_then(|style| style.effect_color.clone()),
+            override_member_style: role_overrides_member_style(role),
         }
+    }
+
+    pub fn name_style(&self) -> DisplayNameStyle {
+        DisplayNameStyle {
+            color: Some(self.gradient.clone().unwrap_or_else(|| self.color.clone())),
+            font: None,
+            effect: self.effect.clone(),
+            effect_color: self.effect_color.clone(),
+        }
+    }
+
+    fn style_changed(&self, base: &RoleDraft) -> bool {
+        self.gradient != base.gradient
+            || self.effect != base.effect
+            || self.effect_color != base.effect_color
+            || self.override_member_style != base.override_member_style
+    }
+
+    fn style_value(&self) -> serde_json::Value {
+        let has_style = self.gradient.is_some()
+            || self.effect.is_some()
+            || self.effect_color.is_some()
+            || self.override_member_style;
+        if !has_style {
+            return serde_json::Value::Null;
+        }
+        serde_json::json!({
+            "gradient": self.gradient,
+            "effect": self.effect,
+            "effectColor": self.effect_color,
+            "override": self.override_member_style,
+        })
     }
 
     pub fn patch_against(&self, base: &RoleDraft) -> serde_json::Map<String, serde_json::Value> {
@@ -255,6 +397,9 @@ impl RoleDraft {
         }
         if self.mentionable != base.mentionable {
             patch.insert("mentionable".to_owned(), self.mentionable.into());
+        }
+        if self.style_changed(base) {
+            patch.insert("style".to_owned(), self.style_value());
         }
         patch
     }
@@ -356,6 +501,7 @@ mod tests {
             deny: 0,
             mentionable: false,
             hoist: false,
+            ..Role::default()
         }
     }
 

@@ -27,6 +27,7 @@ pub fn role_action_confirm(
         on_confirm,
         on_close,
     } = props;
+    let role_name = mutualzz_client::role_name_plain(&role_name);
     let cancel = on_close.clone();
     Modal::new(
         "delete-role",

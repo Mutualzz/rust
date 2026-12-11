@@ -24,7 +24,7 @@ use crate::components::settings::virtual_rows::{VirtualRowsProps, virtual_rows};
 use crate::components::skeletons::list_row_skeleton::{
     ListRowSkeletonLeading, ListRowSkeletonProps, list_skeleton,
 };
-use crate::components::user::user_avatar::user_avatar;
+use crate::components::user::user_avatar::{AvatarCosmetics, user_avatar_with_cosmetics};
 use crate::components::{button, icon_button, toast, tooltip};
 use crate::stores::query_client;
 
@@ -368,11 +368,15 @@ impl SpaceSettingsModal {
                                 .min_w_0()
                                 .items_center()
                                 .gap(theme_spacing(2.5))
-                                .child(user_avatar(
+                                .child(user_avatar_with_cosmetics(
                                     member.user.as_ref(),
                                     &self.rest,
                                     AVATAR_SIZE,
                                     false,
+                                    AvatarCosmetics {
+                                        member: member.equipped_cosmetics.as_ref(),
+                                        ..AvatarCosmetics::default()
+                                    },
                                     cx,
                                 ))
                                 .child(
