@@ -106,6 +106,9 @@ pub fn merge_space_profile(
             }
             _ => main_profile.typing_emoji_animation.clone(),
         },
+        typing_text: space_profile
+            .and_then(|space_profile| space_profile.typing_text.clone())
+            .or_else(|| main_profile.typing_text.clone()),
         badge_settings: space_profile
             .and_then(|space_profile| space_profile.badge_settings.clone())
             .or_else(|| main_profile.badge_settings.clone()),

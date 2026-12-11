@@ -1,8 +1,9 @@
-use gpui::{AnyElement, App, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, SharedString, div, prelude::*};
 use mutualzz_client::typing_emojis::ResolvedTypingEmojis;
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_protocol::User;
 use mutualzz_ui::ActiveTheme;
+use mutualzz_ui_core::theme_spacing;
 
 use crate::components::typing_trio::{TypingTrioProps, typing_trio};
 use crate::utils::typing_emojis::resolve_user_typing_emojis;
@@ -49,7 +50,7 @@ pub fn resolved_typing_trio(
         .flex_row()
         .flex_none()
         .items_center()
-        .gap(px(3.0))
+        .gap(theme_spacing(0.75))
         .children(typing_trio(
             TypingTrioProps {
                 id,

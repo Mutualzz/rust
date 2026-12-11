@@ -2,7 +2,9 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
 use gpui::App;
-use mutualzz_client::typing_emojis::{ResolvedTypingEmojis, resolve_typing_emojis};
+use mutualzz_client::typing_emojis::{
+    ResolvedTypingEmojis, resolve_typing_emojis, resolve_typing_text,
+};
 use mutualzz_protocol::User;
 
 use crate::stores::account_settings_store;
@@ -32,4 +34,16 @@ pub fn resolve_user_typing_emojis(
         return None;
     }
     resolve_typing_emojis(state, user, space_id, is_typing_emoji_failed)
+}
+
+pub fn resolve_user_typing_text(
+    state: &mutualzz_client::ClientState,
+    user: Option<&User>,
+    space_id: Option<&str>,
+    cx: &App,
+) -> Option<String> {
+    if !account_settings_store::messages(cx).show_custom_typing_emojis {
+        return None;
+    }
+    resolve_typing_text(state, user, space_id)
 }

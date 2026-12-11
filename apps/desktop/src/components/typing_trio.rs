@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, Hsla, Img, ObjectFit, SharedString, StyledImage,
-    Transformation, div, img, point, prelude::*, px, radians, size,
+    Animation, AnimationExt, AnyElement, Hsla, ImageDropShadow, Img, ObjectFit, SharedString,
+    StyledImage, Transformation, div, hsla, img, point, prelude::*, px, radians, size,
 };
 use mutualzz_client::RestClient;
 use mutualzz_protocol::{TypingEmoji, TypingEmojis};
@@ -19,7 +19,11 @@ struct Frame {
     rotate_degrees: f32,
     opacity: f32,
     brightness: f32,
+    glow: f32,
 }
+
+const GLOW_STD_DEVIATION: f32 = 4.0;
+const GLOW_OPACITY: f32 = 0.9;
 
 const REST: Frame = Frame {
     offset: 0.0,
@@ -29,6 +33,7 @@ const REST: Frame = Frame {
     rotate_degrees: 0.0,
     opacity: 1.0,
     brightness: 1.0,
+    glow: 0.0,
 };
 
 const fn at(offset: f32) -> Frame {
@@ -61,10 +66,11 @@ const fn rotated(offset: f32, rotate_degrees: f32) -> Frame {
     }
 }
 
-const fn brightened(offset: f32, brightness: f32) -> Frame {
+const fn glowing(offset: f32, brightness: f32, glow: f32) -> Frame {
     Frame {
         offset,
         brightness,
+        glow,
         ..REST
     }
 }
@@ -88,10 +94,10 @@ static BOUNCE: TypingAnimation = TypingAnimation {
 
 static SHIMMER: TypingAnimation = TypingAnimation {
     frames: &[
-        brightened(0.0, 1.0),
-        brightened(0.3, 1.6),
-        brightened(0.6, 1.0),
-        brightened(1.0, 1.0),
+        glowing(0.0, 1.0, 0.0),
+        glowing(0.3, 1.6, 1.0),
+        glowing(0.6, 1.0, 0.0),
+        glowing(1.0, 1.0, 0.0),
     ],
     duration: 1.5,
     stagger: 0.25,
@@ -164,6 +170,7 @@ fn sample(frames: &[Frame], progress: f32) -> Frame {
                 rotate_degrees: mix(previous.rotate_degrees, next.rotate_degrees),
                 opacity: mix(previous.opacity, next.opacity),
                 brightness: mix(previous.brightness, next.brightness),
+                glow: mix(previous.glow, next.glow),
             };
         }
         previous = *next;
@@ -212,6 +219,15 @@ fn animated_emoji(
             repeating(animation),
             move |image, delta| {
                 let current = sample(animation.frames, (delta - phase).rem_euclid(1.0));
+                let image = if current.glow > 0.0 {
+                    image.drop_shadow(ImageDropShadow {
+                        offset: point(px(0.0), px(0.0)),
+                        std_deviation: px(GLOW_STD_DEVIATION * current.glow),
+                        color: hsla(0.0, 0.0, 1.0, GLOW_OPACITY * current.glow),
+                    })
+                } else {
+                    image
+                };
                 image
                     .with_transformation(
                         Transformation::scale(size(current.scale_x, current.scale_y))
@@ -253,7 +269,21 @@ pub fn typing_trio(props: TypingTrioProps<'_>, rest: &RestClient) -> Vec<AnyElem
         .enumerate()
         .map(|(index, slot)| {
             let image = match slot {
-                TypingEmoji::Unicode { value } => img(twemoji_url(value)),
+                TypingEmoji::Unicode { value } => {
+                    let glyph = value.clone();
+                    let glyph_size = props.emoji_size;
+                    img(twemoji_url(value)).with_fallback(move || {
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(glyph_size))
+                            .text_size(px(glyph_size))
+                            .line_height(px(glyph_size))
+                            .child(glyph.clone())
+                            .into_any_element()
+                    })
+                }
                 TypingEmoji::Expression {
                     id,
                     animated,
@@ -300,6 +330,14 @@ mod tests {
         let squashed = sample(JELLY.frames, 0.15);
         assert!((squashed.scale_x - 1.25).abs() < 0.001);
         assert!((squashed.scale_y - 0.75).abs() < 0.001);
+    }
+
+    #[test]
+    fn shimmer_glows_with_the_brightness_peak_and_rests_without_it() {
+        let peak = sample(SHIMMER.frames, 0.3);
+        assert!((peak.brightness - 1.6).abs() < 0.001);
+        assert!((peak.glow - 1.0).abs() < 0.001);
+        assert!(sample(SHIMMER.frames, 0.8).glow.abs() < 0.001);
     }
 
     #[test]

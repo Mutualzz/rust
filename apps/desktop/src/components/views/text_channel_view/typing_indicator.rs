@@ -42,13 +42,29 @@ impl MessagePane {
             .iter()
             .filter_map(|user_id| users.get(user_id).cloned())
             .collect();
-        let segments = typing_segments(typists.len())?;
         let space_id = self
             .client_state
             .read(cx)
             .channels
             .get(&self.channel_id)
             .and_then(|channel| channel.space_id.clone());
+        let custom_texts: Vec<Option<String>> = {
+            let state = self.client_state.read(cx);
+            typists
+                .iter()
+                .take(2)
+                .map(|user| {
+                    crate::utils::typing_emojis::resolve_user_typing_text(
+                        state,
+                        Some(user),
+                        space_id.as_deref(),
+                        cx,
+                    )
+                })
+                .collect()
+        };
+        let has_custom: Vec<bool> = custom_texts.iter().map(Option::is_some).collect();
+        let segments = typing_segments(typists.len(), &has_custom)?;
         let member_styles: Vec<Option<mutualzz_protocol::DisplayNameStyle>> = {
             let state = self.client_state.read(cx);
             typists
@@ -66,6 +82,16 @@ impl MessagePane {
             match segment {
                 TypingSegment::Text(text) => {
                     text_parts.push(div().whitespace_nowrap().child(text).into_any_element())
+                }
+                TypingSegment::CustomText(index) => {
+                    if let Some(Some(custom_text)) = custom_texts.get(index) {
+                        text_parts.push(
+                            div()
+                                .whitespace_nowrap()
+                                .child(custom_text.clone())
+                                .into_any_element(),
+                        );
+                    }
                 }
                 TypingSegment::Name(index) => {
                     let Some(user) = typists.get(index) else {
@@ -109,7 +135,7 @@ impl MessagePane {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(theme_spacing(1.5))
                             .child(trio)
                             .child(name)
                             .into_any_element(),
@@ -150,10 +176,14 @@ impl MessagePane {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum TypingSegment {
     Name(usize),
+    CustomText(usize),
     Text(String),
 }
 
-fn template_segments(template: &str) -> Vec<TypingSegment> {
+fn template_segments(
+    template: &str,
+    placeholder_segments: &dyn Fn(&str) -> Vec<TypingSegment>,
+) -> Vec<TypingSegment> {
     let mut segments = Vec::new();
     let mut rest = template;
     while let Some(start) = rest.find("{{") {
@@ -164,7 +194,7 @@ fn template_segments(template: &str) -> Vec<TypingSegment> {
             segments.push(TypingSegment::Text(rest[..start].to_owned()));
         }
         let placeholder = rest[start + 2..start + length].trim();
-        segments.push(TypingSegment::Name(usize::from(placeholder == "name2")));
+        segments.extend(placeholder_segments(placeholder));
         rest = &rest[start + length + 2..];
     }
     if !rest.is_empty() {
@@ -173,12 +203,46 @@ fn template_segments(template: &str) -> Vec<TypingSegment> {
     segments
 }
 
-pub(super) fn typing_segments(count: usize) -> Option<Vec<TypingSegment>> {
-    let key = match count {
-        0 => return None,
-        1 => "chat:typing.one",
-        2 => "chat:typing.two",
-        _ => "chat:typing.many",
+fn named_segments(key: &str) -> Vec<TypingSegment> {
+    template_segments(&t(key), &|placeholder| {
+        vec![TypingSegment::Name(usize::from(placeholder == "name2"))]
+    })
+}
+
+fn person_placeholder(placeholder: &str, index: usize) -> TypingSegment {
+    if placeholder == "text" {
+        TypingSegment::CustomText(index)
+    } else {
+        TypingSegment::Name(index)
+    }
+}
+
+fn person_segments(key: &str, index: usize) -> Vec<TypingSegment> {
+    template_segments(&t(key), &|placeholder| {
+        vec![person_placeholder(placeholder, index)]
+    })
+}
+
+pub(super) fn typing_segments(count: usize, has_custom: &[bool]) -> Option<Vec<TypingSegment>> {
+    let custom = |index: usize| has_custom.get(index).copied().unwrap_or(false);
+    let segment_key = |index: usize| {
+        if custom(index) {
+            "chat:typing.segmentCustom"
+        } else {
+            "chat:typing.segment"
+        }
     };
-    Some(template_segments(&t(key)))
+    Some(match count {
+        0 => return None,
+        1 if custom(0) => person_segments("chat:typing.oneCustom", 0),
+        1 => named_segments("chat:typing.one"),
+        2 if custom(0) || custom(1) => {
+            template_segments(&t("chat:typing.twoCustom"), &|placeholder| {
+                let index = usize::from(placeholder == "second");
+                person_segments(segment_key(index), index)
+            })
+        }
+        2 => named_segments("chat:typing.two"),
+        _ => named_segments("chat:typing.many"),
+    })
 }

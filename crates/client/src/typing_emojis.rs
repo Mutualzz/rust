@@ -69,6 +69,23 @@ pub fn resolve_typing_emojis(
         .then(|| resolved(main_trio, user.typing_emoji_animation.as_ref()))
 }
 
+pub fn resolve_typing_text(
+    state: &ClientState,
+    user: Option<&User>,
+    space_id: Option<&str>,
+) -> Option<String> {
+    let user = user?;
+    if let Some(space_id) = space_id
+        && let Some(text) = state
+            .known_space_member(space_id, &user.id)
+            .and_then(|member| member.typing_text)
+            .filter(|text| !text.is_empty())
+    {
+        return Some(text);
+    }
+    user.typing_text.clone().filter(|text| !text.is_empty())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PickableEmoji<'a> {
     pub is_emoji: bool,

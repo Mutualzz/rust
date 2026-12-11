@@ -85,6 +85,7 @@ pub fn is_space_setting_overridden(
         SpaceProfileSetting::TypingEmojis => {
             draft.typing_emojis != main_draft.typing_emojis
                 || draft.typing_emoji_animation != main_draft.typing_emoji_animation
+                || draft.typing_text != main_draft.typing_text
         }
         SpaceProfileSetting::Theme => draft.theme != main_draft.theme,
         SpaceProfileSetting::Background => {
@@ -114,6 +115,7 @@ pub fn reset_space_setting(
         SpaceProfileSetting::TypingEmojis => {
             draft.typing_emojis = main_draft.typing_emojis.clone();
             draft.typing_emoji_animation = main_draft.typing_emoji_animation.clone();
+            draft.typing_text = main_draft.typing_text.clone();
         }
         SpaceProfileSetting::Theme => draft.theme = main_draft.theme.clone(),
         SpaceProfileSetting::Background => {
@@ -204,6 +206,7 @@ pub struct SpaceProfileSavePayload {
     pub display_name_style: Option<DisplayNameStyle>,
     pub typing_emojis: Option<TypingEmojis>,
     pub typing_emoji_animation: Option<String>,
+    pub typing_text: Option<String>,
     pub theme: Option<serde_json::Value>,
     pub background_color: Option<String>,
     pub background_image: Option<String>,
@@ -247,6 +250,9 @@ pub fn space_profile_save_payload(
             .flatten(),
         typing_emoji_animation: overridden(SpaceProfileSetting::TypingEmojis)
             .then(|| draft.typing_emoji_animation.clone())
+            .flatten(),
+        typing_text: overridden(SpaceProfileSetting::TypingEmojis)
+            .then(|| draft.typing_text.clone())
             .flatten(),
         theme: overridden(SpaceProfileSetting::Theme)
             .then(|| draft.theme.clone())
