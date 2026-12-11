@@ -344,6 +344,36 @@ pub fn staff_report_content(
                     .into_any_element(),
             )
         }
+        ReportContent::Cosmetic { data } => {
+            let author = data.author.as_ref().map_or_else(
+                || t("staff:report.content.unknown"),
+                |author| author.display_name().to_owned(),
+            );
+            let cosmetic = &data.cosmetic;
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(0.5))
+                    .child(text(TypographyLevel::TitleMd, cosmetic.name.clone()))
+                    .child(muted(
+                        TypographyLevel::BodyXs,
+                        format!(
+                            "{} · {}",
+                            t(&format!(
+                                "staff:report.content.cosmeticKinds.{}",
+                                cosmetic.kind
+                            )),
+                            t_args("staff:report.content.byAuthor", &[("author", &author)])
+                        ),
+                        cx,
+                    ))
+                    .when_some(cosmetic.description.clone(), |column, description| {
+                        column.child(text(TypographyLevel::BodySm, description))
+                    })
+                    .into_any_element(),
+            )
+        }
         ReportContent::Unknown => None,
     }
 }

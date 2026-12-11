@@ -48,6 +48,7 @@ pub enum AppRoute {
     UserProfile(String, Option<String>),
     ProfileEditor(Option<String>),
     ThemeCreator,
+    CosmeticCreator,
     Onboarding,
     Staff(crate::staff::StaffPage),
     Support,
@@ -112,6 +113,7 @@ impl AppRoute {
             Self::ProfileEditor(None) => "/profile".to_owned(),
             Self::ProfileEditor(Some(space_id)) => format!("/profile?spaceId={space_id}"),
             Self::ThemeCreator => "/theme-creator".to_owned(),
+            Self::CosmeticCreator => "/cosmetic-creator".to_owned(),
             Self::Onboarding => "/onboarding".to_owned(),
             Self::Staff(page) => page.to_path(),
             Self::Support => "/support".to_owned(),
@@ -169,6 +171,7 @@ impl AppRoute {
             )),
             ["profile"] => Some(Self::ProfileEditor(space_id_query(pathname))),
             ["theme-creator"] => Some(Self::ThemeCreator),
+            ["cosmetic-creator"] => Some(Self::CosmeticCreator),
             ["onboarding"] => Some(Self::Onboarding),
             ["staff", rest @ ..] => {
                 crate::staff::StaffPage::parse(rest, query_value(pathname, "type")).map(Self::Staff)
@@ -520,6 +523,10 @@ mod tests {
             Some(AppRoute::ThemeCreator)
         );
         assert_eq!(AppRoute::ThemeCreator.to_path(), "/theme-creator");
+        assert_eq!(
+            AppRoute::parse("/cosmetic-creator"),
+            Some(AppRoute::CosmeticCreator)
+        );
         assert_eq!(AppRoute::parse("/onboarding"), Some(AppRoute::Onboarding));
         assert_eq!(AppRoute::Onboarding.to_path(), "/onboarding");
     }

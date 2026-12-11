@@ -13,7 +13,9 @@ use mutualzz_ui_core::{Color, ColorValue, TypographyLevel, theme_spacing};
 
 use crate::components::paper::paper;
 use crate::components::profile::trigger::{PopoverPlacement, profile_trigger};
-use crate::components::user::user_avatar::user_avatar_without_menu;
+use crate::components::user::user_avatar::{
+    AvatarCosmetics, user_avatar_with_cosmetics_without_menu,
+};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
 use crate::components::voice::headphones_off_icon;
 use crate::components::voice::member_drag::{
@@ -40,6 +42,8 @@ pub struct VoiceChannelMember {
     pub name_style: Option<mutualzz_protocol::DisplayNameStyle>,
     pub role_color: Option<String>,
     pub menu_member: Option<MenuSpaceMember>,
+    pub member_avatar: Option<String>,
+    pub member_cosmetics: Option<mutualzz_protocol::EquippedCosmetics>,
     pub subtle: bool,
     pub speaking: bool,
     pub video_on: bool,
@@ -243,11 +247,16 @@ fn member_row_surface(
                             inset: false,
                         }])
                     })
-                    .child(user_avatar_without_menu(
+                    .child(user_avatar_with_cosmetics_without_menu(
                         member.user.as_ref(),
                         rest,
                         AVATAR_SIZE,
                         false,
+                        AvatarCosmetics {
+                            member: member.member_cosmetics.as_ref(),
+                            member_avatar: member.member_avatar.as_deref(),
+                            ..AvatarCosmetics::default()
+                        },
                         cx,
                     )),
             )

@@ -370,6 +370,8 @@ impl OnboardingView {
             .as_ref()
             .and_then(crate::contexts::profile_theme::build_profile_theme);
         let props = PopoutProps {
+            cosmetic_overrides: Default::default(),
+            member_cosmetics: None,
             user: account,
             display_name,
             profile: PopoutProfile::Loaded(Box::new(preview)),

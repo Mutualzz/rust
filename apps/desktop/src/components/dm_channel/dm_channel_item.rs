@@ -10,6 +10,7 @@ use mutualzz_protocol::User;
 use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography, paper};
 use mutualzz_ui_core::{ColorValue, TypographyLevel, theme_spacing, with_alpha};
 
+use crate::components::cosmetics::cosmetic_nameplate::CosmeticNameplate;
 use crate::components::dm_channel::dm_group_avatar::dm_group_avatar;
 use crate::components::small_activity_status::small_activity_status;
 use crate::components::unread_indicator::unread_indicator;
@@ -77,6 +78,8 @@ fn avatar_element(
             DM_AVATAR_SIZE,
             false,
             AvatarBadge {
+                member_cosmetics: None,
+                member_avatar: None,
                 status: &status,
                 cut_color,
                 show_offline: true,
@@ -119,6 +122,27 @@ pub fn dm_channel_item(
     let channel_id = entry.id.clone();
     let active = entry.active;
     let group_menu = !matches!(entry.avatar, DmAvatar::Direct { .. });
+    let hover_state = window.use_keyed_state(
+        SharedString::from(format!("dm-hover-{}", entry.id)),
+        cx,
+        |_window, _cx| false,
+    );
+    let hovered = *hover_state.read(cx);
+    let nameplate = match &entry.avatar {
+        DmAvatar::Direct {
+            recipient: Some(recipient),
+            ..
+        } => Some(CosmeticNameplate {
+            user_cosmetics: recipient.equipped_cosmetics.clone(),
+            member_cosmetics: None,
+            spec_override: None,
+            hovered,
+            active,
+            radius: ITEM_RADIUS,
+            rest: rest.clone(),
+        }),
+        _ => None,
+    };
     let direct_recipient = match &entry.avatar {
         DmAvatar::Direct {
             recipient: Some(recipient),
@@ -238,6 +262,15 @@ pub fn dm_channel_item(
             );
         })
     })
+    .on_hover(move |is_hovered, _window, cx| {
+        let is_hovered = *is_hovered;
+        hover_state.update(cx, |hovered, cx| {
+            *hovered = is_hovered;
+            cx.notify();
+        });
+    })
+    .relative()
+    .children(nameplate)
     .w_full()
     .flex_row()
     .rounded(px(ITEM_RADIUS))
@@ -266,7 +299,7 @@ pub fn dm_channel_item(
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(theme_spacing(0.5))
                             .min_w_0()
                             .child(
                                 div()

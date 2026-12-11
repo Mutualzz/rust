@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use gpui::{AnyElement, App, Div, Hsla, Pixels, SharedString, Window, div, prelude::*, px};
 use mutualzz_client::RestClient;
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_ui::ActiveTheme;
 use mutualzz_ui_core::{TypographyLevel, parse_css_color, theme_spacing, with_alpha};
 
@@ -191,7 +191,7 @@ pub fn profile_markdown(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let blocks = parse_markdown(source);
+    let blocks = parse_markdown_with_role(source, MarkdownRole::Profile);
     let users = HashMap::new();
     let theme = cx.theme();
     let text_color = theme.typography.colors.primary;
@@ -209,13 +209,16 @@ pub fn profile_markdown(
             rest: context.rest,
             users: &users,
             member_names: None,
+            member_cosmetics: None,
             roles: &[],
             text_color,
+            font_weight: None,
             level: None,
             emoji_only: false,
             font_scale: f32::from(font_size) / TypographyLevel::BodyMd.style().font_size,
             on_open_profile: None,
             block_effect,
+            block_fill: None,
             line_clamp: None,
             line_height: Some(PROFILE_MARKDOWN_LINE_HEIGHT),
         },

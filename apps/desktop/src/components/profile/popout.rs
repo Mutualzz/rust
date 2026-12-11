@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, App, Entity, Hsla, ObjectFit, SharedString, Window, div, img, prelude::*, px,
 };
 use mutualzz_client::RestClient;
-use mutualzz_client::markdown::parse_markdown;
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 use mutualzz_client::presence::PresenceActivity;
 use mutualzz_client::recent_activity::RecentActivity;
 use mutualzz_protocol::{ProfileConnection, User, UserProfile};
@@ -16,6 +16,10 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::{TypographyLevel, parse_color, theme_spacing, with_alpha};
 
+use crate::components::cosmetics::cosmetic_decoration::AvatarCosmeticOverrides;
+use crate::components::cosmetics::cosmetic_frame::{CosmeticProfileFrame, frame_card_radius};
+use crate::components::cosmetics::cosmetic_motion::cosmetic_hover_scope;
+use crate::components::cosmetics::cosmetic_profile_effect::CosmeticProfileEffect;
 use crate::components::markdown::markdown_renderer::{
     MarkdownContext, PROFILE_MARKDOWN_LINE_HEIGHT, markdown_renderer,
 };
@@ -30,8 +34,10 @@ use crate::components::profile::shared::recent_activities_section::{
     RecentActivitiesProps, recent_activities_section,
 };
 use crate::components::small_activity_status::{SmallActivityOptions, small_activity_status};
-use crate::components::user::user_avatar::{AvatarBadge, profile_avatar_with_badge_without_menu};
+use crate::components::user::user_avatar::{AvatarBadge, profile_avatar_with_badge_and_overrides};
 use crate::components::user::user_badges::user_badges;
+use crate::stores::cosmetic_store;
+use mutualzz_protocol::{COSMETIC_FRAME_UNIT, CosmeticKind, CosmeticSpec, EquippedCosmetics};
 
 pub const POPOUT_WIDTH: f32 = 360.0;
 const POPOUT_RADIUS: f32 = 12.0;
@@ -56,9 +62,9 @@ const SKELETON_FONT_SIZE: f32 = 13.0;
 const BADGE_SIZE: f32 = 20.0;
 
 const CHIP_ICON_SIZE: f32 = 14.0;
-const CHIP_GAP: f32 = 6.0;
-const CHIP_PADDING_X: f32 = 10.0;
-const CHIP_PADDING_Y: f32 = 4.0;
+const CHIP_GAP: f32 = 1.5;
+const CHIP_PADDING_X: f32 = 2.5;
+const CHIP_PADDING_Y: f32 = 1.0;
 const CHIP_OPACITY: f32 = 0.9;
 const RECENT_ICON_SIZE: f32 = 28.0;
 
@@ -90,6 +96,15 @@ pub struct PopoutProps<'props> {
     pub pronouns_override: Option<String>,
     pub view_switch: Option<AnyElement>,
     pub roles: Option<AnyElement>,
+    pub member_cosmetics: Option<EquippedCosmetics>,
+    pub cosmetic_overrides: PopoutCosmeticOverrides,
+}
+
+#[derive(Clone, Default)]
+pub struct PopoutCosmeticOverrides {
+    pub decoration: Option<Option<CosmeticSpec>>,
+    pub profile_effect: Option<Option<CosmeticSpec>>,
+    pub profile_frame: Option<Option<CosmeticSpec>>,
 }
 
 pub(crate) fn scrim(cx: &App) -> gpui::Div {
@@ -153,7 +168,7 @@ pub(crate) fn connection_chips(
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(px(CHIP_GAP * scale))
+            .gap(theme_spacing(CHIP_GAP) * scale)
             .children(items.into_iter().map(|connection| {
                 let label = connection_label(&connection.provider);
                 let tooltip = match &connection.display_name {
@@ -175,9 +190,9 @@ pub(crate) fn connection_chips(
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(CHIP_GAP * scale))
-                        .px(px(CHIP_PADDING_X * scale))
-                        .py(px(CHIP_PADDING_Y * scale))
+                        .gap(theme_spacing(CHIP_GAP) * scale)
+                        .px(theme_spacing(CHIP_PADDING_X) * scale)
+                        .py(theme_spacing(CHIP_PADDING_Y) * scale)
                         .rounded_full()
                         .bg(background)
                         .border_1()
@@ -212,6 +227,17 @@ pub fn user_profile_popout(
 ) -> AnyElement {
     let theme = cx.theme().clone();
     let user = props.user;
+    let frame_spec = match props.cosmetic_overrides.profile_frame.clone() {
+        Some(spec) => spec,
+        None => cosmetic_store::equipped_spec(
+            CosmeticKind::ProfileFrame,
+            user.equipped_cosmetics.as_ref(),
+            props.member_cosmetics.as_ref(),
+            rest,
+            cx,
+        ),
+    };
+    let card_radius = frame_card_radius(frame_spec.as_ref(), COSMETIC_FRAME_UNIT, POPOUT_RADIUS);
     let restricted = matches!(props.profile, PopoutProfile::Restricted);
     let profile = match &props.profile {
         PopoutProfile::Loaded(profile) => Some(profile.as_ref()),
@@ -268,21 +294,24 @@ pub fn user_profile_popout(
     let name_font =
         crate::stores::font_store::resolved_family(name_font_value.as_deref(), Some(&user.id), cx);
     let bio_element = bio.map(|bio| {
-        let blocks = parse_markdown(&bio);
+        let blocks = parse_markdown_with_role(&bio, MarkdownRole::Profile);
         let users = HashMap::new();
-        div().mt(px(8.0)).child(markdown_renderer(
+        div().mt(theme_spacing(2.0)).child(markdown_renderer(
             &blocks,
             MarkdownContext {
                 line_clamp: Some(BIO_LINES),
                 line_height: Some(PROFILE_MARKDOWN_LINE_HEIGHT),
                 on_open_profile: None,
                 block_effect: None,
+                block_fill: None,
                 key: &format!("profile-bio-{}", user.id),
                 rest,
                 users: &users,
                 member_names: None,
+                member_cosmetics: None,
                 roles: &[],
                 text_color: theme.typography.colors.primary,
+                font_weight: None,
                 level: None,
                 emoji_only: false,
                 font_scale: 1.0,
@@ -358,15 +387,20 @@ pub fn user_profile_popout(
                         .id(SharedString::from(format!("popout-avatar-{}", user.id)))
                         .relative()
                         .group("popout-avatar")
-                        .child(profile_avatar_with_badge_without_menu(
+                        .child(profile_avatar_with_badge_and_overrides(
                             Some(user),
                             rest,
                             AVATAR_SIZE,
                             props.avatar_hash_override.as_deref(),
                             AvatarBadge {
+                                member_cosmetics: props.member_cosmetics.as_ref(),
+                                member_avatar: None,
                                 status: &status,
                                 cut_color: surface,
                                 show_offline: true,
+                            },
+                            AvatarCosmeticOverrides {
+                                decoration: props.cosmetic_overrides.decoration.clone(),
                             },
                             cx,
                         ))
@@ -411,81 +445,80 @@ pub fn user_profile_popout(
         cx,
     );
 
-    let identity =
-        scrim(cx)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme_spacing(0.25))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(theme_spacing(0.75))
-                            .min_w_0()
-                            .child(profile_display_name(
-                                &props.display_name,
-                                profile.and_then(|profile| profile.display_name_style.as_ref()),
-                                Some(props.opened_at),
-                                None,
-                                move || {
-                                    div()
-                                        .typography(TypographyLevel::TitleMd)
-                                        .when_some(name_font.clone(), |name, font| {
-                                            name.font_family(font)
-                                        })
-                                },
-                                window,
-                                cx,
-                            ))
-                            .children(pronouns.map(|pronouns| {
+    let identity = scrim(cx)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme_spacing(0.25))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(theme_spacing(0.75))
+                        .min_w_0()
+                        .child(profile_display_name(
+                            &props.display_name,
+                            profile.and_then(|profile| profile.display_name_style.as_ref()),
+                            Some(props.opened_at),
+                            None,
+                            move || {
                                 div()
-                                    .flex()
-                                    .flex_row()
-                                    .gap(theme_spacing(0.75))
-                                    .typography(TypographyLevel::BodySm)
-                                    .text_color(theme.typography.colors.muted)
-                                    .child("·")
-                                    .child(pronouns)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodySm)
-                            .opacity(USERNAME_OPACITY)
-                            .child(format!("@{}", user.username)),
-                    )
-                    .children(props.view_switch)
-                    .children(user_badges(
-                        "popout",
-                        user,
-                        profile.map_or(user.badge_settings.as_ref(), |profile| {
-                            profile.badge_settings.as_ref()
-                        }),
-                        BADGE_SIZE,
-                        crate::components::user::user_badges::MAX_VISIBLE_BADGES,
-                        rest,
-                    ))
-                    .children(custom_status),
-            )
-            .when(loading, |identity| {
-                identity.child(div().mt(px(8.0)).flex().flex_col().children(
-                    (0..SKELETON_LINES).map(|line| {
-                        Skeleton::new(
-                            SharedString::from(format!("popout-skeleton-{}-{line}", user.id)),
-                            SkeletonProps {
-                                variant: SkeletonVariant::Text,
-                                font_size: Some(SKELETON_FONT_SIZE),
-                                ..SkeletonProps::default()
+                                    .typography(TypographyLevel::TitleMd)
+                                    .when_some(name_font.clone(), |name, font| {
+                                        name.font_family(font)
+                                    })
                             },
-                        )
+                            window,
+                            cx,
+                        ))
+                        .children(pronouns.map(|pronouns| {
+                            div()
+                                .flex()
+                                .flex_row()
+                                .gap(theme_spacing(0.75))
+                                .typography(TypographyLevel::BodySm)
+                                .text_color(theme.typography.colors.muted)
+                                .child("·")
+                                .child(pronouns)
+                        })),
+                )
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodySm)
+                        .opacity(USERNAME_OPACITY)
+                        .child(format!("@{}", user.username)),
+                )
+                .children(props.view_switch)
+                .children(user_badges(
+                    "popout",
+                    user,
+                    profile.map_or(user.badge_settings.as_ref(), |profile| {
+                        profile.badge_settings.as_ref()
                     }),
+                    BADGE_SIZE,
+                    crate::components::user::user_badges::MAX_VISIBLE_BADGES,
+                    rest,
                 ))
-            })
-            .children(bio_element);
+                .children(custom_status),
+        )
+        .when(loading, |identity| {
+            identity.child(div().mt(theme_spacing(2.0)).flex().flex_col().children(
+                (0..SKELETON_LINES).map(|line| {
+                    Skeleton::new(
+                        SharedString::from(format!("popout-skeleton-{}-{line}", user.id)),
+                        SkeletonProps {
+                            variant: SkeletonVariant::Text,
+                            font_size: Some(SKELETON_FONT_SIZE),
+                            ..SkeletonProps::default()
+                        },
+                    )
+                }),
+            ))
+        })
+        .children(bio_element);
 
     let presence_card = presence_activities_list(
         ActivitiesListProps {
@@ -525,7 +558,7 @@ pub fn user_profile_popout(
         mutualzz_ui::scoped_theme(cx.theme().clone(), mutualzz_ui::has_wallpaper(), composer)
     });
 
-    paper(
+    let card = paper(
         PaperProps {
             elevation: paper::embossed(POPOUT_ELEVATION_EMBOSSED, POPOUT_ELEVATION),
             ..paper::default_props()
@@ -541,7 +574,7 @@ pub fn user_profile_popout(
     .relative()
     .flex_col()
     .w(px(POPOUT_WIDTH))
-    .rounded(px(POPOUT_RADIUS))
+    .rounded(px(card_radius))
     .overflow_hidden()
     .occlude()
     .child(mutualzz_ui::occluder())
@@ -550,12 +583,12 @@ pub fn user_profile_popout(
             .absolute()
             .inset_0()
             .flex()
-            .rounded(px(POPOUT_RADIUS))
+            .rounded(px(card_radius))
             .bg(background_color)
             .children(background_image.map(|url| {
                 img(url)
                     .size_full()
-                    .rounded(px(POPOUT_RADIUS))
+                    .rounded(px(card_radius))
                     .object_fit(ObjectFit::Cover)
             })),
     )
@@ -580,6 +613,25 @@ pub fn user_profile_popout(
                     .children(connections)
                     .children(composer),
             ),
+    )
+    .child(CosmeticProfileEffect {
+        user_cosmetics: user.equipped_cosmetics.clone(),
+        member_cosmetics: props.member_cosmetics.clone(),
+        spec_override: props.cosmetic_overrides.profile_effect.clone(),
+        radius: card_radius,
+        on_profile_page: false,
+        rest: rest.clone(),
+    });
+    cosmetic_hover_scope(
+        format!("cosmetic-popout-{}", user.id),
+        CosmeticProfileFrame {
+            spec: frame_spec,
+            unit: COSMETIC_FRAME_UNIT,
+            rest: rest.clone(),
+            child: card.into_any_element(),
+        },
+        window,
+        cx,
     )
     .into_any_element()
 }

@@ -132,6 +132,8 @@ pub fn header_block(
         avatar_size,
         context.avatar_hash_override,
         AvatarBadge {
+            member_cosmetics: None,
+            member_avatar: None,
             status: context.status,
             cut_color: theme.colors.surface.solid(),
             show_offline: false,

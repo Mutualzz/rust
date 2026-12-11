@@ -1,9 +1,9 @@
 use gpui::{AnyElement, App, Entity, FontWeight, SharedString, div, img, prelude::*, px};
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::ProfileBlockContent;
 use mutualzz_ui::{
-    Button, ButtonGroup, ButtonGroupProps, ButtonProps, InputColor, InputColorProps, InputProps,
-    PaperProps, PaperVariant, StyledTypography,
+    ActiveTheme, Button, ButtonGroup, ButtonGroupProps, ButtonProps, InputColor, InputColorProps,
+    InputProps, PaperProps, PaperVariant, StyledTypography,
 };
 use mutualzz_ui_core::{
     Breakpoint, Color, Responsive, Size, SizeValue, TypographyLevel, theme_spacing,
@@ -142,6 +142,37 @@ fn field_hint(text: &str) -> AnyElement {
         .opacity(HINT_OPACITY)
         .line_height(gpui::relative(1.4))
         .child(text.to_owned())
+        .into_any_element()
+}
+
+fn typing_text_preview(
+    state: &Entity<ProfileEditorState>,
+    draft: &ProfileDraft,
+    cx: &App,
+) -> AnyElement {
+    let name = state
+        .read(cx)
+        .client_state
+        .as_ref()
+        .and_then(|client| client.read(cx).current_user.as_ref())
+        .map(|user| user.display_name().to_owned())
+        .unwrap_or_default();
+    let text = match draft
+        .typing_text
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        Some(custom) => t_args(
+            "chat:typing.oneCustom",
+            &[("name", &name), ("text", &custom)],
+        ),
+        None => t_args("chat:typing.one", &[("name", &name)]),
+    };
+    div()
+        .typography(TypographyLevel::BodySm)
+        .text_color(cx.theme().typography.colors.secondary)
+        .child(text)
         .into_any_element()
 }
 
@@ -678,7 +709,7 @@ fn style_tab(
 ) -> Vec<AnyElement> {
     let font_state = state.clone();
     let rest = state.read(cx).rest().clone();
-    vec![
+    let mut cards = vec![
         setting_card(cx)
             .child(crate::components::profile::editor::compact_font_picker::CompactFontPicker {
                 id: "page-font".into(),
@@ -733,8 +764,54 @@ fn style_tab(
                     cx,
                 ),
             )
+            .child(inspector_field_label(t("settings:profile.inspector.appearance.typingText")))
+            .child(field_hint(&t(
+                "settings:profile.inspector.appearance.typingTextHint",
+            )))
+            .child(draft_input(
+                state,
+                "page-typing-text",
+                draft.typing_text.clone().unwrap_or_default(),
+                &t("settings:profile.inspector.appearance.typingTextPlaceholder"),
+                |draft, text| {
+                    let units: Vec<u16> = text
+                        .encode_utf16()
+                        .take(mutualzz_protocol::MAX_TYPING_TEXT_LENGTH)
+                        .collect();
+                    let text = String::from_utf16_lossy(&units);
+                    draft.typing_text = (!text.is_empty()).then_some(text);
+                },
+            ))
+            .child(typing_text_preview(state, draft, cx))
             .into_any_element(),
-    ]
+    ];
+    let snapshot = state.read(cx);
+    if let Some((on_open, client_state)) = snapshot
+        .on_open_cosmetic_creator
+        .clone()
+        .zip(snapshot.client_state.clone())
+    {
+        cards.push(
+            setting_card(cx)
+                .child(inspector_field_label(t(
+                    "settings:profile.inspector.appearance.cosmetics",
+                )))
+                .child(field_hint(&t(
+                    "settings:profile.inspector.appearance.cosmeticsHint",
+                )))
+                .child(
+                    crate::components::cosmetic_creator::cosmetics_field::CosmeticsField {
+                        id: "profile-editor-cosmetics".into(),
+                        space_id: snapshot.selected_space_id.clone(),
+                        client_state,
+                        rest: snapshot.rest().clone(),
+                        on_open,
+                    },
+                )
+                .into_any_element(),
+        );
+    }
+    cards
 }
 
 pub fn profile_page_inspector(

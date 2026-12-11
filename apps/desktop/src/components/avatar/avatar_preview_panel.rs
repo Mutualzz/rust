@@ -104,6 +104,8 @@ pub fn avatar_preview_panel(
             PREVIEW_PROFILE_SIZE,
             false,
             AvatarBadge {
+                member_cosmetics: None,
+                member_avatar: None,
                 status,
                 cut_color: surface,
                 show_offline: false,

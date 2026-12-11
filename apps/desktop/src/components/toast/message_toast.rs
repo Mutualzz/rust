@@ -4,6 +4,11 @@ use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
+use std::collections::HashMap;
+
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
+
+use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::user::user_avatar::user_avatar;
 
 const AVATAR_SIZE: f32 = 48.0;
@@ -71,8 +76,8 @@ pub fn message_toast(
     notification: &MessageNotification,
     rest: &RestClient,
     on_open_channel: OpenChannelHandler,
-    window: &Window,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let text_colors = cx.theme().typography.colors;
     let viewport_width = f32::from(window.viewport_size().width);
@@ -108,12 +113,38 @@ pub fn message_toast(
                     .child(t("chat:toast.onlyMentioned")),
             )
             .child(link),
-        Some(text) => div()
-            .flex()
-            .flex_col()
-            .mt(px(CONTENT_MARGIN_TOP))
-            .child(div().max_w_full().child(text))
-            .child(link),
+        Some(text) => {
+            let blocks = parse_markdown_with_role(&text, MarkdownRole::Preview);
+            let markdown = markdown_renderer(
+                &blocks,
+                MarkdownContext {
+                    key: &format!("toast-{id}"),
+                    rest,
+                    users: &HashMap::new(),
+                    member_names: None,
+                    member_cosmetics: None,
+                    roles: &[],
+                    text_color: text_colors.primary,
+                    font_weight: None,
+                    level: None,
+                    emoji_only: false,
+                    font_scale: 1.0,
+                    on_open_profile: None,
+                    block_effect: None,
+                    block_fill: None,
+                    line_clamp: None,
+                    line_height: None,
+                },
+                window,
+                cx,
+            );
+            div()
+                .flex()
+                .flex_col()
+                .mt(px(CONTENT_MARGIN_TOP))
+                .child(div().max_w_full().child(markdown))
+                .child(link)
+        }
     };
 
     div()

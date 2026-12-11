@@ -7,6 +7,7 @@ use mutualzz_ui::{Modal, ModalCloseHandler};
 
 use crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio;
 use crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved;
+use crate::components::cosmetic_creator::cosmetics_field::OpenCosmeticCreator;
 use crate::components::settings::SettingsAction;
 use crate::components::settings::settings_modal_frame::{
     SettingsModalFrameProps, settings_modal_frame,
@@ -66,6 +67,7 @@ pub struct UserSettingsModal {
     pub on_previous_avatar_removed: PreviousAvatarRemoved,
     pub on_open_avatar_studio: OpenAvatarStudio,
     pub on_customize_profile: SettingsAction,
+    pub on_open_cosmetic_creator: OpenCosmeticCreator,
     pub on_run_setup: SettingsAction,
     pub on_open_support: SettingsAction,
     pub on_discord_unlinked: DiscordUnlinked,
@@ -159,6 +161,7 @@ impl RenderOnce for UserSettingsModal {
             on_previous_avatar_removed: self.on_previous_avatar_removed,
             on_open_avatar_studio: self.on_open_avatar_studio,
             on_customize_profile: self.on_customize_profile,
+            on_open_cosmetic_creator: self.on_open_cosmetic_creator,
             on_run_setup: self.on_run_setup,
             on_discord_unlinked: self.on_discord_unlinked,
             expressions: self.expressions,

@@ -1,6 +1,8 @@
 use mutualzz_i18n::{t, t_args};
 use std::rc::Rc;
 
+use crate::components::cosmetics::cosmetic_motion::cosmetic_hover_scope;
+use crate::components::cosmetics::cosmetic_profile_effect::CosmeticProfileEffect;
 use crate::components::profile::viewer::profile_block_renderer::BlockEditing;
 use gpui::{
     AnyElement, App, Entity, Hsla, ObjectFit, Pixels, SharedString, Size, Window, div, img,
@@ -8,6 +10,7 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::{ClientState, RestClient};
+use mutualzz_protocol::EquippedCosmetics;
 use mutualzz_protocol::UserProfile;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, PaperProps, PaperVariant, Skeleton, SkeletonLength,
@@ -441,6 +444,7 @@ pub struct CanvasInput<'a> {
     pub display_name_override: Option<&'a str>,
     pub avatar_hash_override: Option<&'a str>,
     pub pronouns_override: Option<Option<&'a str>>,
+    pub profile_effect: Option<Option<EquippedCosmetics>>,
 }
 
 struct BackgroundLayerInput {
@@ -550,6 +554,7 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
         display_name_override,
         avatar_hash_override,
         pronouns_override,
+        profile_effect,
     } = input;
     let user_id = owner.id.as_str();
     let block_rect = |block: &&mutualzz_protocol::ProfileBlock| BlockRect {
@@ -659,7 +664,17 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
                     )
                 })
                 .collect();
-            div()
+            let effect = profile_effect
+                .clone()
+                .map(|member_cosmetics| CosmeticProfileEffect {
+                    user_cosmetics: owner.equipped_cosmetics.clone(),
+                    member_cosmetics,
+                    spec_override: None,
+                    radius: f32::from(scale.px(CANVAS_RADIUS)),
+                    on_profile_page: true,
+                    rest: rest.clone(),
+                });
+            let canvas = div()
                 .absolute()
                 .top_0()
                 .left(px(left_offset))
@@ -687,7 +702,18 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
                 .children(behind_layers)
                 .children(blocks)
                 .children(above_layers)
+                .children(effect);
+            if profile_effect.is_some() {
+                cosmetic_hover_scope(
+                    format!("cosmetic-profile-page-{user_id}"),
+                    canvas,
+                    window,
+                    cx,
+                )
                 .into_any_element()
+            } else {
+                canvas.into_any_element()
+            }
         });
         div()
             .relative()
@@ -827,6 +853,10 @@ pub fn profile_viewer_page(
         );
     }
     let space_view = viewer_space_view(viewer.read(cx), client_state.read(cx), draft.is_some(), cx);
+    let member_cosmetics = space_view
+        .as_ref()
+        .and_then(|space_view| space_view.member.as_ref())
+        .and_then(|member| member.equipped_cosmetics.clone());
     let merged = space_view
         .as_ref()
         .and_then(|space_view| space_view.merged_profile.as_ref());
@@ -950,6 +980,7 @@ pub fn profile_viewer_page(
                     display_name_override: display_name_override.as_deref(),
                     avatar_hash_override: avatar_hash_override.as_deref(),
                     pronouns_override: pronouns_override.as_ref().map(Option::as_deref),
+                    profile_effect: Some(member_cosmetics.clone()),
                 },
                 window,
                 cx,

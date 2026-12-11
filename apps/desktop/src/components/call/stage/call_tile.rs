@@ -9,7 +9,9 @@ use super::call_tile_name::call_tile_name;
 use super::{CallStageData, CallTileData};
 use crate::components::call::ringing_avatar::{RingingAvatarProps, ringing_avatar};
 use crate::components::paper::{self, paper};
-use crate::components::user::user_avatar::user_avatar_without_menu;
+use crate::components::user::user_avatar::{
+    AvatarCosmetics, user_avatar_with_cosmetics_without_menu,
+};
 use crate::components::voice::video_view::{VideoViewProps, video_view};
 
 pub const TILE_RADIUS: f32 = 12.0;
@@ -19,6 +21,7 @@ const AVATAR_STEP: f32 = 16.0;
 const AVATAR_HEIGHT_RATIO: f32 = 0.36;
 const SPEAKING_RING: f32 = 3.0;
 const CONNECTING_OPACITY: f32 = 0.55;
+const SPEAKING_RING_FADE: std::time::Duration = std::time::Duration::from_millis(120);
 
 pub fn avatar_size_for(tile_height: f32) -> f32 {
     let steps = (tile_height * AVATAR_HEIGHT_RATIO / AVATAR_STEP).round();
@@ -65,11 +68,16 @@ fn participant_content(
         return div()
             .flex_none()
             .when(tile.connecting, |avatar| avatar.opacity(CONNECTING_OPACITY))
-            .child(user_avatar_without_menu(
+            .child(user_avatar_with_cosmetics_without_menu(
                 tile.user.as_ref(),
                 &data.rest,
                 avatar_size,
                 false,
+                AvatarCosmetics {
+                    member: tile.member_cosmetics.as_ref(),
+                    member_avatar: tile.member_avatar.as_deref(),
+                    ..AvatarCosmetics::default()
+                },
                 cx,
             ))
             .into_any_element();
@@ -178,16 +186,24 @@ pub fn call_tile(
         })
     })
     .child(content)
-    .when(tile.speaking, |paper| {
-        paper.child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px(TILE_RADIUS))
-                .border(px(SPEAKING_RING))
-                .border_color(success),
-        )
-    })
+    .child(
+        div()
+            .id(SharedString::from(format!("call-tile-ring-{key}")))
+            .absolute()
+            .inset_0()
+            .rounded(px(TILE_RADIUS))
+            .border(px(SPEAKING_RING))
+            .border_color(if tile.speaking {
+                success
+            } else {
+                success.opacity(0.0)
+            })
+            .transition_properties(
+                &[gpui::TransitionProperty::BorderColor],
+                SPEAKING_RING_FADE,
+                gpui::css_ease,
+            ),
+    )
     .child(name)
     .children(controls)
     .into_any_element()

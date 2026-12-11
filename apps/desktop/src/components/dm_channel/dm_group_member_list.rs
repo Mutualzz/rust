@@ -103,6 +103,8 @@ fn dm_group_member_list_item(
         AVATAR_SIZE,
         false,
         AvatarBadge {
+            member_cosmetics: None,
+            member_avatar: None,
             status: &status,
             cut_color,
             show_offline: false,

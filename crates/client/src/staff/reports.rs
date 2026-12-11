@@ -7,8 +7,8 @@ use crate::fonts::library::ApiFont;
 pub const ANY_REPORT_FILTER: &str = "any";
 pub const DEFAULT_REPORT_STATUS: &str = "pending";
 pub const REPORT_STATUSES: [&str; 4] = ["pending", "reviewed", "dismissed", "actioned"];
-pub const REPORT_TARGET_TYPES: [&str; 7] = [
-    "message", "post", "comment", "user", "space", "theme", "font",
+pub const REPORT_TARGET_TYPES: [&str; 8] = [
+    "message", "post", "comment", "user", "space", "theme", "font", "cosmetic",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -132,6 +132,24 @@ pub struct ReportedFontContent {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedCosmetic {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedCosmeticContent {
+    pub cosmetic: ReportedCosmetic,
+    #[serde(default)]
+    pub author: Option<StaffPerson>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ReportContent {
     Message {
@@ -154,6 +172,9 @@ pub enum ReportContent {
     },
     Font {
         data: ReportedFontContent,
+    },
+    Cosmetic {
+        data: ReportedCosmeticContent,
     },
     Unavailable {
         message: String,

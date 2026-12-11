@@ -267,6 +267,8 @@ pub fn custom_status_card(
                     AVATAR_SIZE,
                     false,
                     AvatarBadge {
+                        member_cosmetics: None,
+                        member_avatar: None,
                         status: props.status,
                         cut_color: surface,
                         show_offline: true,

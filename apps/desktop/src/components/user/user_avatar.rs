@@ -3,10 +3,13 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::{DefaultAvatarVersion, RestClient};
-use mutualzz_protocol::User;
-use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, Surface, paper};
+use mutualzz_protocol::{EquippedCosmetics, User};
+use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, Surface, SurfaceLayers, paper, surface};
 use mutualzz_ui_core::{ThemeKind, is_light, parse_color};
 
+use crate::components::cosmetics::cosmetic_decoration::{
+    AvatarCosmeticOverrides, DecoratedAvatar, has_decoration,
+};
 use crate::components::status_badge::status_badge_cutout;
 
 pub const AVATAR_SIZE_LARGE: f32 = 48.0;
@@ -23,6 +26,39 @@ pub fn user_avatar(
     with_user_menu(
         user_avatar_without_menu(user, rest, size, animate, cx),
         user,
+    )
+}
+
+pub fn user_avatar_with_cosmetics(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    animate: bool,
+    cosmetics: AvatarCosmetics,
+    cx: &App,
+) -> Surface {
+    with_user_menu(
+        user_avatar_with_cosmetics_without_menu(user, rest, size, animate, cosmetics, cx),
+        user,
+    )
+}
+
+pub fn user_avatar_with_cosmetics_without_menu(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    animate: bool,
+    cosmetics: AvatarCosmetics,
+    cx: &App,
+) -> Surface {
+    avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::Fixed(animate),
+        None,
+        cosmetics,
+        cx,
     )
 }
 
@@ -52,7 +88,15 @@ pub fn user_avatar_without_menu(
     animate: bool,
     cx: &App,
 ) -> Surface {
-    avatar_surface(user, rest, size, AvatarAnimation::Fixed(animate), None, cx)
+    avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::Fixed(animate),
+        None,
+        AvatarCosmetics::default(),
+        cx,
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -99,18 +143,51 @@ impl RenderOnce for HoverAnimatedImage {
     }
 }
 
+pub fn user_avatar_undecorated(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    member_avatar: Option<&str>,
+    cx: &App,
+) -> Surface {
+    let Some(user) = user else {
+        return missing_user_avatar(size, cx);
+    };
+    undecorated_avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::Fixed(false),
+        member_avatar,
+        cx,
+    )
+}
+
 fn avatar_surface(
     user: Option<&User>,
     rest: &RestClient,
     size: f32,
     animation: AvatarAnimation,
     avatar_hash_override: Option<&str>,
+    cosmetics: AvatarCosmetics,
     cx: &App,
 ) -> Surface {
     let Some(user) = user else {
         return missing_user_avatar(size, cx);
     };
+    let avatar_hash_override = avatar_hash_override.or(cosmetics.member_avatar);
+    let avatar = undecorated_avatar_surface(user, rest, size, animation, avatar_hash_override, cx);
+    decorate(avatar, user, cosmetics, size, rest)
+}
 
+fn undecorated_avatar_surface(
+    user: &User,
+    rest: &RestClient,
+    size: f32,
+    animation: AvatarAnimation,
+    avatar_hash_override: Option<&str>,
+    cx: &App,
+) -> Surface {
     let default_avatar_color = user
         .default_avatar
         .as_ref()
@@ -170,6 +247,37 @@ fn avatar_surface(
         .child(image)
 }
 
+fn decorate(
+    avatar: Surface,
+    user: &User,
+    cosmetics: AvatarCosmetics,
+    size: f32,
+    rest: &RestClient,
+) -> Surface {
+    if !has_decoration(Some(user), cosmetics.member, &cosmetics.overrides) {
+        return avatar;
+    }
+    surface(
+        div().flex_none().size(px(size)).child(DecoratedAvatar {
+            avatar: avatar.into_any_element(),
+            user_id: user.id.clone(),
+            user_cosmetics: user.equipped_cosmetics.clone(),
+            member_cosmetics: cosmetics.member.cloned(),
+            overrides: cosmetics.overrides,
+            size,
+            rest: rest.clone(),
+        }),
+        SurfaceLayers::default(),
+    )
+}
+
+#[derive(Clone, Default)]
+pub struct AvatarCosmetics<'member> {
+    pub member: Option<&'member EquippedCosmetics>,
+    pub member_avatar: Option<&'member str>,
+    pub overrides: AvatarCosmeticOverrides,
+}
+
 fn missing_user_avatar(size: f32, cx: &App) -> Surface {
     let text_colors = cx.theme().typography.colors;
     paper(
@@ -195,6 +303,8 @@ fn missing_user_avatar(size: f32, cx: &App) -> Surface {
 }
 
 pub struct AvatarBadge<'status> {
+    pub member_cosmetics: Option<&'status EquippedCosmetics>,
+    pub member_avatar: Option<&'status str>,
     pub status: &'status str,
     pub cut_color: Hsla,
     pub show_offline: bool,
@@ -208,7 +318,20 @@ pub fn user_avatar_with_badge(
     badge: AvatarBadge,
     cx: &App,
 ) -> Div {
-    with_badge(user_avatar(user, rest, size, animate, cx), size, badge, cx)
+    let avatar = avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::Fixed(animate),
+        None,
+        AvatarCosmetics {
+            member: badge.member_cosmetics,
+            member_avatar: badge.member_avatar,
+            ..AvatarCosmetics::default()
+        },
+        cx,
+    );
+    with_badge(with_user_menu(avatar, user), size, badge, cx)
 }
 
 pub fn profile_avatar_with_badge(
@@ -225,17 +348,23 @@ pub fn profile_avatar_with_badge(
         size,
         AvatarAnimation::OnHover,
         avatar_hash_override,
+        AvatarCosmetics {
+            member: badge.member_cosmetics,
+            member_avatar: badge.member_avatar,
+            ..AvatarCosmetics::default()
+        },
         cx,
     );
     with_badge(with_user_menu(avatar, user), size, badge, cx)
 }
 
-pub fn profile_avatar_with_badge_without_menu(
+pub fn profile_avatar_with_badge_and_overrides(
     user: Option<&User>,
     rest: &RestClient,
     size: f32,
     avatar_hash_override: Option<&str>,
     badge: AvatarBadge,
+    overrides: AvatarCosmeticOverrides,
     cx: &App,
 ) -> Div {
     let avatar = avatar_surface(
@@ -244,6 +373,35 @@ pub fn profile_avatar_with_badge_without_menu(
         size,
         AvatarAnimation::OnHover,
         avatar_hash_override,
+        AvatarCosmetics {
+            member: badge.member_cosmetics,
+            member_avatar: badge.member_avatar,
+            overrides,
+        },
+        cx,
+    );
+    with_badge(avatar, size, badge, cx)
+}
+
+pub fn user_avatar_with_badge_and_overrides(
+    user: Option<&User>,
+    rest: &RestClient,
+    size: f32,
+    badge: AvatarBadge,
+    overrides: AvatarCosmeticOverrides,
+    cx: &App,
+) -> Div {
+    let avatar = avatar_surface(
+        user,
+        rest,
+        size,
+        AvatarAnimation::Fixed(false),
+        None,
+        AvatarCosmetics {
+            member: badge.member_cosmetics,
+            member_avatar: badge.member_avatar,
+            overrides,
+        },
         cx,
     );
     with_badge(avatar, size, badge, cx)
@@ -257,12 +415,20 @@ pub fn user_avatar_with_badge_without_menu(
     badge: AvatarBadge,
     cx: &App,
 ) -> Div {
-    with_badge(
-        user_avatar_without_menu(user, rest, size, animate, cx),
+    let avatar = avatar_surface(
+        user,
+        rest,
         size,
-        badge,
+        AvatarAnimation::Fixed(animate),
+        None,
+        AvatarCosmetics {
+            member: badge.member_cosmetics,
+            member_avatar: badge.member_avatar,
+            ..AvatarCosmetics::default()
+        },
         cx,
-    )
+    );
+    with_badge(avatar, size, badge, cx)
 }
 
 fn with_badge(avatar: Surface, size: f32, badge: AvatarBadge, cx: &App) -> Div {

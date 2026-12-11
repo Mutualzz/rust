@@ -295,6 +295,9 @@ impl ChatView {
             None => popout.display_name.clone(),
         };
         let avatar_hash_override = space_view.avatar_hash().map(str::to_owned);
+        let member_cosmetics = space_view
+            .view_member()
+            .and_then(|member| member.equipped_cosmetics.clone());
         let pronouns_override = space_view
             .view_member()
             .and_then(|member| member.pronouns.clone())
@@ -362,6 +365,7 @@ impl ChatView {
                     .as_deref()
                     .and_then(mutualzz_ui_core::parse_color),
                 removable,
+                role: Some(role.clone()),
             };
             let ordered = roles_by_hierarchy(space);
             let roles: Vec<RoleEntry> = ordered
@@ -477,6 +481,7 @@ impl ChatView {
         });
         let role_picker_open = popout.role_picker_open;
         let props = PopoutProps {
+            cosmetic_overrides: Default::default(),
             user: &user,
             display_name,
             profile,
@@ -522,6 +527,7 @@ impl ChatView {
             pronouns_override,
             view_switch,
             roles: roles_element,
+            member_cosmetics,
         };
         let rest = self.rest.clone();
         let card = mutualzz_ui::with_scoped_theme(scoped_theme, cx, |cx| {

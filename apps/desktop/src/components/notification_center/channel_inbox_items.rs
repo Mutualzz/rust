@@ -55,6 +55,8 @@ fn channel_icon(icon: InboxChannelIcon, rest: &RestClient, cx: &App) -> AnyEleme
             ICON_SIZE,
             false,
             AvatarBadge {
+                member_cosmetics: None,
+                member_avatar: None,
                 status: &status,
                 cut_color: cx.theme().colors.background.solid(),
                 show_offline: true,
@@ -187,6 +189,7 @@ pub fn inbox_channel_item(
     rest: &RestClient,
     on_open: InboxAction,
     on_mark: InboxAction,
+    title_node: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
     let InboxChannelEntry {
@@ -212,6 +215,7 @@ pub fn inbox_channel_item(
             id: SharedString::from(format!("inbox-channel-{channel_id}")),
             icon: channel_icon(icon, rest, cx),
             title,
+            title_node,
             subtitle: Some(subtitle),
             actions,
             on_open: Some(on_open),

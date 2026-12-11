@@ -26,10 +26,12 @@ pub enum AppearanceAction {
     SetDefaultMemberListVisible(bool),
     ResetChannelListWidth,
     ResetDmChannelListWidth,
+    ResetFeedSidebarWidth,
     ResetCollapsedCategories,
     ResetSpaceOrder,
     SetDontShowLinkWarning(bool),
     SetReducedMotion(bool),
+    SetCosmeticAnimation(mutualzz_client::cosmetics::CosmeticAnimationMode),
     SetHighContrast(bool),
     SetUiDensity(UiDensityScale),
 }
@@ -48,6 +50,7 @@ pub struct AppearanceValues {
     pub default_member_list_visible: bool,
     pub dont_show_link_warning: bool,
     pub reduced_motion: bool,
+    pub cosmetic_animation: mutualzz_client::cosmetics::CosmeticAnimationMode,
     pub high_contrast: bool,
     pub ui_density: UiDensityScale,
 }

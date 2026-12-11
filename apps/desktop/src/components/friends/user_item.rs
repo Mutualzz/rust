@@ -107,6 +107,8 @@ pub fn user_item(
                 AVATAR_SIZE,
                 false,
                 AvatarBadge {
+                    member_cosmetics: None,
+                    member_avatar: None,
                     status: &entry.status,
                     cut_color: surface,
                     show_offline: false,

@@ -75,6 +75,7 @@ const DEFAULT_ZOOM: f32 = 0.88;
 const FIT_MARGIN: f32 = 24.0;
 const GRID_STEPS: [f64; 5] = [1.0, 2.0, 4.0, 5.0, 8.0];
 const DEFAULT_GRID_STEP: f64 = 4.0;
+const TEXT_INPUT_KEY_CONTEXT: &str = "TextInput";
 const NUDGE_PIXELS: f64 = 4.0;
 const NUDGE_PIXELS_LARGE: f64 = 20.0;
 const SIDE_PANEL_WIDTH: f32 = 300.0;
@@ -139,6 +140,7 @@ pub enum LeftPanel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorConfirm {
     Leave,
+    OpenCosmeticCreator(Option<mutualzz_protocol::CosmeticKind>),
     Reset,
 }
 
@@ -235,6 +237,8 @@ pub struct ProfileEditorState {
     pub(crate) uploading_space_avatar: bool,
     pub(crate) typing_emoji_picker:
         crate::components::profile::editor::profile_typing_emojis_panel::TypingEmojiPickerState,
+    pub(crate) on_open_cosmetic_creator:
+        Option<crate::components::cosmetic_creator::cosmetics_field::OpenCosmeticCreator>,
 }
 
 impl Focusable for ProfileEditorState {
@@ -293,7 +297,16 @@ impl ProfileEditorState {
             route_space_id: None,
             uploading_space_avatar: false,
             typing_emoji_picker: Default::default(),
+            on_open_cosmetic_creator: None,
         }
+    }
+
+    pub fn with_cosmetic_creator(
+        mut self,
+        on_open: crate::components::cosmetic_creator::cosmetics_field::OpenCosmeticCreator,
+    ) -> Self {
+        self.on_open_cosmetic_creator = Some(on_open);
+        self
     }
 
     pub fn with_space(mut self, space_id: Option<String>, route_space_id: Option<String>) -> Self {
@@ -1428,8 +1441,6 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                                         .font_family(crate::fonts::monospace_font())
                                         .min_w(px(GRID_STEP_WIDTH))
                                         .text_center()
-                                        .px(mutualzz_ui_core::theme_spacing(0.5))
-                                        .py(mutualzz_ui_core::theme_spacing(0.25))
                                         .rounded(px(GRID_STEP_RADIUS))
                                         .cursor_pointer()
                                         .when(selected, |item| {
@@ -1562,6 +1573,7 @@ fn rail(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                     .items_center()
                     .gap(mutualzz_ui_core::theme_spacing(0.25))
                     .cursor_pointer()
+                    .user_select_none()
                     .on_click(move |_event, _window, cx| {
                         toggle_state.update(cx, |state, cx| {
                             state.left_panel = if state.left_panel == Some(panel) {
@@ -1774,6 +1786,7 @@ fn palette(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                             .p(mutualzz_ui_core::theme_spacing(1.0))
                             .rounded(px(PALETTE_ITEM_RADIUS))
                             .cursor_grab()
+                            .user_select_none()
                             .when(dragging, |item| item.opacity(PALETTE_DRAGGING_OPACITY))
                             .on_mouse_down(MouseButton::Left, move |event, _window, cx| {
                                 let Some(bounds) = item_bounds.get() else {
@@ -1810,6 +1823,7 @@ fn palette(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                         ),
                     )
             }))
+            .children((row.len()..PALETTE_COLUMNS).map(|_filler| div().flex_1().min_w_0()))
     });
     div()
         .flex()
@@ -1951,6 +1965,12 @@ pub fn profile_editor_page(
         .get(&owner.id)
         .map(|presence| presence.status.clone())
         .unwrap_or_else(|| "offline".to_owned());
+    let member_cosmetics = state
+        .read(cx)
+        .selected_space_id
+        .clone()
+        .and_then(|space_id| client_state.read(cx).own_space_member(&space_id).cloned())
+        .and_then(|member| member.equipped_cosmetics);
     let viewport_content = match view_mode {
         ViewMode::Popout => div()
             .id("profile-editor-popout-preview")
@@ -1964,6 +1984,7 @@ pub fn profile_editor_page(
             let measure_state = state.clone();
             profile_canvas(
                 CanvasInput {
+                    profile_effect: (view_mode == ViewMode::Page).then_some(member_cosmetics),
                     editor: (view_mode == ViewMode::Edit).then(|| {
                         crate::components::profile::editor::profile_editor_canvas::editor_canvas(
                             &state,
@@ -2080,7 +2101,11 @@ pub fn profile_editor_page(
             let state = action_state.clone();
             let guard = guard_handle.clone();
             move |window: &mut Window, cx: &mut App| {
-                if !guard.is_focused(window) {
+                let text_input_focused = window
+                    .context_stack()
+                    .iter()
+                    .any(|context| context.contains(TEXT_INPUT_KEY_CONTEXT));
+                if !guard.contains_focused(window, cx) || text_input_focused {
                     return;
                 }
                 let large = window.modifiers().shift;

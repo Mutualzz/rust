@@ -306,6 +306,15 @@ pub fn theme_font_removed_text(notification: &InboxNotification) -> String {
     )
 }
 
+pub fn cosmetic_removed_text(notification: &InboxNotification) -> String {
+    let name = notification
+        .data
+        .get("cosmeticName")
+        .cloned()
+        .unwrap_or_default();
+    t_args("common:notifications.cosmeticRemoved", &[("name", &name)])
+}
+
 pub fn space_notification_text(notification: &InboxNotification) -> String {
     let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
     let space = field("spaceName");

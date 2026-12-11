@@ -138,6 +138,8 @@ pub fn user_profile_settings(
                     AVATAR_SIZE,
                     false,
                     AvatarBadge {
+                        member_cosmetics: None,
+                        member_avatar: None,
                         status: &status,
                         cut_color: theme.colors.surface.solid(),
                         show_offline: false,

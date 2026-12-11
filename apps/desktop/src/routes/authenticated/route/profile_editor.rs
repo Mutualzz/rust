@@ -49,6 +49,30 @@ impl ChatView {
         }
     }
 
+    pub(super) fn open_cosmetic_creator_from_profile(
+        &mut self,
+        kind: Option<mutualzz_protocol::CosmeticKind>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.profile_editor.clone() else {
+            return;
+        };
+        let Some(owner_id) = self.current_user_id(cx) else {
+            return;
+        };
+        let profile = own_profile(&owner_id, cx);
+        if editor.read(cx).is_dirty(&profile, cx) {
+            editor.update(cx, |editor, cx| {
+                editor.confirm = Some(EditorConfirm::OpenCosmeticCreator(kind));
+                cx.notify();
+            });
+        } else {
+            let space_id = editor.read(cx).selected_space_id.clone();
+            self.open_cosmetic_creator(space_id, kind, window, cx);
+        }
+    }
+
     fn open_profile_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = self.profile_editor.clone() else {
             return;
@@ -241,6 +265,8 @@ impl ChatView {
                 .as_ref()
                 .and_then(crate::contexts::profile_theme::build_profile_theme);
             let props = PopoutProps {
+                cosmetic_overrides: Default::default(),
+                member_cosmetics: None,
                 user: &popout_owner,
                 display_name,
                 profile: PopoutProfile::Loaded(Box::new(profile.clone())),
@@ -292,8 +318,9 @@ impl ChatView {
         });
         let chat = cx.weak_entity();
         let modal = confirm.map(|confirm| match confirm {
-            EditorConfirm::Leave => {
+            EditorConfirm::Leave | EditorConfirm::OpenCosmeticCreator(_) => {
                 let leave_editor = editor.clone();
+                let space_id = editor.read(cx).selected_space_id.clone();
                 confirm_dialog(
                     ConfirmDialogProps {
                         id: "profile-leave",
@@ -302,13 +329,21 @@ impl ChatView {
                         confirm_label: t("settings:profile.editor.leaveConfirm").into(),
                         cancel_label: t("settings:profile.editor.keepEditing").into(),
                         pending: false,
+                        body_opacity: 0.85,
                         on_close,
                         on_confirm: Rc::new(move |window, cx| {
-                            let pending_quit = crate::main_process::windows::take_pending_quit(cx);
                             leave_editor.update(cx, |editor, cx| {
                                 editor.confirm = None;
                                 cx.notify();
                             });
+                            if let EditorConfirm::OpenCosmeticCreator(kind) = confirm {
+                                let space_id = space_id.clone();
+                                let _ = chat.update(cx, |chat, cx| {
+                                    chat.open_cosmetic_creator(space_id, kind, window, cx)
+                                });
+                                return;
+                            }
+                            let pending_quit = crate::main_process::windows::take_pending_quit(cx);
                             let _ =
                                 chat.update(cx, |chat, cx| chat.leave_profile_editor(window, cx));
                             crate::main_process::windows::resume_pending_quit(pending_quit, cx);
@@ -330,6 +365,7 @@ impl ChatView {
                         confirm_label: t("settings:profile.editor.resetToEmpty").into(),
                         cancel_label: t("common:cancel").into(),
                         pending: resetting,
+                        body_opacity: 0.85,
                         on_close,
                         on_confirm: Rc::new(move |_window, cx| {
                             let profile = own_profile(&owner_id, cx);
