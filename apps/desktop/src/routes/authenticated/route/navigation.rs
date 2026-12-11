@@ -2,6 +2,7 @@ use super::*;
 
 impl ChatView {
     pub(super) fn apply_message_event(&mut self, event: MessageEvent, cx: &mut Context<Self>) {
+        super::game_overlay::apply_overlay_message_event(&event, &self.state, cx);
         if let Some(pane) = &self.message_pane
             && pane.read(cx).channel_id() == event.channel_id()
         {
@@ -167,7 +168,11 @@ impl ChatView {
             return;
         };
         let channel_label = SharedString::from(state.channel_label(channel));
-        let channel_topic = channel.topic.clone().map(SharedString::from);
+        let channel_topic = channel
+            .topic
+            .clone()
+            .filter(|topic| !topic.is_empty())
+            .map(SharedString::from);
         self.open_channel(
             channel_id.to_owned(),
             channel_label,
@@ -267,6 +272,7 @@ impl ChatView {
             }
             AppRoute::ProfileEditor(space_id) => Some(AppRoute::ProfileEditor(space_id)),
             AppRoute::ThemeCreator => Some(AppRoute::ThemeCreator),
+            AppRoute::CosmeticCreator => Some(AppRoute::CosmeticCreator),
             AppRoute::Onboarding => Some(AppRoute::Onboarding),
             AppRoute::Support => Some(AppRoute::Support),
             AppRoute::SupportTickets => Some(AppRoute::SupportTickets),
@@ -358,6 +364,7 @@ impl ChatView {
         self.apply_staff_route(route, cx);
         self.apply_support_route(route, cx);
         self.apply_theme_creator_route(route, window, cx);
+        self.apply_cosmetic_creator_route(route, window, cx);
         self.profile_preview = std::mem::take(&mut self.profile_preview_requested)
             && matches!(route, AppRoute::UserProfile(..));
         let editor_space_id = match route {
@@ -393,11 +400,19 @@ impl ChatView {
                         )
                     });
                 });
+            let cosmetic_chat = cx.weak_entity();
+            let on_open_cosmetic_creator: crate::components::cosmetic_creator::cosmetics_field::OpenCosmeticCreator =
+                std::rc::Rc::new(move |kind, window, cx| {
+                    let _ = cosmetic_chat.update(cx, |chat, cx| {
+                        chat.open_cosmetic_creator_from_profile(kind, window, cx)
+                    });
+                });
             self.profile_editor = Some(cx.new(|cx| {
                 crate::components::profile::editor::profile_editor_page::ProfileEditorState::new(
                     rest, cx,
                 )
                 .with_messages_patcher(patcher)
+                .with_cosmetic_creator(on_open_cosmetic_creator)
                 .with_space(initial_space_id, route_space_id)
             }));
             let guard_chat = cx.weak_entity();
@@ -448,6 +463,7 @@ impl ChatView {
             | AppRoute::UserProfile(..)
             | AppRoute::ProfileEditor(_)
             | AppRoute::ThemeCreator
+            | AppRoute::CosmeticCreator
             | AppRoute::Onboarding
             | AppRoute::Staff(_)
             | AppRoute::Support

@@ -7,6 +7,7 @@ mod fonts;
 mod i18n;
 mod logger;
 mod main_process;
+mod overlay;
 mod routes;
 mod storages;
 mod stores;
@@ -191,6 +192,7 @@ impl AppRoot {
         }
         stores::query_client::clear(cx);
         stores::message_store::clear(cx);
+        stores::cosmetic_store::clear(cx);
         self.reset = None;
         self._screen_subscription = Subscription::new(|| {});
         main_process::windows::set_unload_guard(None, cx);
@@ -617,6 +619,7 @@ impl AppRoot {
         main_process::windows::set_unload_guard(None, cx);
         stores::query_client::clear(cx);
         stores::message_store::clear(cx);
+        stores::cosmetic_store::clear(cx);
         apply_user_theme(None, cx);
         let (screen, subscription) =
             Self::login_screen(&self.api_url, &self.cdn_url, notice, None, window, cx);
@@ -904,6 +907,7 @@ fn main() {
         stores::game_store::init(cx);
         stores::query_client::init(cx);
         stores::post_store::init(cx);
+        stores::cosmetic_store::init(cx);
         stores::message_store::init(cx);
         stores::profile_music_store::init(cx);
         stores::presence_refresh::init(cx);
@@ -915,6 +919,7 @@ fn main() {
         stores::recent_emoji_store::init(cx);
         stores::draft_store::init(cx);
         stores::theme_creator_store::init(cx);
+        stores::cosmetic_creator_store::init(cx);
         stores::gateway_requests::init(cx);
         stores::sound_store::init(cx);
         stores::zoom_store::init(cx);
@@ -942,6 +947,7 @@ fn main() {
         components::friends::add_friend_tab::bind_keys(cx);
         components::profile::editor::profile_editor_page::bind_keys(cx);
         components::theme_creator::bind_keys(cx);
+        components::cosmetic_creator::bind_keys(cx);
         components::post::post_comments::bind_keys(cx);
 
         let bounds = Bounds::centered(None, size(px(1600.0), px(900.0)), cx);

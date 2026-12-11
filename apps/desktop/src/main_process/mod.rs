@@ -3,12 +3,14 @@ pub mod badge;
 pub mod crash;
 #[cfg(not(any(windows, target_os = "macos")))]
 mod desktop_entry;
+pub mod global_push_to_talk;
 pub mod global_shortcuts;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod media;
 #[cfg(windows)]
 mod native_icon;
+pub mod overlay;
 pub mod process_cache;
 pub mod protocols;
 #[cfg(windows)]

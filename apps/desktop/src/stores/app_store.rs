@@ -6,6 +6,7 @@ use mutualzz_client::voice::CallPlayerCorner;
 use serde::{Deserialize, Serialize};
 
 use super::persisted;
+use crate::overlay::types::{OverlayPosition, OverlaySettings};
 
 pub const STORE_FILE: &str = "app_store.json";
 const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
@@ -65,6 +66,8 @@ pub struct AppStore {
     pub channel_list_width: f32,
     pub dm_channel_list_width: f32,
     pub dont_show_link_warning: bool,
+    pub confirm_deletes: bool,
+    pub feed_sidebar_width: f32,
     pub desktop_notifications_enabled: bool,
     pub sounds_enabled: bool,
     pub sound_toggles: BTreeMap<String, bool>,
@@ -78,6 +81,9 @@ pub struct AppStore {
     pub spellcheck_enabled: bool,
     pub keyboard_shortcuts: BTreeMap<String, String>,
     pub voice_shortcuts_work_everywhere: bool,
+    pub overlay_settings: OverlaySettings,
+    pub overlay_positions: BTreeMap<String, OverlayPosition>,
+    pub overlay_pins: BTreeMap<String, bool>,
     pub dm_call_view_height: f32,
     pub dm_call_video_height: f32,
     pub call_player_corner: CallPlayerCorner,
@@ -93,6 +99,8 @@ impl Default for AppStore {
             channel_list_width: DEFAULT_CHANNEL_LIST_WIDTH,
             dm_channel_list_width: DEFAULT_CHANNEL_LIST_WIDTH,
             dont_show_link_warning: false,
+            confirm_deletes: true,
+            feed_sidebar_width: DEFAULT_CHANNEL_LIST_WIDTH,
             desktop_notifications_enabled: true,
             sounds_enabled: true,
             sound_toggles: BTreeMap::new(),
@@ -106,6 +114,9 @@ impl Default for AppStore {
             spellcheck_enabled: true,
             keyboard_shortcuts: BTreeMap::new(),
             voice_shortcuts_work_everywhere: false,
+            overlay_settings: OverlaySettings::default(),
+            overlay_positions: BTreeMap::new(),
+            overlay_pins: BTreeMap::new(),
             dm_call_view_height: DEFAULT_DM_CALL_VIEW_HEIGHT,
             dm_call_video_height: DEFAULT_DM_CALL_VIDEO_HEIGHT,
             call_player_corner: CallPlayerCorner::default(),
@@ -118,6 +129,13 @@ impl Default for AppStore {
 
 impl Global for AppStore {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListColumn {
+    Spaces,
+    DirectMessages,
+    Feed,
+}
+
 pub fn clamp_channel_list_width(width: f32) -> f32 {
     width.clamp(MIN_CHANNEL_LIST_WIDTH, MAX_CHANNEL_LIST_WIDTH)
 }
@@ -128,25 +146,25 @@ impl AppStore {
         self.save();
     }
 
-    pub fn list_width(&self, direct_messages: bool) -> f32 {
-        if direct_messages {
-            self.dm_channel_list_width
-        } else {
-            self.channel_list_width
+    pub fn list_width(&self, column: ListColumn) -> f32 {
+        match column {
+            ListColumn::Spaces => self.channel_list_width,
+            ListColumn::DirectMessages => self.dm_channel_list_width,
+            ListColumn::Feed => self.feed_sidebar_width,
         }
     }
 
-    pub fn set_list_width(&mut self, direct_messages: bool, width: f32) {
+    pub fn set_list_width(&mut self, column: ListColumn, width: f32) {
         let width = clamp_channel_list_width(width);
-        if direct_messages {
-            self.dm_channel_list_width = width;
-        } else {
-            self.channel_list_width = width;
+        match column {
+            ListColumn::Spaces => self.channel_list_width = width,
+            ListColumn::DirectMessages => self.dm_channel_list_width = width,
+            ListColumn::Feed => self.feed_sidebar_width = width,
         }
     }
 
-    pub fn reset_list_width(&mut self, direct_messages: bool) {
-        self.set_list_width(direct_messages, DEFAULT_CHANNEL_LIST_WIDTH);
+    pub fn reset_list_width(&mut self, column: ListColumn) {
+        self.set_list_width(column, DEFAULT_CHANNEL_LIST_WIDTH);
         self.save();
     }
 
@@ -194,6 +212,11 @@ impl AppStore {
 
     pub fn set_dont_show_link_warning(&mut self, value: bool) {
         self.dont_show_link_warning = value;
+        self.save();
+    }
+
+    pub fn set_confirm_deletes(&mut self, value: bool) {
+        self.confirm_deletes = value;
         self.save();
     }
 
@@ -252,6 +275,39 @@ impl AppStore {
         self.save();
     }
 
+    pub fn update_overlay_settings(&mut self, change: impl FnOnce(&mut OverlaySettings)) {
+        change(&mut self.overlay_settings);
+        self.save();
+    }
+
+    pub fn overlay_position(&self, widget_id: &str, fallback: OverlayPosition) -> OverlayPosition {
+        self.overlay_positions
+            .get(widget_id)
+            .copied()
+            .map_or(fallback, OverlayPosition::clamped)
+    }
+
+    pub fn set_overlay_position(&mut self, widget_id: &str, position: OverlayPosition) {
+        self.overlay_positions
+            .insert(widget_id.to_owned(), position.clamped());
+        self.save();
+    }
+
+    pub fn overlay_pinned(&self, widget_id: &str, fallback: bool) -> bool {
+        self.overlay_pins.get(widget_id).copied().unwrap_or(fallback)
+    }
+
+    pub fn set_overlay_pinned(&mut self, widget_id: &str, pinned: bool) {
+        self.overlay_pins.insert(widget_id.to_owned(), pinned);
+        self.save();
+    }
+
+    pub fn reset_overlay_widgets(&mut self) {
+        self.overlay_positions.clear();
+        self.overlay_pins.clear();
+        self.save();
+    }
+
     pub fn toggle_spellcheck_enabled(&mut self) {
         self.spellcheck_enabled = !self.spellcheck_enabled;
         self.save();
@@ -265,6 +321,7 @@ impl AppStore {
     pub fn reset_on_logout(&mut self) {
         self.keyboard_shortcuts.clear();
         self.voice_shortcuts_work_everywhere = false;
+        self.overlay_settings = OverlaySettings::default();
         self.badge_color = DEFAULT_BADGE_COLOR.to_owned();
         self.member_list_visible = true;
         self.save();
@@ -279,6 +336,7 @@ pub fn init(cx: &mut App) {
     let mut store: AppStore = persisted::load(STORE_FILE);
     store.channel_list_width = clamp_channel_list_width(store.channel_list_width);
     store.dm_channel_list_width = clamp_channel_list_width(store.dm_channel_list_width);
+    store.feed_sidebar_width = clamp_channel_list_width(store.feed_sidebar_width);
     store.keyboard_shortcuts =
         mutualzz_client::keyboard_shortcuts::prune_keyboard_shortcut_overrides(
             &store.keyboard_shortcuts,

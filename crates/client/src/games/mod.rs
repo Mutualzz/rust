@@ -45,6 +45,7 @@ pub struct RemoteGameCatalog {
 #[serde(rename_all = "camelCase", default)]
 pub struct GamePreference {
     pub share: bool,
+    pub overlay: bool,
     pub last_played_at: Option<i64>,
     pub display_name: Option<String>,
     pub last_exe_path: Option<String>,
@@ -56,6 +57,7 @@ impl Default for GamePreference {
     fn default() -> Self {
         Self {
             share: true,
+            overlay: true,
             last_played_at: None,
             display_name: None,
             last_exe_path: None,

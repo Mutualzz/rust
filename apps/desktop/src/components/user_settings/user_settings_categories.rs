@@ -32,6 +32,11 @@ pub fn user_settings_categories() -> Vec<SettingsCategory> {
                 .subcategories(vec![
                     SettingsSubcategory::new("avatar", "settings:nav.avatar"),
                     SettingsSubcategory::new("page", "settings:profile.profilePage"),
+                    SettingsSubcategory::new(
+                        "cosmetics",
+                        "settings:profile.inspector.appearance.cosmetics",
+                    )
+                    .description("settings:profile.inspector.appearance.cosmeticsHint"),
                     SettingsSubcategory::new("spaces", "space:spaceProfile.settingsTitle")
                         .description("space:spaceProfile.description"),
                 ]),
@@ -158,7 +163,12 @@ pub fn user_settings_categories() -> Vec<SettingsCategory> {
                     "settings:pages.registeredGames",
                     IconName::GameController,
                 ),
-            ],
+            ]
+            .into_iter()
+            .chain(crate::main_process::overlay::is_supported().then(|| {
+                SettingsPage::new("overlay", "settings:pages.overlay", IconName::MonitorPlay)
+            }))
+            .collect(),
         ),
         SettingsCategory::new(
             "about",

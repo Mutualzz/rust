@@ -10,6 +10,7 @@ use mutualzz_client::voice::{
 use mutualzz_i18n::t;
 use mutualzz_voice::libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use mutualzz_voice::mic_test::{MicTest, MicTestLevel, MicTestOptions};
+use mutualzz_voice::noise::{NoiseFallback, NoiseQuality};
 use mutualzz_voice::session::{
     SessionError, SessionEvent, UserAudioMix, VoiceSession, VoiceSessionOptions,
 };
@@ -26,6 +27,7 @@ use crate::components::call::player::floating_call_player::floating_call_player;
 use crate::components::call::stage::{
     CallControlsData, CallJoin, CallScreen, CallStageData, CallTileData,
 };
+use crate::components::channel::channel_name::channel_name_plain;
 use crate::components::user_settings::pages::app::app_voice_video_settings::{
     CameraTestView, MicTestView, PageGuard, VoiceVideoAction, VoiceVideoValues,
 };
@@ -87,6 +89,7 @@ pub(crate) struct VoiceRuntime {
     screen_picker_task: Option<Task<()>>,
     screen_share_task: Option<Task<()>>,
     noise_suppression_pending: bool,
+    deep_filter_fallback_reason: Option<String>,
     mic_test: Option<MicTest>,
     mic_test_task: Option<Task<()>>,
     mic_test_level: Option<MicTestLevel>,
@@ -552,7 +555,9 @@ impl ChatView {
         account_id: &str,
         cx: &Context<Self>,
     ) -> crate::components::user::user_bar::UserBarVoiceControls {
-        use crate::components::user::user_bar::{UserBarVoiceControls, VoicePill};
+        use crate::components::user::user_bar::{
+            UserBarVoiceControls, VoicePill, VoicePillChannel,
+        };
         use mutualzz_client::voice::VoiceConnectionStatus;
 
         let voice = &state.voice;
@@ -575,7 +580,7 @@ impl ChatView {
                         Some(
                             format!(
                                 "{} / {}",
-                                channel.name.clone().unwrap_or_default(),
+                                channel_name_plain(channel.name.as_deref().unwrap_or_default()),
                                 space_name
                             )
                             .trim()
@@ -606,6 +611,17 @@ impl ChatView {
                 ),
                 None => None,
             };
+            let space_channel = channel.and_then(|channel| {
+                let space_id = channel.space_id.as_deref()?;
+                let name = channel.name.clone().filter(|name| !name.is_empty())?;
+                let space_name = state
+                    .spaces
+                    .iter()
+                    .find(|space| space.id == space_id)
+                    .map(|space| space.name.clone())
+                    .unwrap_or_default();
+                Some(VoicePillChannel { name, space_name })
+            });
             let joined_at = state
                 .voice_states
                 .get(account_id)
@@ -626,6 +642,7 @@ impl ChatView {
             VoicePill {
                 status: voice.status,
                 subtitle,
+                space_channel,
                 joined_at,
                 can_hangup: voice.current_channel_id().is_some() || failed,
                 on_open_channel,
@@ -652,6 +669,7 @@ impl ChatView {
                         });
                     })
                 },
+                on_open_camera_menu: Self::camera_menu_opener(cx.weak_entity()),
                 on_toggle_screen_share: {
                     let screen_chat = cx.weak_entity();
                     Rc::new(move |_window, cx| {
@@ -783,6 +801,38 @@ impl ChatView {
         handled
     }
 
+    pub(crate) fn sync_global_push_to_talk(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let watching = state.effective_voice_input_mode() == VoiceInputMode::PushToTalk
+            && state.voice.target.is_some();
+        let code = watching.then(|| account_settings_store::local(cx).push_to_talk_key.clone());
+        let chat = cx.weak_entity();
+        crate::main_process::global_push_to_talk::watch(
+            code,
+            Rc::new(move |pressed, cx| {
+                let _ = chat.update(cx, |chat, cx| chat.global_push_to_talk(pressed, cx));
+            }),
+            cx,
+        );
+    }
+
+    fn global_push_to_talk(&mut self, pressed: bool, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        if state.effective_voice_input_mode() != VoiceInputMode::PushToTalk
+            || (pressed && state.voice.target.is_none())
+            || state.voice.push_to_talk_active == pressed
+        {
+            return;
+        }
+        if pressed {
+            self.update_voice_state(cx, |state| {
+                state.voice_push_to_talk_down();
+            });
+        } else {
+            self.update_voice_state(cx, |state| state.voice_push_to_talk_up());
+        }
+    }
+
     pub(crate) fn push_to_talk_blur(&mut self, cx: &mut Context<Self>) {
         if self.state.read(cx).voice.push_to_talk_active {
             self.update_voice_state(cx, |state| state.voice_push_to_talk_blur());
@@ -819,6 +869,7 @@ impl ChatView {
             mic_test,
             camera_test,
             noise_suppression_pending: self.voice_runtime.noise_suppression_pending,
+            deep_filter_fallback_reason: self.voice_runtime.deep_filter_fallback_reason.clone(),
             cameras: store.cameras.clone(),
             current_camera_device_id: store.current_camera_device_id.clone(),
             inputs: store.inputs.clone(),
@@ -865,6 +916,9 @@ impl ChatView {
             VoiceVideoAction::StartMicTest => self.start_mic_test(cx),
             VoiceVideoAction::SetNoiseSuppression(enabled) => {
                 self.set_noise_suppression(enabled, cx)
+            }
+            VoiceVideoAction::SetNoiseSuppressionQuality(quality) => {
+                self.set_noise_suppression_quality(quality, cx)
             }
             VoiceVideoAction::StartCameraTest => self.start_camera_test(cx),
             VoiceVideoAction::StopCameraTest => self.stop_camera_test(cx),
@@ -1080,6 +1134,60 @@ impl ChatView {
         cx.notify();
     }
 
+    pub(crate) fn camera_menu_opener(
+        menu_chat: gpui::WeakEntity<Self>,
+    ) -> crate::components::call::camera_menu_button::CameraMenuOpener {
+        Rc::new(move |position, window, cx| {
+            let _ = menu_chat.update(cx, |chat, cx| chat.open_camera_menu(position, window, cx));
+        })
+    }
+
+    fn open_camera_menu(
+        &mut self,
+        position: gpui::Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let store = cx.global::<VoiceStore>();
+        let selected = store
+            .current_camera_device_id
+            .clone()
+            .or_else(|| {
+                store
+                    .cameras
+                    .iter()
+                    .find(|camera| camera.id == mutualzz_voice::DEFAULT_DEVICE_ID)
+                    .map(|camera| camera.id.clone())
+            })
+            .or_else(|| store.cameras.first().map(|camera| camera.id.clone()));
+        let unknown = t("settings:voice.unknownCamera");
+        let entries = store
+            .cameras
+            .iter()
+            .map(|camera| {
+                let device_id = camera.id.clone();
+                let select_chat = cx.weak_entity();
+                let label = if camera.label.is_empty() {
+                    unknown.clone()
+                } else {
+                    camera.label.clone()
+                };
+                crate::components::context_menu::ContextMenuEntry::Item(
+                    crate::components::context_item::ContextItem::new(label, move |_window, cx| {
+                        let device_id = device_id.clone();
+                        let _ = select_chat
+                            .update(cx, |chat, cx| chat.set_camera_device(device_id, cx));
+                    })
+                    .end_check(selected.as_deref() == Some(camera.id.as_str())),
+                )
+            })
+            .collect();
+        let elevation = crate::components::paper::embossed(5, 1);
+        self.camera_menu.update(cx, |menu, cx| {
+            menu.show_above(position, elevation, entries, window, cx)
+        });
+    }
+
     pub(crate) fn set_noise_suppression(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if account_settings_store::local(cx).noise_suppression == enabled {
             return;
@@ -1101,6 +1209,92 @@ impl ChatView {
             cx,
             async move { session.set_noise_suppression(enabled).await },
         );
+        cx.spawn(async move |chat, cx| {
+            let _ = applying.await;
+            let _ = chat.update(cx, |chat, cx| {
+                chat.voice_runtime.noise_suppression_pending = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn wanted_noise_suppression_quality(&self, cx: &App) -> NoiseQuality {
+        if self.voice_runtime.deep_filter_fallback_reason.is_none() {
+            account_settings_store::local(cx).noise_suppression_quality
+        } else {
+            NoiseQuality::Standard
+        }
+    }
+
+    fn handle_deep_filter_fallback(
+        &mut self,
+        reason: String,
+        from_session: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.voice_runtime.deep_filter_fallback_reason.is_some() {
+            return;
+        }
+        self.voice_runtime.deep_filter_fallback_reason = Some(reason);
+        cx.notify();
+        if !from_session {
+            return;
+        }
+        if let Some(session) = self.current_voice_session(None) {
+            Tokio::spawn(cx, async move {
+                let _ = session
+                    .set_noise_suppression_quality(NoiseQuality::Standard)
+                    .await;
+            })
+            .detach();
+        }
+    }
+
+    fn noise_fallback_listener(&self, cx: &mut Context<Self>) -> NoiseFallback {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
+        cx.spawn(async move |chat, cx| {
+            while let Some(reason) = receiver.recv().await {
+                if chat
+                    .update(cx, |chat, cx| {
+                        chat.handle_deep_filter_fallback(reason, false, cx)
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        std::sync::Arc::new(move |reason| {
+            let _ = sender.send(reason);
+        })
+    }
+
+    pub(crate) fn set_noise_suppression_quality(
+        &mut self,
+        quality: NoiseQuality,
+        cx: &mut Context<Self>,
+    ) {
+        account_settings_store::update_local(cx, |settings| {
+            settings.noise_suppression_quality = quality
+        });
+        self.voice_runtime.deep_filter_fallback_reason = None;
+        self.stop_mic_test(cx);
+        cx.notify();
+        if self.state.read(cx).voice.status
+            != mutualzz_client::voice::VoiceConnectionStatus::Connected
+            || self.voice_runtime.noise_suppression_pending
+        {
+            return;
+        }
+        let Some(session) = self.current_voice_session(None) else {
+            return;
+        };
+        self.voice_runtime.noise_suppression_pending = true;
+        let applying = Tokio::spawn(cx, async move {
+            session.set_noise_suppression_quality(quality).await
+        });
         cx.spawn(async move |chat, cx| {
             let _ = applying.await;
             let _ = chat.update(cx, |chat, cx| {
@@ -1355,6 +1549,8 @@ impl ChatView {
         let session = self.current_voice_session(None);
         let (input_device_id, output_device_id) = Self::resolved_devices(cx);
         let noise_suppression = account_settings_store::local(cx).noise_suppression;
+        let noise_suppression_quality = self.wanted_noise_suppression_quality(cx);
+        let on_noise_fallback = Some(self.noise_fallback_listener(cx));
         let starting = Tokio::spawn(cx, async move {
             let (keep_recording, keep_playout) = match session.as_ref() {
                 Some(session) => (session.has_mic().await, !session.is_self_deaf().await),
@@ -1369,6 +1565,8 @@ impl ChatView {
                     keep_playout,
                     level,
                     noise_suppression,
+                    noise_suppression_quality,
+                    on_noise_fallback,
                 },
             )
             .await
@@ -1570,6 +1768,7 @@ impl ChatView {
             push_to_talk: request.push_to_talk,
             microphone_volume: account_settings_store::local(cx).microphone_volume,
             noise_suppression: account_settings_store::local(cx).noise_suppression,
+            noise_suppression_quality: self.wanted_noise_suppression_quality(cx),
             speaker_volume: account_settings_store::local(cx).speaker_volume,
             user_audio_mixes: cx.global::<VoiceStore>().user_audio_mixes(),
             screen_audio_mixes: cx.global::<VoiceStore>().screen_audio_mixes(),
@@ -1623,6 +1822,9 @@ impl ChatView {
                     }
                     SessionEvent::MicFailed => {
                         chat.update_voice_state(cx, |state| state.voice_mic_failed());
+                    }
+                    SessionEvent::NoiseSuppressionFallback { reason } => {
+                        chat.handle_deep_filter_fallback(reason, true, cx);
                     }
                     SessionEvent::Levels(levels) => {
                         let levels: Vec<(String, f32)> = levels
@@ -2200,6 +2402,8 @@ impl ChatView {
                 inside_dms: false,
                 space_member: member.and_then(|member| member.menu_member.clone()),
             }),
+            member_avatar: member.and_then(|member| member.member_avatar.clone()),
+            member_cosmetics: member.and_then(|member| member.member_cosmetics.clone()),
             is_self,
             camera_feed,
             screen,
@@ -2530,6 +2734,12 @@ impl ChatView {
                     name_style,
                     role_color,
                     menu_member,
+                    member_avatar: state
+                        .known_member_avatar(space_id, &voice_state.user_id)
+                        .map(str::to_owned),
+                    member_cosmetics: state
+                        .known_member_cosmetics(space_id, &voice_state.user_id)
+                        .cloned(),
                 })
             })
             .collect()

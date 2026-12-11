@@ -139,6 +139,20 @@ impl GameStore {
         persisted::save(PREFERENCES_FILE, &self.preferences);
     }
 
+    pub fn set_overlay(&mut self, game_id: &str, overlay: bool) {
+        self.preferences
+            .entry(game_id.to_owned())
+            .or_default()
+            .overlay = overlay;
+        persisted::save(PREFERENCES_FILE, &self.preferences);
+    }
+
+    pub fn is_overlay_enabled(&self, game_id: &str) -> bool {
+        self.preferences
+            .get(game_id)
+            .is_none_or(|preference| preference.overlay)
+    }
+
     pub fn set_icon_image_id(&mut self, game_id: &str, image_id: &str) {
         let preference = self.preferences.entry(game_id.to_owned()).or_default();
         preference.icon_image_id = Some(image_id.trim().to_owned()).filter(|id| !id.is_empty());

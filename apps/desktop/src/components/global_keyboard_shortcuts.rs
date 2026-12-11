@@ -1,7 +1,7 @@
 use gpui::{App, BorrowAppContext, Global, Keystroke, Subscription, WeakEntity};
 use mutualzz_client::keyboard_shortcuts::{
     KeyPress, ShortcutId, chord_from_key_press, current_platform, find_keyboard_shortcut_conflict,
-    matches_key_press, merge_keyboard_shortcuts,
+    matches_key_press, merge_keyboard_shortcuts, physical_key_press,
 };
 
 use crate::routes::authenticated::ChatView;
@@ -13,6 +13,7 @@ const TEXT_INPUT_CONTEXT: &str = "TextInput";
 pub struct KeybindRecorder {
     pub recording: Option<ShortcutId>,
     pub conflict: Option<(ShortcutId, ShortcutId)>,
+    pub recording_overlay: bool,
 }
 
 impl Global for KeybindRecorder {}
@@ -20,6 +21,15 @@ impl Global for KeybindRecorder {}
 pub fn start_recording(id: ShortcutId, cx: &mut App) {
     let recorder = cx.default_global::<KeybindRecorder>();
     recorder.recording = Some(id);
+    recorder.recording_overlay = false;
+    recorder.conflict = None;
+    cx.refresh_windows();
+}
+
+pub fn start_overlay_recording(cx: &mut App) {
+    let recorder = cx.default_global::<KeybindRecorder>();
+    recorder.recording = None;
+    recorder.recording_overlay = true;
     recorder.conflict = None;
     cx.refresh_windows();
 }
@@ -27,6 +37,7 @@ pub fn start_recording(id: ShortcutId, cx: &mut App) {
 pub fn cancel_recording(cx: &mut App) {
     let recorder = cx.default_global::<KeybindRecorder>();
     recorder.recording = None;
+    recorder.recording_overlay = false;
     recorder.conflict = None;
     cx.refresh_windows();
 }
@@ -53,7 +64,37 @@ fn key_press(keystroke: &Keystroke, shift_held: bool) -> KeyPress {
     }
 }
 
+fn save_overlay_hotkey(hotkey: String, cx: &mut App) {
+    cx.update_global::<AppStore, _>(|store, _cx| {
+        store.update_overlay_settings(|settings| settings.hotkey = hotkey)
+    });
+    cancel_recording(cx);
+    crate::main_process::overlay::sync_settings(cx);
+}
+
+fn record_overlay(press: &KeyPress, cx: &mut App) -> bool {
+    if !cx.default_global::<KeybindRecorder>().recording_overlay {
+        return false;
+    }
+    let no_modifiers = !press.ctrl && !press.shift && !press.alt && !press.meta;
+    if press.key == "escape" {
+        cancel_recording(cx);
+        return true;
+    }
+    if no_modifiers && (press.key == "backspace" || press.key == "delete") {
+        save_overlay_hotkey(String::new(), cx);
+        return true;
+    }
+    if let Some(hotkey) = chord_from_key_press(press, current_platform()) {
+        save_overlay_hotkey(hotkey, cx);
+    }
+    true
+}
+
 fn record(press: &KeyPress, cx: &mut App) -> bool {
+    if record_overlay(press, cx) {
+        return true;
+    }
     let Some(id) = cx.default_global::<KeybindRecorder>().recording else {
         return false;
     };
@@ -95,7 +136,8 @@ pub fn install(chat: WeakEntity<ChatView>, cx: &mut App) -> Subscription {
             shift: event.keystroke.modifiers.shift,
             ..press.clone()
         };
-        if record(&press, cx) {
+        let physical_press = physical_key_press(&press, event.code);
+        if record(physical_press.as_ref().unwrap_or(&press), cx) {
             cx.stop_propagation();
             return;
         }
@@ -110,7 +152,10 @@ pub fn install(chat: WeakEntity<ChatView>, cx: &mut App) -> Subscription {
                 && !crate::main_process::global_shortcuts::is_handled_globally(*id, cx)
                 && !(id.ignores_inputs() && in_input)
                 && (matches_key_press(&press, hotkey, platform)
-                    || matches_key_press(&base_press, hotkey, platform))
+                    || matches_key_press(&base_press, hotkey, platform)
+                    || physical_press
+                        .as_ref()
+                        .is_some_and(|physical| matches_key_press(physical, hotkey, platform)))
         });
         let Some((id, _hotkey)) = matched else {
             return;

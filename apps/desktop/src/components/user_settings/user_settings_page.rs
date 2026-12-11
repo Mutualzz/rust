@@ -5,6 +5,7 @@ use mutualzz_ui_core::theme_spacing;
 
 use crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio;
 use crate::components::avatar::use_previous_avatar::PreviousAvatarRemoved;
+use crate::components::cosmetic_creator::cosmetics_field::OpenCosmeticCreator;
 use crate::components::settings::SettingsAction;
 use crate::components::settings::settings_modal_frame::settings_page_width;
 use crate::components::settings::state::SettingsState;
@@ -53,6 +54,7 @@ use crate::components::user_settings::pages::user::user_account_settings::{
     AccountProps, user_account_settings,
 };
 use crate::components::user_settings::pages::user::user_applications_settings::user_applications_settings;
+use crate::components::user_settings::pages::user::user_cosmetics_settings::user_cosmetics_settings;
 use crate::components::user_settings::pages::user::user_password_settings::user_password_settings;
 use crate::components::user_settings::pages::user::user_profile_page_settings::user_profile_page_settings;
 use crate::components::user_settings::pages::user::user_profile_settings::{
@@ -83,6 +85,7 @@ pub struct UserSettingsPageData {
     pub on_previous_avatar_removed: PreviousAvatarRemoved,
     pub on_open_avatar_studio: OpenAvatarStudio,
     pub on_customize_profile: SettingsAction,
+    pub on_open_cosmetic_creator: OpenCosmeticCreator,
     pub on_run_setup: SettingsAction,
     pub on_discord_unlinked: DiscordUnlinked,
     pub expressions: Vec<Expression>,
@@ -172,6 +175,12 @@ pub fn user_settings_page(
         "profile/page" => {
             user_profile_page_settings(data.on_close.clone(), data.on_customize_profile.clone(), cx)
         }
+        "profile/cosmetics" => user_cosmetics_settings(
+            data.client_state.clone(),
+            data.rest.clone(),
+            data.on_open_cosmetic_creator.clone(),
+            cx,
+        ),
         "profile/spaces" => space_profiles_settings(data.space_profiles.clone(), cx),
         "expressions/emojis" => {
             user_expressions_settings(data.expressions_props(EXPRESSION_TYPE_EMOJI), window, cx)
@@ -281,6 +290,7 @@ pub fn user_settings_page(
         ),
         "desktop/keybinds" => app_keybinds_settings(cx),
         "games" => app_registered_games_settings(&data.rest, window, cx).into_any_element(),
+        "overlay" => crate::components::user_settings::pages::app::app_overlay_settings::app_overlay_settings(window, cx),
         "whats-new" => crate::components::user_settings::pages::app::app_whats_new_settings::app_whats_new_settings(
             &data.rest,
             &data.client_state,

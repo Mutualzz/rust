@@ -1,7 +1,9 @@
 mod changelog;
 mod channel_drag;
 mod channel_menu;
+mod cosmetic_creator;
 mod feed;
+mod game_overlay;
 mod inbox;
 mod lockdown;
 mod me_bridges;
@@ -45,7 +47,7 @@ pub use space_settings::open_space_settings;
 pub use user_menu::{MenuSpaceMember, UserMenuTarget, open_user_menu};
 pub use voice::WatchSource;
 
-use mutualzz_i18n::{t, t_args, t_count};
+use mutualzz_i18n::{t, t_args};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -114,7 +116,7 @@ use crate::components::user_settings::user_settings_modal::UserSettingsModal;
 use crate::components::views::text_channel_view::{MessagePane, OpenChannel};
 use crate::routes::invite::InvitePage;
 use crate::stores::account_settings_store;
-use crate::stores::app_store::AppStore;
+use crate::stores::app_store::{AppStore, ListColumn};
 use crate::stores::channel_store::ChannelStore;
 use crate::stores::desktop_notification_store::{self, DesktopNotification};
 use crate::stores::draft_store::DraftStore;
@@ -201,6 +203,7 @@ pub struct ChatView {
     state: Entity<ClientState>,
     user_menu: Entity<crate::components::context_menu::ContextMenu>,
     space_menu: Entity<crate::components::context_menu::ContextMenu>,
+    camera_menu: Entity<crate::components::context_menu::ContextMenu>,
     space_invite_modal: Option<
         Entity<crate::components::space::space_invite_to_space_modal::SpaceInviteToSpaceModal>,
     >,
@@ -214,6 +217,7 @@ pub struct ChatView {
         Entity<crate::components::theme_creator::ThemeCreatorPage>,
         gpui::Subscription,
     )>,
+    cosmetic_creator: Option<Entity<crate::components::cosmetic_creator::CosmeticCreatorPage>>,
     group_dm_edit: Option<(
         Entity<crate::components::dm_channel::group_dm_edit::GroupDmEditModal>,
         gpui::Subscription,
@@ -265,6 +269,8 @@ pub struct ChatView {
     guarded_lockdown_space: Option<String>,
     changelog: Option<mutualzz_client::changelogs::UnseenChangelog>,
     changelog_in_flight: bool,
+    profile_nudge_pending: bool,
+    profile_nudge_open: bool,
     shown_changelog_ids: std::collections::HashSet<String>,
     _keystroke_interceptor: gpui::Subscription,
     pub(crate) pins_trigger_bounds: crate::components::trigger_bounds::TriggerBounds,
@@ -382,6 +388,7 @@ impl ChatView {
             state
         });
         crate::stores::client_state_store::set(state.clone(), cx);
+        crate::stores::rest_client_store::set(rest.clone(), cx);
         cx.observe_window_activation(window, |chat, window, cx| {
             if !window.is_window_active() {
                 chat.push_to_talk_blur(cx);
@@ -395,6 +402,7 @@ impl ChatView {
         let keystroke_interceptor =
             crate::components::global_keyboard_shortcuts::install(cx.weak_entity(), cx);
         crate::main_process::global_shortcuts::install(cx.weak_entity(), cx);
+        game_overlay::install_game_overlay(&state, rest.clone(), cx);
         let toast_host = cx.new(|_cx| ToastHost::new(rest.clone()));
         cx.set_global(crate::components::toast::ActiveToastHost(
             toast_host.downgrade(),
@@ -688,6 +696,16 @@ impl ChatView {
                             });
                             continue;
                         }
+                        if crate::stores::cosmetic_store::is_cosmetic_dispatch(name) {
+                            cx.update(|cx| {
+                                if let Err(error) =
+                                    crate::stores::cosmetic_store::apply_dispatch(name, data, cx)
+                                {
+                                    eprintln!("failed to apply {name}: {error:#}");
+                                }
+                            });
+                            continue;
+                        }
                         if name == "ACTIVITY_ART_RESULT" {
                             let result = data.clone();
                             chat.update(cx, |chat, cx| {
@@ -749,6 +767,9 @@ impl ChatView {
                             );
                             mutualzz_ui::set_high_contrast(state.high_contrast);
                             mutualzz_ui::set_reduced_motion(state.reduced_motion);
+                            crate::components::cosmetics::cosmetic_motion::set_cosmetic_animation(
+                                state.cosmetic_animation,
+                            );
                             apply_ui_density(UiDensityScale::from_setting(
                                 state.ui_density.as_deref().unwrap_or_default(),
                             ));
@@ -800,11 +821,21 @@ impl ChatView {
                                     });
                                 }
                                 mutualzz_client::inbox::InboxAlert::Notification(notification) => {
-                                    if notification.notification_type == "theme_font_removed" {
-                                        let message =
-                                            mutualzz_client::inbox::theme_font_removed_text(
-                                                &notification,
-                                            );
+                                    let toast_message =
+                                        match notification.notification_type.as_str() {
+                                            "theme_font_removed" => Some(
+                                                mutualzz_client::inbox::theme_font_removed_text(
+                                                    &notification,
+                                                ),
+                                            ),
+                                            "cosmetic_removed" => {
+                                                Some(mutualzz_client::inbox::cosmetic_removed_text(
+                                                    &notification,
+                                                ))
+                                            }
+                                            _ => None,
+                                        };
+                                    if let Some(message) = toast_message {
                                         cx.update(|cx| {
                                             crate::components::toast::show_info(message, cx)
                                         });
@@ -909,11 +940,13 @@ impl ChatView {
             toast_host,
             user_menu: crate::components::context_menu::ContextMenu::entity(cx),
             space_menu: crate::components::context_menu::ContextMenu::entity(cx),
+            camera_menu: crate::components::context_menu::ContextMenu::entity(cx),
             space_invite_modal: None,
             space_action_confirm: None,
             space_settings: None,
             space_unban: None,
             theme_creator: None,
+            cosmetic_creator: None,
             group_dm_edit: None,
             group_dm_pending: false,
             group_dm_add_recipient: None,
@@ -941,6 +974,8 @@ impl ChatView {
             guarded_lockdown_space: None,
             changelog: None,
             changelog_in_flight: false,
+            profile_nudge_pending: false,
+            profile_nudge_open: false,
             shown_changelog_ids: std::collections::HashSet::new(),
             _keystroke_interceptor: keystroke_interceptor,
             pins_trigger_bounds: crate::components::trigger_bounds::trigger_bounds(),
@@ -1188,7 +1223,7 @@ impl ChatView {
             .collect();
         let space = state.spaces.iter().find(|space| &space.id == space_id);
         let owner_id = space.and_then(|space| space.owner_id.clone());
-        let role_colors = space
+        let member_roles = space
             .map(|space| {
                 window
                     .rows
@@ -1201,9 +1236,22 @@ impl ChatView {
                                 .iter()
                                 .flatten()
                                 .map(|member_role| member_role.role_id.as_str());
-                            mutualzz_client::highest_role(space, role_ids)
-                                .and_then(|role| role.color.clone())
-                                .map(|color| (member.user_id.clone(), color))
+                            let role_ids = role_ids.collect::<Vec<_>>();
+                            Some((
+                                member.user_id.clone(),
+                                crate::components::member_list::MemberRoles {
+                                    highest: mutualzz_client::highest_role(
+                                        space,
+                                        role_ids.iter().copied(),
+                                    )
+                                    .cloned(),
+                                    icon: mutualzz_client::icon_role(
+                                        space,
+                                        role_ids.iter().copied(),
+                                    )
+                                    .cloned(),
+                                },
+                            ))
                         }
                         MemberListRow::Group(_) => None,
                     })
@@ -1215,9 +1263,17 @@ impl ChatView {
             .typing_user_ids(&channel_id, std::time::Instant::now())
             .into_iter()
             .map(|user_id| {
+                let row_user = || {
+                    window.rows.iter().flatten().find_map(|row| match row {
+                        MemberListRow::Member(member) if member.user_id == user_id => {
+                            member.user.as_ref()
+                        }
+                        _ => None,
+                    })
+                };
                 let resolved = crate::utils::typing_emojis::resolve_user_typing_emojis(
                     state,
-                    state.users.get(&user_id),
+                    state.users.get(&user_id).or_else(row_user),
                     Some(space_id),
                     cx,
                 );
@@ -1232,7 +1288,7 @@ impl ChatView {
             window,
             owner_id,
             statuses,
-            role_colors,
+            member_roles,
             summaries,
             typing,
             on_open_profile: None,
@@ -1326,6 +1382,38 @@ impl ChatView {
             .clone()
     }
 
+    pub(crate) fn author_roles(
+        &self,
+        channel_id: &str,
+        member: Option<&mutualzz_protocol::MessageMember>,
+        cx: &App,
+    ) -> (
+        Option<mutualzz_protocol::Role>,
+        Option<mutualzz_protocol::Role>,
+    ) {
+        let state = self.state.read(cx);
+        let Some(space) = state
+            .channels
+            .get(channel_id)
+            .and_then(|channel| channel.space_id.as_deref())
+            .and_then(|space_id| state.spaces.iter().find(|space| space.id == space_id))
+        else {
+            return (None, None);
+        };
+        let Some(member_roles) = member.and_then(|member| member.roles.as_deref()) else {
+            return (None, None);
+        };
+        let role_ids = || {
+            member_roles
+                .iter()
+                .map(|member_role| member_role.role_id.as_str())
+        };
+        (
+            mutualzz_client::highest_role(space, role_ids()).cloned(),
+            mutualzz_client::icon_role(space, role_ids()).cloned(),
+        )
+    }
+
     pub(crate) fn page_title_bar(
         &self,
         chat: Entity<ChatView>,
@@ -1336,6 +1424,9 @@ impl ChatView {
         }
         if let Some((page, _subscription)) = &self.theme_creator {
             return Some(self.theme_creator_title_bar(page, chat, cx));
+        }
+        if let Some(page) = &self.cosmetic_creator {
+            return Some(self.cosmetic_creator_title_bar(page, chat, cx));
         }
         if let Some(editor) = &self.profile_editor {
             return Some(self.profile_editor_title_bar(editor, chat, cx));
@@ -1709,14 +1800,16 @@ impl Render for ChatView {
         let text_colors = cx.theme().typography.colors;
         let state = self.state.read(cx);
 
+        let feed_active = self.feed_route.is_some();
         let on_dms = self.selected_section == Section::DirectMessages;
+        let rail_on_dms = on_dms && !feed_active;
         let weak_chat = cx.weak_entity();
         let select_dms_chat = weak_chat.clone();
         let select_space_chat = weak_chat;
         let server_rail = SpacesSidebar {
-            on_dms,
-            show_unread_dms_pill: !on_dms && state.unread_direct_message_count() > 0,
-            dm_mention_count: if on_dms {
+            on_dms: rail_on_dms,
+            show_unread_dms_pill: !rail_on_dms && state.unread_direct_message_count() > 0,
+            dm_mention_count: if rail_on_dms {
                 0
             } else {
                 state.direct_message_mention_count()
@@ -1728,10 +1821,11 @@ impl Render for ChatView {
                     id: space.id.clone(),
                     name: space.name.clone(),
                     icon_url: self.rest.space_icon_url(space),
-                    selected: matches!(&self.selected_section, Section::Space(selected) if *selected == space.id),
+                    selected: !feed_active && matches!(&self.selected_section, Section::Space(selected) if *selected == space.id),
                     unread: state
-                        .combined_unread(state.channels_in_space(&space.id))
-                        .is_unread
+                        .channels_in_space(&space.id)
+                        .into_iter()
+                        .any(|channel| state.channel_is_unread(channel))
                         || state.bridge_chat.has_unread_for_space(&space.id),
                 })
                 .collect(),
@@ -1751,6 +1845,7 @@ impl Render for ChatView {
         };
 
         let channel_list = match &self.selected_section {
+            _ if feed_active => self.feed_sidebar(cx),
             Section::SpacesList => div().flex_1().min_w_0().into_any_element(),
             Section::Space(space_id) => {
                 let collapsed = cx.global::<ChannelStore>().collapsed_categories(space_id);
@@ -1797,6 +1892,7 @@ impl Render for ChatView {
                         rounded_icon: channel.has_rounded_icon(),
                         is_unread: state.channel_is_unread(channel),
                         mention_count: state.channel_unread(channel).display_mention_count,
+                        notification_muted: state.channel_notification_muted(&channel.id),
                         active: self.selected_channel_id.as_deref() == Some(channel.id.as_str()),
                         is_collapsed: collapsed.contains(&channel.id),
                         can_connect: state.has_channel_permission(
@@ -1822,6 +1918,7 @@ impl Render for ChatView {
                 let toggle_space_id = space_id.clone();
                 let join_chat = cx.weak_entity();
                 let join_space_id = space_id.clone();
+                let voice_chat = cx.weak_entity();
                 let bridges = self.channel_list_bridges(space_id, cx);
                 let voice_drag = self.channel_list_voice_drag(&entries, cx);
                 ChannelList {
@@ -1858,6 +1955,13 @@ impl Render for ChatView {
                                     channel_id.to_owned(),
                                     cx,
                                 );
+                            });
+                        }),
+                        on_open_voice_chat: Rc::new(move |channel_id, window, cx| {
+                            let _ = voice_chat.update(cx, |chat, cx| {
+                                chat.open_channel_by_id(channel_id, window, cx);
+                                chat.voice_chat_open = true;
+                                cx.notify();
                             });
                         }),
                     },
@@ -1914,7 +2018,26 @@ impl Render for ChatView {
                                 recipients: recipients.clone(),
                             }
                         };
-                        let preview = if is_direct {
+                        let self_id = state.current_user.as_ref().map(|user| user.id.as_str());
+                        let preview = if self_id.is_some_and(|self_id| {
+                            state.calls.is_ringing_for_me(&channel.id, self_id)
+                        }) {
+                            Some(DmPreview::Text(t("chat:call.incoming")))
+                        } else if self_id
+                            .is_some_and(|self_id| state.calls.is_outgoing(&channel.id, self_id))
+                        {
+                            Some(DmPreview::Text(t("chat:call.calling")))
+                        } else if state.calls.is_active(&channel.id) {
+                            let in_this_call = state.voice.current_channel_id()
+                                == Some(channel.id.as_str())
+                                && state.voice.status
+                                    != mutualzz_client::voice::VoiceConnectionStatus::Idle;
+                            Some(DmPreview::Text(if in_this_call {
+                                t("chat:call.inCall")
+                            } else {
+                                t("chat:call.active")
+                            }))
+                        } else if is_direct {
                             recipient
                                 .as_ref()
                                 .and_then(|user| state.presences.get(&user.id))
@@ -1923,10 +2046,10 @@ impl Render for ChatView {
                                 })
                                 .map(DmPreview::Status)
                         } else {
-                            Some(DmPreview::Text(t_count(
-                                "space:sheet.membersCount",
-                                (recipients.len()) as i64,
-                                &[],
+                            Some(DmPreview::Text(format!(
+                                "{} {}",
+                                recipients.len(),
+                                t("chat:groupDm.manage.members")
                             )))
                         };
                         let typing = recipient
@@ -2033,7 +2156,6 @@ impl Render for ChatView {
             }
         };
 
-        let feed_active = self.feed_route.is_some();
         let state = self.state.read(cx);
         let user_bar = state.current_user.clone().map(|account| {
             let presence = state.presences.get(&account.id);
@@ -2065,7 +2187,8 @@ impl Render for ChatView {
                 }),
             }
         });
-        let channel_list_width = cx.global::<AppStore>().list_width(on_dms);
+        let list_column = self.list_column();
+        let channel_list_width = cx.global::<AppStore>().list_width(list_column);
         let voice_stage = self.voice_stage_element(window, cx);
         let resize_hover = dynamic_elevation(
             colors.surface.solid(),
@@ -2076,7 +2199,7 @@ impl Render for ChatView {
         );
         let resize_background = paper::prefer_embossed()
             .then(|| dynamic_elevation(colors.surface.solid(), RESIZE_ELEVATION_EMBOSSED));
-        let space_locked_down = self.lockdown_space(cx).is_some();
+        let space_locked_down = !feed_active && self.lockdown_space(cx).is_some();
         let resize_bar = div()
             .id("channel-list-resize")
             .flex_none()
@@ -2084,7 +2207,9 @@ impl Render for ChatView {
             .ml(px(-1.0))
             .mr(px(-1.0))
             .h_full()
-            .when(on_dms, |bar| bar.absolute().top_0().right_0().bottom_0())
+            .when(on_dms || feed_active, |bar| {
+                bar.absolute().top_0().right_0().bottom_0()
+            })
             .cursor(if space_locked_down {
                 CursorStyle::OperationNotAllowed
             } else {
@@ -2095,22 +2220,22 @@ impl Render for ChatView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|chat, event: &MouseDownEvent, _window, cx| {
-                    if chat.lockdown_space(cx).is_some() {
+                    if chat.feed_route.is_none() && chat.lockdown_space(cx).is_some() {
                         return;
                     }
-                    let on_dms = chat.selected_section == Section::DirectMessages;
-                    let start_width = cx.global::<AppStore>().list_width(on_dms);
+                    let start_width = cx.global::<AppStore>().list_width(chat.list_column());
                     chat.channel_list_resize = Some((event.position.x, start_width));
                 }),
             );
 
-        let (left_user_bar, feed_user_bar) = if feed_active {
-            (None, user_bar)
+        let (channel_list_lockdown, main_lockdown) = if feed_active {
+            (None, None)
         } else {
-            (user_bar, None)
+            (
+                self.lockdown_overlay(false, cx),
+                self.lockdown_overlay(true, cx),
+            )
         };
-        let channel_list_lockdown = self.lockdown_overlay(false, cx);
-        let main_lockdown = self.lockdown_overlay(true, cx);
         let left_column = paper(
             PaperProps {
                 variant: PaperVariant::Plain,
@@ -2146,7 +2271,7 @@ impl Render for ChatView {
                         .children(channel_list_lockdown),
                 ),
         )
-        .children(left_user_bar);
+        .children(user_bar);
 
         let studio_page = self.avatar_method.and_then(|method| {
             let account = self.state.read(cx).current_user.clone()?;
@@ -2188,11 +2313,8 @@ impl Render for ChatView {
                     .map(IntoElement::into_any_element)
             })
             .or_else(|| self.profile_editor_page(window, cx))
-            .or_else(|| self.theme_creator_page(window, cx));
-        let studio_page = match studio_page {
-            Some(page) => Some(page),
-            None => self.feed_page(feed_user_bar, window, cx),
-        };
+            .or_else(|| self.theme_creator_page(window, cx))
+            .or_else(|| self.cosmetic_creator_page(window, cx));
         let studio_page = studio_page.or_else(|| {
             let viewer = self.profile_viewer.clone()?;
             let back_chat = cx.weak_entity();
@@ -2238,7 +2360,13 @@ impl Render for ChatView {
             )
         });
         let in_studio = studio_page.is_some();
+        let feed_content = if in_studio {
+            None
+        } else {
+            self.feed_content(cx)
+        };
         let page_visible = !in_studio
+            && feed_content.is_none()
             && !(self.friends_open && self.selected_section == Section::DirectMessages)
             && self.bridge_pane.is_none()
             && !self.me_bridges_index;
@@ -2256,8 +2384,8 @@ impl Render for ChatView {
                     return;
                 };
                 let width = start_width + f32::from(event.position.x - start_x);
-                let on_dms = chat.selected_section == Section::DirectMessages;
-                cx.update_global::<AppStore, _>(|store, _cx| store.set_list_width(on_dms, width));
+                let column = chat.list_column();
+                cx.update_global::<AppStore, _>(|store, _cx| store.set_list_width(column, width));
                 cx.notify();
             }))
             .on_mouse_up(
@@ -2278,7 +2406,10 @@ impl Render for ChatView {
                         .min_w_0()
                         .h_full()
                         .map(|area| {
-                            if self.friends_open && self.selected_section == Section::DirectMessages
+                            if let Some(feed_content) = feed_content {
+                                area.child(feed_content)
+                            } else if self.friends_open
+                                && self.selected_section == Section::DirectMessages
                             {
                                 let action_chat = cx.weak_entity();
                                 let send_chat = cx.weak_entity();
@@ -2327,6 +2458,7 @@ impl Render for ChatView {
             .children(self.inbox_modal_element(window, cx))
             .children(self.settings_modals_element(cx))
             .child(self.space_menu.clone())
+            .child(self.camera_menu.clone())
             .children(self.space_modals_element(window, cx))
             .children(self.space_unban_element(window, cx))
             .children(self.role_modals_element(window, cx))
@@ -2335,9 +2467,13 @@ impl Render for ChatView {
             .children(self.pins_popover(window, cx))
             .children(self.shortcut_modals_element(window, cx))
             .children(self.changelog_element(window, cx))
+            .children(self.profile_nudge_element(window, cx))
             .children(profile_popout)
             .children(self.account_menu.clone())
             .children(self.custom_status_modal.clone())
+            .children(crate::components::modals::delete_confirm::delete_confirm_modal(
+                window, cx,
+            ))
             .when(self.user_settings_open, |layout| {
                 let close_chat = cx.weak_entity();
                 let log_out_chat = cx.weak_entity();
@@ -2408,6 +2544,14 @@ impl Render for ChatView {
                                     window,
                                     cx,
                                 );
+                            });
+                        })
+                    },
+                    on_open_cosmetic_creator: {
+                        let cosmetic_chat = cx.weak_entity();
+                        Rc::new(move |kind, window, cx| {
+                            let _ = cosmetic_chat.update(cx, |chat, cx| {
+                                chat.open_cosmetic_creator(None, kind, window, cx);
                             });
                         })
                     },

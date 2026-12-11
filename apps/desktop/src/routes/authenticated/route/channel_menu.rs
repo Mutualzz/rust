@@ -123,6 +123,8 @@ impl ChatView {
             );
         let can_invite = state.has_channel_permission(&channel_id, PERMISSION_CREATE_INVITES);
         let is_category = channel.channel_type == ChannelType::Category;
+        let can_pin_to_overlay =
+            matches!(channel.channel_type, ChannelType::Text | ChannelType::Voice);
         let has_children = state
             .channels
             .values()
@@ -131,6 +133,13 @@ impl ChatView {
         let name = channel.name.clone().unwrap_or_default();
         let read_group = if has_read_state {
             self.read_state_entries(&channel_id, cx)
+        } else {
+            Vec::new()
+        };
+        let overlay_group: Vec<ContextMenuEntry> = if can_pin_to_overlay {
+            self.overlay_pin_entry(&channel_id, cx)
+                .into_iter()
+                .collect()
         } else {
             Vec::new()
         };
@@ -213,7 +222,13 @@ impl ChatView {
                 .end_icon(IconName::Trash, Weight::Fill),
             ));
         }
-        let entries = group_entries(vec![read_group, manage_group, copy_group, danger_group]);
+        let entries = group_entries(vec![
+            read_group,
+            overlay_group,
+            manage_group,
+            copy_group,
+            danger_group,
+        ]);
         if entries.is_empty() {
             return;
         }
@@ -351,6 +366,37 @@ impl ChatView {
             });
         })
         .detach();
+    }
+
+    pub(super) fn overlay_pin_entry(&self, channel_id: &str, cx: &App) -> Option<ContextMenuEntry> {
+        if !crate::main_process::overlay::is_supported() {
+            return None;
+        }
+        let pinned = cx
+            .global::<crate::stores::app_store::AppStore>()
+            .overlay_settings
+            .chat_channel_id
+            .as_deref()
+            == Some(channel_id);
+        let channel_id = channel_id.to_owned();
+        Some(ContextMenuEntry::Item(
+            ContextItem::new(
+                if pinned {
+                    t("chat:contextMenu.unpinFromOverlay")
+                } else {
+                    t("chat:contextMenu.pinToOverlay")
+                },
+                move |window, cx| {
+                    let next = (!pinned).then(|| channel_id.clone());
+                    cx.update_global::<crate::stores::app_store::AppStore, _>(|store, _cx| {
+                        store.update_overlay_settings(|settings| settings.chat_channel_id = next)
+                    });
+                    crate::main_process::overlay::sync_settings(cx);
+                    window.refresh();
+                },
+            )
+            .end_icon(IconName::PushPin, Weight::Fill),
+        ))
     }
 
     pub(super) fn read_state_entries(

@@ -83,6 +83,7 @@ fn role_row(
     cx: &mut App,
 ) -> AnyElement {
     let hover = cx.theme().colors.neutral;
+    let primary_text = cx.theme().typography.colors.primary;
     let role_color = role
         .color
         .as_deref()
@@ -148,10 +149,27 @@ fn role_row(
                         .rounded_full()
                         .when_some(role_color, |blob, color| blob.bg(color)),
                 )
+                .children(crate::components::role::role_icon::role_icon(
+                    Some(role),
+                    crate::components::role::role_icon::RoleIconProps {
+                        respect_setting: false,
+                        with_tooltip: false,
+                        ..crate::components::role::role_icon::RoleIconProps::new(
+                            format!("role-row-icon-{}", role.id),
+                            px(TypographyLevel::BodyMd.style().font_size * 1.25),
+                        )
+                    },
+                    cx,
+                ))
                 .child(
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .child(role.name.clone()),
+                    div().typography(TypographyLevel::BodySm).child(
+                        crate::components::role::role_name::RoleName::new(
+                            format!("role-row-name-{}", role.id),
+                            role.name.clone(),
+                            role_color.unwrap_or(primary_text),
+                        )
+                        .level(TypographyLevel::BodySm),
+                    ),
                 ),
         )
         .children(trailing)
@@ -422,6 +440,9 @@ impl ChatView {
                     )
                 },
             )));
+        }
+        if let Some(channel_id) = dm_channel_id.as_deref() {
+            read_group.extend(self.overlay_pin_entry(channel_id, cx));
         }
 
         let username = user.username.clone();

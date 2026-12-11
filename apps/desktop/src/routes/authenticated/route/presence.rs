@@ -146,11 +146,22 @@ impl ChatView {
             .collect();
         cx.update_global::<GameStore, _>(|store, _cx| store.touch_played(played));
         let store = cx.global::<GameStore>();
+        let overlay_process_ids = matched
+            .iter()
+            .filter(|game| store.is_overlay_enabled(&game.id))
+            .flat_map(|game| {
+                processes
+                    .iter()
+                    .filter(|process| mutualzz_client::games::process_matches_game(process, game))
+                    .map(|process| process.pid)
+            })
+            .collect();
         self.game_activities = matched
             .iter()
             .filter(|game| store.is_shared(&game.id))
             .map(playing_activity)
             .collect();
+        crate::main_process::overlay::set_game_process_ids(overlay_process_ids, cx);
     }
 
     pub(super) fn normalized_rpc_activities(

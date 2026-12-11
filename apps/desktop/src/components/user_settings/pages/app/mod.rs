@@ -10,6 +10,7 @@ pub mod app_language_settings;
 pub mod app_layout_settings;
 pub mod app_messages_settings;
 pub mod app_notifications_settings;
+pub mod app_overlay_settings;
 pub mod app_privacy_settings;
 pub mod app_registered_games_settings;
 pub mod app_screen_share_settings;

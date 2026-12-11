@@ -16,6 +16,7 @@ pub struct GlobalShortcuts {
     registered: Vec<(ShortcutId, HotKey)>,
     bindings: Option<Vec<(ShortcutId, Option<String>)>>,
     failures: Vec<ShortcutId>,
+    overlay_hotkey: Option<HotKey>,
     chat: Option<WeakEntity<ChatView>>,
     listening: bool,
 }
@@ -23,6 +24,13 @@ pub struct GlobalShortcuts {
 impl Global for GlobalShortcuts {}
 
 impl GlobalShortcuts {
+    fn manager(&mut self) -> Option<&GlobalHotKeyManager> {
+        if self.manager.is_none() {
+            self.manager = GlobalHotKeyManager::new().ok();
+        }
+        self.manager.as_ref()
+    }
+
     fn unregister_ours(&mut self) {
         if let Some(manager) = self.manager.as_ref() {
             for (_id, hotkey) in self.registered.drain(..) {
@@ -36,10 +44,7 @@ impl GlobalShortcuts {
         let Ok(hotkey) = HotKey::from_str(accelerator) else {
             return false;
         };
-        if self.manager.is_none() {
-            self.manager = GlobalHotKeyManager::new().ok();
-        }
-        let Some(manager) = self.manager.as_ref() else {
+        let Some(manager) = self.manager() else {
             return false;
         };
         if manager.register(hotkey).is_err() {
@@ -103,12 +108,40 @@ pub fn failures(cx: &App) -> &[ShortcutId] {
         .map_or(&[], |shortcuts| shortcuts.failures.as_slice())
 }
 
+pub fn set_overlay_hotkey(accelerator: Option<&str>, cx: &mut App) -> bool {
+    let shortcuts = cx.default_global::<GlobalShortcuts>();
+    if let Some(previous) = shortcuts.overlay_hotkey.take()
+        && let Some(manager) = shortcuts.manager.as_ref()
+    {
+        let _ = manager.unregister(previous);
+    }
+    let Some(hotkey) = accelerator.and_then(|accelerator| HotKey::from_str(accelerator).ok())
+    else {
+        return accelerator.is_none();
+    };
+    let Some(manager) = shortcuts.manager() else {
+        return false;
+    };
+    if manager.register(hotkey).is_err() {
+        return false;
+    }
+    shortcuts.overlay_hotkey = Some(hotkey);
+    true
+}
+
 pub fn is_handled_globally(id: ShortcutId, cx: &App) -> bool {
     cx.global::<AppStore>().voice_shortcuts_work_everywhere && id.is_global()
 }
 
 fn dispatch(hotkey_id: u32, cx: &mut App) {
     let shortcuts = cx.default_global::<GlobalShortcuts>();
+    if shortcuts
+        .overlay_hotkey
+        .is_some_and(|hotkey| hotkey.id() == hotkey_id)
+    {
+        crate::main_process::overlay::toggle_interactive(cx);
+        return;
+    }
     let Some(id) = shortcuts
         .registered
         .iter()

@@ -395,6 +395,48 @@ fn share_button(game_id: &str, share: bool, cx: &App) -> AnyElement {
     .into_any_element()
 }
 
+const OVERLAY_OFF_OPACITY: f32 = 0.5;
+
+fn overlay_button(game_id: &str, overlay: bool, cx: &App) -> AnyElement {
+    let toggle_id = game_id.to_owned();
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("game-overlay-tooltip-{game_id}")),
+        crate::components::tooltip::props(if overlay {
+            t("settings:registeredGames.overlayOn")
+        } else {
+            t("settings:registeredGames.overlayOff")
+        }),
+    )
+    .child(
+        div()
+            .when(!overlay, |button| button.opacity(OVERLAY_OFF_OPACITY))
+            .child(
+                IconButton::new(
+                    SharedString::from(format!("game-overlay-{game_id}")),
+                    Icon::new(IconName::MonitorPlay).weight(if overlay {
+                        Weight::Fill
+                    } else {
+                        Weight::Regular
+                    }),
+                    IconButtonProps {
+                        variant: Variant::Plain,
+                        size: SizeValue::Size(Size::Sm),
+                        ..icon_button::default_props(cx)
+                    },
+                )
+                .aria_label(t("settings:registeredGames.toggleOverlay"))
+                .on_click(move |_event, window, cx| {
+                    cx.update_global::<GameStore, _>(|store, _cx| {
+                        store.set_overlay(&toggle_id, !overlay)
+                    });
+                    crate::stores::presence_refresh::request(cx);
+                    window.refresh();
+                }),
+            ),
+    )
+    .into_any_element()
+}
+
 fn remove_button(game_id: &str, cx: &App) -> AnyElement {
     let remove_id = game_id.to_owned();
     mutualzz_ui::Tooltip::new(
@@ -662,7 +704,9 @@ pub fn app_registered_games_settings(
     let added_rows: Vec<AnyElement> = rows
         .iter()
         .map(|(entry, custom, playing, last_played_at)| {
-            let share = cx.global::<GameStore>().preference(&entry.id).share;
+            let preference = cx.global::<GameStore>().preference(&entry.id);
+            let share = preference.share;
+            let overlay = preference.overlay;
             let thumb = game_thumb(entry, *custom, *playing, rest, cx);
             let label = game_name_label(&state, &entry.id, &entry.name, !custom, *custom, cx);
             let status = if *playing {
@@ -709,6 +753,9 @@ pub fn app_registered_games_settings(
                         .flex_row()
                         .items_center()
                         .gap(theme_spacing(0.5))
+                        .when(crate::main_process::overlay::is_supported(), |actions| {
+                            actions.child(overlay_button(&entry.id, overlay, cx))
+                        })
                         .child(share_button(&entry.id, share, cx))
                         .when(*custom, |actions| {
                             actions.child(remove_button(&entry.id, cx))

@@ -200,18 +200,14 @@ impl ChatView {
             PERMISSION_CREATE_INVITES,
         );
         let is_member = state.own_space_member(&space_id).is_some();
-        let channel_ids: Vec<String> = space
-            .channels
+        let space_channels = state.channels_in_space(&space_id);
+        let has_unread = space_channels
             .iter()
-            .flatten()
+            .any(|channel| state.channel_is_unread(channel));
+        let channel_ids: Vec<String> = space_channels
+            .into_iter()
             .map(|channel| channel.id.clone())
             .collect();
-        let has_unread = channel_ids.iter().any(|channel_id| {
-            state
-                .channels
-                .get(channel_id)
-                .is_some_and(|channel| state.channel_unread(channel).is_unread)
-        });
         let mut read_group = Vec::new();
         if from_sidebar {
             let read_ids = channel_ids.clone();
@@ -812,11 +808,12 @@ impl ChatView {
                 == state.current_user.as_ref().map(|user| user.id.as_str());
         let has_read_state = state.read_states.contains_key(&channel_id);
         let pending = self.group_dm_pending;
-        let read_group = if has_read_state {
+        let mut read_group = if has_read_state {
             self.read_state_entries(&channel_id, cx)
         } else {
             Vec::new()
         };
+        read_group.extend(self.overlay_pin_entry(&channel_id, cx));
         let mut manage_group = Vec::new();
         if is_owner {
             let edit_channel = channel_id.clone();
