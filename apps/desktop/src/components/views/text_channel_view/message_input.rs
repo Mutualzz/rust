@@ -6,9 +6,15 @@ use mutualzz_client::permissions::{
     PERMISSION_ATTACH_FILES, PERMISSION_SEND_MESSAGES, PERMISSION_VIEW_CHANNEL,
 };
 
+use crate::stores::query_client;
 use mutualzz_client::posts::{format_bytes, post_file_mime};
+use mutualzz_client::query::QueryOptions;
+use mutualzz_client::upload_quota::{
+    UPLOAD_QUOTA_QUERY, UPLOAD_QUOTA_STALE_TIME, UploadQuota, UploadQuotaLine, upload_quota_key,
+};
 
 use super::*;
+use crate::components::channel::channel_name::channel_name_plain;
 use crate::components::context_item::ContextItem;
 use crate::components::context_menu::ContextMenuEntry;
 use mutualzz_client::reminders::{
@@ -141,6 +147,7 @@ impl MessagePane {
                     })
                 })
                 .collect();
+            self.ensure_upload_quota(cx);
         }
         let rest = self.rest.clone();
         let sticker_ids = draft.sticker_ids.clone();
@@ -307,6 +314,43 @@ impl MessagePane {
             })
     }
 
+    fn selected_upload_bytes(&self) -> u64 {
+        self.pending_files.iter().map(|file| file.size).sum()
+    }
+
+    fn ensure_upload_quota(&self, cx: &mut Context<Self>) {
+        if self.pending_files.is_empty()
+            || self.editing_message_id.is_some()
+            || !self.can_attach_files(cx)
+        {
+            return;
+        }
+        let rest = self.rest.clone();
+        let channel_id = self.channel_id.clone();
+        query_client::ensure(
+            &upload_quota_key(Some(&self.channel_id)),
+            QueryOptions {
+                stale_time: UPLOAD_QUOTA_STALE_TIME,
+                ..QueryOptions::default()
+            },
+            move || {
+                let rest = rest.clone();
+                let channel_id = channel_id.clone();
+                async move { rest.upload_quota(Some(&channel_id)).await }
+            },
+            cx,
+        );
+    }
+
+    fn upload_quota(&self, cx: &App) -> Option<UploadQuota> {
+        query_client::data::<UploadQuota>(&upload_quota_key(Some(&self.channel_id)), cx).cloned()
+    }
+
+    fn upload_quota_line(&self, cx: &App) -> Option<UploadQuotaLine> {
+        self.upload_quota(cx)?
+            .composer_line(self.selected_upload_bytes())
+    }
+
     pub(super) fn send_message(
         &mut self,
         _: &SendMessage,
@@ -433,6 +477,16 @@ impl MessagePane {
         if content.is_empty() && self.pending_files.is_empty() && self.pending_stickers.is_empty() {
             return;
         }
+        if self.editing_message_id.is_none()
+            && !self.pending_files.is_empty()
+            && self.can_attach_files(cx)
+            && let Some(quota) = self
+                .upload_quota(cx)
+                .filter(|quota| quota.is_over(self.selected_upload_bytes()))
+        {
+            crate::components::toast::show_error(quota.over_text(), cx);
+            return;
+        }
         if let Some(time) = self.pending_schedule_time {
             self.schedule_message(content, time, window, cx);
             return;
@@ -501,6 +555,7 @@ impl MessagePane {
         };
         self.messages
             .set_pending_attachments(&nonce, pending_attachments);
+        self.record_send_flight(nonce.clone(), cx);
         self.list_state.splice(index..index, 1);
         self.composer_input
             .update(cx, |input, cx| input.clear(window, cx));
@@ -523,8 +578,8 @@ impl MessagePane {
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let request_nonce = nonce.clone();
-        let upload_progress =
-            (!files.is_empty()).then(|| std::sync::Arc::new(UploadProgress::default()));
+        let had_files = !files.is_empty();
+        let upload_progress = had_files.then(|| std::sync::Arc::new(UploadProgress::default()));
         let request_progress = upload_progress.clone();
         let expression_ids: Vec<String> = std::mem::take(&mut self.pending_stickers)
             .into_iter()
@@ -567,6 +622,9 @@ impl MessagePane {
                     let _ = pane.update(cx, |pane, cx| {
                         pane.apply_event(MessageEvent::Created(message), cx)
                     });
+                    if had_files {
+                        cx.update(|cx| query_client::invalidate(&[UPLOAD_QUOTA_QUERY], cx));
+                    }
                 }
                 Err(error) => {
                     let error_text = format!("{error:#}");
@@ -988,6 +1046,7 @@ impl MessagePane {
         if let Some(combined) = combine_chat_files(&self.pending_files, &incoming, |file| file.size)
         {
             self.pending_files = combined;
+            self.ensure_upload_quota(cx);
             cx.notify();
         }
     }
@@ -1037,6 +1096,7 @@ impl MessagePane {
             mention_reply: self.reply_mention,
             files,
         };
+        let had_files = !request.files.is_empty();
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let task = Tokio::spawn_result(cx, async move {
@@ -1052,6 +1112,9 @@ impl MessagePane {
                             state.inbox.scheduled_messages.upsert(scheduled);
                             cx.notify();
                         });
+                        if had_files {
+                            query_client::invalidate(&[UPLOAD_QUOTA_QUERY], cx);
+                        }
                         pane.replying_to_id = None;
                         pane.pending_stickers.clear();
                         pane.pending_files.clear();
@@ -1453,6 +1516,19 @@ impl MessagePane {
                 .border_color(surface_color)
                 .children(tiles),
         )
+        .when_some(self.upload_quota_line(cx), |tray, line| {
+            tray.child(
+                div()
+                    .typography(TypographyLevel::BodyXs)
+                    .py(theme_spacing(0.75))
+                    .text_color(if line.over {
+                        theme.colors.danger
+                    } else {
+                        muted
+                    })
+                    .child(line.text),
+            )
+        })
         .into_any_element()
     }
 }
@@ -1461,7 +1537,7 @@ pub(super) fn composer_placeholder(channel_label: &str) -> String {
     if let Some(channel_name) = channel_label.strip_prefix("# ") {
         return t_args(
             "chat:composer.placeholder.channel",
-            &[("channel", &channel_name)],
+            &[("channel", &channel_name_plain(channel_name))],
         );
     }
     let conversation = channel_label.strip_prefix("@ ").unwrap_or(channel_label);

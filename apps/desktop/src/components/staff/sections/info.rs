@@ -337,6 +337,13 @@ impl Render for StaffUserInfoSection {
                             cx,
                         ),
                     )
+                    .when_some(user.upload_quota.as_ref(), |details, quota| {
+                        details.child(self.detail_row(
+                            t("staff:user.info.uploadedToday"),
+                            body_sm(quota.staff_usage()),
+                            cx,
+                        ))
+                    })
                     .when_some(restricted_until, |details, until| {
                         details.child(self.detail_row(
                             t("staff:user.info.restrictedUntil"),

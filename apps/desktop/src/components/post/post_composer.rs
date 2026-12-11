@@ -13,13 +13,20 @@ use mutualzz_client::markdown::emoticon_conversion;
 use mutualzz_client::posts::{
     MAX_POST_FILES, MAX_POST_STICKERS, format_bytes, is_accepted_post_file, post_file_mime,
 };
+use mutualzz_client::query::QueryOptions;
+use mutualzz_client::upload_quota::{
+    UPLOAD_QUOTA_QUERY, UPLOAD_QUOTA_STALE_TIME, UploadQuota, UploadQuotaLine, upload_quota_key,
+};
 use mutualzz_protocol::Expression;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonColor, ButtonProps, DateTimeInputEvent, DateTimeInputState,
     IconButton, IconButtonProps, InputState, InputStateEvent, PaperProps, PastedFilesEvent,
     StyledTypography, Tooltip, TooltipPlacement,
 };
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
+use mutualzz_ui_core::{
+    Color, Size, SizeValue, SurfaceRole, TypographyLevel, Variant, WallpaperSurfaceRole,
+    theme_spacing, with_alpha,
+};
 
 use crate::components::expression::expression_picker_trigger::{
     ExpressionPickerTrigger, ExpressionPickerTriggerEvent,
@@ -31,12 +38,13 @@ use crate::components::paper::{self, paper};
 use crate::components::profile::editor::profile_editor_page::MessagesPatcher;
 use crate::components::tooltip;
 use crate::components::user::user_avatar::user_avatar;
-use crate::stores::{account_settings_store, post_store};
+use crate::stores::{account_settings_store, post_store, query_client};
 
 const SMALL_ICON_SIZE: f32 = 16.0;
 const COMPOSER_ELEVATION: i8 = 1;
 const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
-const COMPOSER_RADIUS: f32 = 8.0;
+const COMPOSER_RADIUS: f32 = 12.0;
+const DIVIDER_ALPHA: u8 = 16;
 const AVATAR_SIZE: f32 = 36.0;
 const INPUT_PADDING_EM: f32 = 0.25;
 const STICKER_SIZE: u32 = 80;
@@ -265,7 +273,36 @@ impl PostComposer {
         }
         self.files.extend(incoming);
         self.files.truncate(MAX_POST_FILES);
+        self.ensure_upload_quota(cx);
         cx.notify();
+    }
+
+    fn ensure_upload_quota(&self, cx: &mut Context<Self>) {
+        if self.files.is_empty() {
+            return;
+        }
+        let rest = self.rest.clone();
+        query_client::ensure(
+            &upload_quota_key(None),
+            QueryOptions {
+                stale_time: UPLOAD_QUOTA_STALE_TIME,
+                ..QueryOptions::default()
+            },
+            move || {
+                let rest = rest.clone();
+                async move { rest.upload_quota(None).await }
+            },
+            cx,
+        );
+    }
+
+    fn upload_quota_line(&self, cx: &App) -> Option<UploadQuotaLine> {
+        if self.files.is_empty() {
+            return None;
+        }
+        let selected_bytes = self.files.iter().map(|file| file.size).sum();
+        query_client::data::<UploadQuota>(&upload_quota_key(None), cx)?
+            .composer_line(selected_bytes)
     }
 
     fn add_pasted_files(&mut self, files: Vec<mutualzz_ui::PastedFile>, cx: &mut Context<Self>) {
@@ -332,7 +369,8 @@ impl PostComposer {
         let schedule_valid = self.scheduled_value(cx).is_none_or(|scheduled| {
             local_to_utc(scheduled).is_some_and(|scheduled_for| scheduled_for > chrono::Utc::now())
         });
-        has_content && !self.pending && schedule_valid
+        let over_upload_quota = self.upload_quota_line(cx).is_some_and(|line| line.over);
+        has_content && !self.pending && schedule_valid && !over_upload_quota
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -341,6 +379,7 @@ impl PostComposer {
         }
         let content = self.input.read(cx).text().trim().to_owned();
         let paths: Vec<PathBuf> = self.files.iter().map(|file| file.path.clone()).collect();
+        let had_files = !paths.is_empty();
         let scheduled_for = self
             .scheduled_value(cx)
             .and_then(local_to_utc)
@@ -367,6 +406,9 @@ impl PostComposer {
                 let _ = composer.update(cx, |composer, cx| {
                     composer.pending = false;
                     if created {
+                        if had_files {
+                            query_client::invalidate(&[UPLOAD_QUOTA_QUERY], cx);
+                        }
                         composer.files.clear();
                         composer.stickers.clear();
                         composer.show_scheduler = false;
@@ -677,6 +719,16 @@ impl Render for PostComposer {
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
         let stickers = self.sticker_row(cx);
         let files = self.file_row(cx);
+        let upload_quota = self.upload_quota_line(cx).map(|line| {
+            div()
+                .typography(TypographyLevel::BodyXs)
+                .text_color(if line.over {
+                    cx.theme().colors.danger
+                } else {
+                    cx.theme().typography.colors.muted
+                })
+                .child(line.text)
+        });
         let scheduler = self.scheduler_row(cx);
         let can_submit = self.can_submit(cx);
         let has_schedule = self.scheduled_value(cx).is_some();
@@ -719,45 +771,59 @@ impl Render for PostComposer {
             },
             cx,
         );
+        let divider = with_alpha(cx.theme().colors.neutral, DIVIDER_ALPHA);
         paper(
             PaperProps {
                 elevation: paper::embossed(COMPOSER_ELEVATION_EMBOSSED, COMPOSER_ELEVATION),
+                surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Card)),
                 ..paper::default_props()
             },
             cx,
         )
         .flex_col()
-        .p(theme_spacing(2.5))
-        .gap(theme_spacing(2.0))
+        .p(theme_spacing(3.0))
+        .gap(theme_spacing(2.5))
         .w_full()
         .rounded(px(COMPOSER_RADIUS))
         .children(stickers)
         .child(
             div()
-                .relative()
                 .flex()
                 .flex_row()
-                .items_center()
-                .rounded(px(COMPOSER_RADIUS))
+                .items_start()
+                .gap(theme_spacing(2.0))
                 .child(avatar)
                 .child(
                     div()
+                        .relative()
+                        .flex()
+                        .flex_row()
+                        .items_center()
                         .flex_1()
                         .min_w_0()
-                        .p(font_size * INPUT_PADDING_EM)
-                        .child(self.input.clone()),
-                )
-                .child(self.expression_trigger.clone()),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .p(font_size * INPUT_PADDING_EM)
+                                .child(self.input.clone()),
+                        )
+                        .child(self.expression_trigger.clone()),
+                ),
         )
         .children(files)
+        .children(upload_quota)
         .children(scheduler)
         .child(
             div()
                 .flex()
                 .flex_row()
-                .justify_end()
+                .justify_between()
                 .items_center()
                 .gap(theme_spacing(2.5))
+                .pt(theme_spacing(2.0))
+                .border_t_1()
+                .border_color(divider)
                 .child(
                     div()
                         .flex()

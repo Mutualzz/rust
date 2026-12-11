@@ -90,6 +90,8 @@ pub struct StaffUser {
     #[serde(default)]
     pub last_seen_at: Option<String>,
     #[serde(default)]
+    pub upload_quota: Option<crate::upload_quota::UploadQuota>,
+    #[serde(default)]
     pub restricted_until: Option<String>,
 }
 

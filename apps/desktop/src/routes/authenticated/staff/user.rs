@@ -133,7 +133,11 @@ impl StaffUserPage {
         cx.notify();
     }
 
-    fn handle_updated(&mut self, user: StaffUser, cx: &mut Context<Self>) {
+    fn handle_updated(&mut self, mut user: StaffUser, cx: &mut Context<Self>) {
+        if let Some(previous) = query_client::data::<StaffUser>(&user_key(&self.user_id), cx) {
+            user.last_seen_at = previous.last_seen_at.clone();
+            user.upload_quota = previous.upload_quota.clone();
+        }
         query_client::set_data(&user_key(&self.user_id), user, QueryOptions::default(), cx);
         query_client::invalidate(&["staff-actions", &self.user_id], cx);
         cx.notify();

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod bridges;
 mod changelogs;
+pub mod cosmetics;
 mod fonts;
 mod role_members;
 mod staff;
@@ -241,6 +242,25 @@ impl RestClient {
             "{}/channels/{}/icons/{icon}.webp?format=webp&size=128{animated_query}",
             self.cdn_url, channel.id
         ))
+    }
+
+    pub fn role_icon_url(&self, role_id: &str, icon: &str) -> String {
+        let animated_query = if icon.starts_with("a_") {
+            "&animated=true"
+        } else {
+            ""
+        };
+        format!(
+            "{}/roles/{role_id}/icons/{icon}.webp?format=webp&size=64{animated_query}",
+            self.cdn_url
+        )
+    }
+
+    pub fn role_icon_source(&self, role: &mutualzz_protocol::Role) -> Option<String> {
+        if let Some(icon) = role.icon.as_deref() {
+            return Some(self.role_icon_url(&role.id, icon));
+        }
+        crate::roles::role_unicode_icon_url(role)
     }
 
     pub fn space_icon_url(&self, space: &Space) -> Option<String> {
@@ -538,6 +558,50 @@ impl RestClient {
                 self.base_url
             ))
             .json(patch)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn set_space_role_icon(
+        &self,
+        space_id: &str,
+        role_id: &str,
+        icon: RoleIconUpdate,
+    ) -> Result<mutualzz_protocol::Role> {
+        let url = format!("{}/spaces/{space_id}/roles/{role_id}/icon", self.base_url);
+        let request = match icon {
+            RoleIconUpdate::Upload(file) => {
+                let part = reqwest::multipart::Part::bytes(file.bytes)
+                    .file_name(file.filename)
+                    .mime_str(&file.content_type)?;
+                self.http
+                    .put(url)
+                    .multipart(reqwest::multipart::Form::new().part("icon", part))
+            }
+            RoleIconUpdate::Unicode(emoji) => self
+                .http
+                .put(url)
+                .json(&serde_json::json!({ "unicodeEmoji": emoji })),
+            RoleIconUpdate::Custom(emoji_id) => self
+                .http
+                .put(url)
+                .json(&serde_json::json!({ "emojiId": emoji_id })),
+        };
+        read_json(request.send().await?).await
+    }
+
+    pub async fn remove_space_role_icon(
+        &self,
+        space_id: &str,
+        role_id: &str,
+    ) -> Result<mutualzz_protocol::Role> {
+        let response = self
+            .http
+            .delete(format!(
+                "{}/spaces/{space_id}/roles/{role_id}/icon",
+                self.base_url
+            ))
             .send()
             .await?;
         read_json(response).await
@@ -2183,6 +2247,18 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn upload_quota(
+        &self,
+        channel_id: Option<&str>,
+    ) -> Result<crate::upload_quota::UploadQuota> {
+        let mut url = reqwest::Url::parse(&format!("{}/@me/upload-quota", self.base_url))?;
+        if let Some(channel_id) = channel_id {
+            url.query_pairs_mut().append_pair("channelId", channel_id);
+        }
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
     pub async fn channel_message_search(
         &self,
         channel_id: &str,
@@ -2902,11 +2978,43 @@ pub fn rest_message(error: &anyhow::Error) -> String {
         .unwrap_or_else(|| format!("{error:#}"))
 }
 
+pub fn format_rest_error(error: &anyhow::Error, fallback: &str) -> String {
+    let message = rest_message(error);
+    if message.trim().is_empty() {
+        fallback.to_owned()
+    } else {
+        message
+    }
+}
+
 #[derive(Deserialize)]
 struct ApiError {
     message: String,
     #[serde(default)]
     errors: Vec<RestFieldError>,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    quota: Option<ApiErrorQuota>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiErrorQuota {
+    #[serde(default)]
+    resets_at: Option<String>,
+}
+
+impl ApiError {
+    fn shown_message(&self) -> String {
+        crate::upload_quota::upload_limit_message(
+            self.code.as_deref(),
+            self.quota
+                .as_ref()
+                .and_then(|quota| quota.resets_at.as_deref()),
+        )
+        .unwrap_or_else(|| self.message.clone())
+    }
 }
 
 pub async fn login(
@@ -3039,7 +3147,7 @@ async fn rest_failure(response: Response) -> anyhow::Error {
     let status = response.status();
     let error = match response.json::<ApiError>().await {
         Ok(error) => RestError {
-            message: error.message,
+            message: error.shown_message(),
             errors: error.errors,
         },
         Err(_) => RestError {
@@ -3067,7 +3175,7 @@ pub(crate) async fn read_json<T: DeserializeOwned>(response: Response) -> Result
         let message = response
             .json::<ApiError>()
             .await
-            .map(|error| error.message)
+            .map(|error| error.shown_message())
             .unwrap_or_else(|_| status.to_string());
         bail!(message);
     }
@@ -3099,6 +3207,12 @@ pub enum SpaceIconChange {
         file: AvatarFile,
         crop: Option<crate::avatar::CroppedAreaPixels>,
     },
+}
+
+pub enum RoleIconUpdate {
+    Upload(AvatarFile),
+    Unicode(String),
+    Custom(String),
 }
 
 pub struct UpdateSpaceProfileRequest {
