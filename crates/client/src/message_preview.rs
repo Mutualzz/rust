@@ -23,8 +23,9 @@ static CODE_BLOCK_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"```[^\n`]*\n?((
 static INLINE_CODE_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"`([^`\n]+)`"));
 static SPOILER_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"\|\|(?s:.)+?\|\|"));
 static NAMED_LINK_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"\[([^\]\n]+)\]\((?:[^()\s]+)\)"));
-static TAG_RES: LazyLock<[Regex; 2]> = LazyLock::new(|| {
-    ["effect", "color"].map(|name| regex(&format!(r"(?i)\[{name}=[^\]\n]+\]((?s:.)*?)\[/{name}\]")))
+static TAG_RES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+    ["anim", "effect", "color"]
+        .map(|name| regex(&format!(r"(?i)\[{name}=[^\]\n]+\]((?s:.)*?)\[/{name}\]")))
 });
 static QUOTE_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?m)^[ \t]*(?:>[ \t]?)+"));
 static BLOCK_MARKER_RE: LazyLock<Regex> =
@@ -168,6 +169,7 @@ mod tests {
             plain("[color=red]hot[/color] snake_case_name"),
             "hot snake_case_name"
         );
+        assert_eq!(plain("[anim=wave]hi[/anim]"), "hi");
     }
 
     #[test]

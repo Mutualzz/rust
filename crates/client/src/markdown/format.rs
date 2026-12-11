@@ -197,10 +197,52 @@ pub fn wrap_selection_with_tag(
     })
 }
 
+pub fn active_tag_value(text: &str, selection: Range<usize>, tag_name: &str) -> Option<String> {
+    let selected = text.get(selection.clone())?;
+    if selected.contains('\n') {
+        return None;
+    }
+    let pattern = regex::Regex::new(&format!(
+        r"(?is)\[{name}=([^\]]+)\](.*?)\[/{name}\]",
+        name = regex::escape(tag_name)
+    ))
+    .ok()?;
+    let mut active = None;
+    for captures in pattern.captures_iter(text) {
+        let (Some(value), Some(content)) = (captures.get(1), captures.get(2)) else {
+            continue;
+        };
+        if selection.start >= content.start() && selection.end <= content.end() {
+            active = Some(value.as_str().to_owned());
+        }
+    }
+    active
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::markdown::tags::{COLOR_TAG, EFFECT_TAG};
+
+    #[test]
+    fn active_tag_value_finds_the_enclosing_tag() {
+        let text = "a [color=red]hello[/color] b";
+        assert_eq!(
+            active_tag_value(text, 13..18, "color").as_deref(),
+            Some("red")
+        );
+        assert_eq!(active_tag_value(text, 0..1, "color"), None);
+        assert_eq!(active_tag_value(text, 13..18, "effect"), None);
+        let nested = "[effect=glow][color=blue]x[/color][/effect]";
+        assert_eq!(
+            active_tag_value(nested, 25..26, "effect").as_deref(),
+            Some("glow")
+        );
+        assert_eq!(
+            active_tag_value(nested, 25..26, "color").as_deref(),
+            Some("blue")
+        );
+    }
 
     #[test]
     fn active_formats_follow_paired_markers() {

@@ -7,7 +7,7 @@ use gpui::{
 use mutualzz_client::markdown::tag_suggestions::{
     MARKDOWN_TAG_NAMES, TagSuggestionQuery, TagSuggestionStage, tag_suggestion_query,
 };
-use mutualzz_client::markdown::{MARKDOWN_COLOR_PRESETS, TEXT_EFFECTS};
+use mutualzz_client::markdown::{MARKDOWN_COLOR_PRESETS, TEXT_ANIMATIONS, TEXT_EFFECTS};
 use mutualzz_i18n::t;
 use mutualzz_ui::{
     ActiveTheme, InputState, PaperProps, StyledTypography, SurfaceLayers, resolve_paper_styles,
@@ -16,6 +16,9 @@ use mutualzz_ui_core::{
     TypographyLevel, dynamic_elevation, parse_color, theme_spacing, with_alpha,
 };
 
+use crate::components::markdown::text_animation::{
+    AnimationPaint, TextAnimationKind, animated_label,
+};
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::paper;
 use crate::fonts::monospace_font;
@@ -41,12 +44,16 @@ enum TagPickerItem {
         hex: &'static str,
     },
     Effect(&'static str),
+    Animation(&'static str),
 }
 
 impl TagPickerItem {
     fn id(&self) -> &'static str {
         match self {
-            Self::Name(name) | Self::Color { name, .. } | Self::Effect(name) => name,
+            Self::Name(name)
+            | Self::Color { name, .. }
+            | Self::Effect(name)
+            | Self::Animation(name) => name,
         }
     }
 }
@@ -63,6 +70,11 @@ fn tag_picker_items(query: &TagSuggestionQuery) -> Vec<TagPickerItem> {
             .into_iter()
             .filter(|(name, _hex)| name.starts_with(search))
             .map(|(name, hex)| TagPickerItem::Color { name, hex })
+            .collect(),
+        TagSuggestionStage::Value { tag_name: "anim" } => TEXT_ANIMATIONS
+            .into_iter()
+            .filter(|animation| animation.starts_with(search))
+            .map(TagPickerItem::Animation)
             .collect(),
         TagSuggestionStage::Value { .. } => TEXT_EFFECTS
             .into_iter()
@@ -201,6 +213,9 @@ impl TagPicker {
             TagPickerItem::Effect(effect) => {
                 self.insert_value("effect", effect, &query, window, cx);
             }
+            TagPickerItem::Animation(animation) => {
+                self.insert_value("anim", animation, &query, window, cx);
+            }
         }
     }
 
@@ -283,6 +298,30 @@ impl TagPicker {
                 (
                     paint.paint_piece(div, &label, 0, total),
                     Some(effect.into()),
+                )
+            }
+            TagPickerItem::Animation(animation) => {
+                let label = t(&format!("common:markdown.animations.{animation}"));
+                let Some(kind) = TextAnimationKind::from_name(animation) else {
+                    return (
+                        div().child(label).into_any_element(),
+                        Some(animation.into()),
+                    );
+                };
+                let paint = AnimationPaint {
+                    kind,
+                    reduced_motion: mutualzz_ui::reduced_motion(),
+                    hovered_since: self
+                        .effect_hover
+                        .filter(|(hovered, _since)| *hovered == index)
+                        .map(|(_hovered, since)| since),
+                };
+                if paint.needs_frames() {
+                    window.request_animation_frame();
+                }
+                (
+                    animated_label(paint, &label, TypographyLevel::BodySm.style().font_size),
+                    Some(animation.into()),
                 )
             }
         }
@@ -389,6 +428,9 @@ impl Render for TagPicker {
             TagSuggestionStage::Value { tag_name: "color" } => {
                 t("common:markdown.tagSuggestions.colors")
             }
+            TagSuggestionStage::Value { tag_name: "anim" } => {
+                t("common:markdown.tagSuggestions.animations")
+            }
             TagSuggestionStage::Value { .. } => t("common:markdown.tagSuggestions.effects"),
         };
         let items = self.items.clone();
@@ -455,7 +497,15 @@ mod tests {
     fn items_follow_the_query_stage() {
         assert_eq!(
             tag_picker_items(&query(TagSuggestionStage::Name, "")),
-            vec![TagPickerItem::Name("color"), TagPickerItem::Name("effect")]
+            vec![
+                TagPickerItem::Name("color"),
+                TagPickerItem::Name("effect"),
+                TagPickerItem::Name("anim")
+            ]
+        );
+        assert_eq!(
+            tag_picker_items(&query(TagSuggestionStage::Value { tag_name: "anim" }, "j")),
+            vec![TagPickerItem::Animation("jelly")]
         );
         assert_eq!(
             tag_picker_items(&query(

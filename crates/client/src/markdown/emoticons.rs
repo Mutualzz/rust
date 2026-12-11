@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use super::emoji_data::{emoji_for_emoticon, emoticon_keys};
+use super::escapes::mask_markdown_escapes;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmoticonConversion {
@@ -21,7 +22,7 @@ pub fn emoticon_conversion(previous: &str, text: &str, caret: usize) -> Option<E
     if !typed_only_this {
         return None;
     }
-    let before_typed = &before_caret[..typed_start];
+    let before_typed = mask_markdown_escapes(&before_caret[..typed_start]);
     let emoticon = emoticon_keys()
         .filter(|key| before_typed.ends_with(key))
         .max_by_key(|key| key.len())?;

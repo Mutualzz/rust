@@ -9,11 +9,14 @@ use super::color::resolve_markdown_text_color;
 use super::nodes::{TagClose, TagOpen, text_node};
 
 pub const TEXT_EFFECTS: [&str; 6] = ["glow", "neon", "shadow", "outline", "shimmer", "rainbow"];
+pub const TEXT_ANIMATIONS: [&str; 5] = ["wave", "bounce", "shake", "jelly", "pulse"];
 
 static COLOR_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)\[color=([^\]]+)\](.*?)\[/color\]").expect("valid regex"));
 static EFFECT_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)\[effect=([^\]]+)\](.*?)\[/effect\]").expect("valid regex"));
+static ANIM_TAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)\[anim=([^\]]+)\](.*?)\[/anim\]").expect("valid regex"));
 
 pub struct TagDefinition {
     pub name: &'static str,
@@ -26,6 +29,11 @@ pub fn resolve_markdown_text_effect(input: &str) -> Option<String> {
     TEXT_EFFECTS.contains(&value.as_str()).then_some(value)
 }
 
+pub fn resolve_markdown_text_animation(input: &str) -> Option<String> {
+    let value = input.trim().to_lowercase();
+    TEXT_ANIMATIONS.contains(&value.as_str()).then_some(value)
+}
+
 pub const COLOR_TAG: TagDefinition = TagDefinition {
     name: "color",
     pattern: &COLOR_TAG_RE,
@@ -36,6 +44,12 @@ pub const EFFECT_TAG: TagDefinition = TagDefinition {
     name: "effect",
     pattern: &EFFECT_TAG_RE,
     resolve: resolve_markdown_text_effect,
+};
+
+pub const ANIM_TAG: TagDefinition = TagDefinition {
+    name: "anim",
+    pattern: &ANIM_TAG_RE,
+    resolve: resolve_markdown_text_animation,
 };
 
 #[derive(Clone, Copy)]

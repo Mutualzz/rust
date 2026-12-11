@@ -14,7 +14,7 @@ use mutualzz_client::markdown::{
     is_input_block_prefix,
 };
 use mutualzz_i18n::t;
-use mutualzz_protocol::{Role, User};
+use mutualzz_protocol::{EquippedCosmetics, Role, User};
 use mutualzz_ui::{
     ActiveTheme, InputAtoms, InputDecoration, InputLineStyle, InputTextMetrics, InputTextStyle,
 };
@@ -42,11 +42,13 @@ const BORDER_WIDTH: f32 = 1.0;
 
 pub type UserLookup = Rc<dyn Fn(&str, &App) -> Option<User>>;
 pub type RoleLookup = Rc<dyn Fn(&str, &App) -> Option<Role>>;
+pub type MemberCosmeticsLookup = Rc<dyn Fn(&str, &App) -> Option<EquippedCosmetics>>;
 
 pub struct MarkdownInputElements {
     rest: RestClient,
     lookup_user: UserLookup,
     lookup_role: RoleLookup,
+    lookup_member_cosmetics: Option<MemberCosmeticsLookup>,
     effect_hover: RefCell<Option<(Range<usize>, Instant)>>,
     trailing_link: RefCell<TrailingLink>,
 }
@@ -83,9 +85,15 @@ impl MarkdownInputElements {
             rest,
             lookup_user,
             lookup_role,
+            lookup_member_cosmetics: None,
             effect_hover: RefCell::new(None),
             trailing_link: RefCell::default(),
         }
+    }
+
+    pub fn with_member_cosmetics(mut self, lookup: MemberCosmeticsLookup) -> Self {
+        self.lookup_member_cosmetics = Some(lookup);
+        self
     }
 }
 
@@ -265,6 +273,10 @@ impl InputAtoms for MarkdownInputElements {
                     SharedString::from(format!("composer-mention-{user_id}")),
                     &user,
                     user.display_name(),
+                    self.lookup_member_cosmetics
+                        .as_ref()
+                        .and_then(|lookup| lookup(&user_id, cx))
+                        .as_ref(),
                     &self.rest,
                     window,
                     cx,

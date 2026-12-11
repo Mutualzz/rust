@@ -5,7 +5,7 @@ use regex::Regex;
 
 use super::input_code_blocks::is_line_inside_code_block;
 
-pub const MARKDOWN_TAG_NAMES: [&str; 2] = ["color", "effect"];
+pub const MARKDOWN_TAG_NAMES: [&str; 3] = ["color", "effect", "anim"];
 
 static TAG_QUERY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\[([a-z]*)(?:=([^\]\s]*))?$").expect("valid regex"));
@@ -39,7 +39,8 @@ pub fn tag_suggestion_query(text: &str, cursor: usize) -> Option<TagSuggestionQu
     if !text.is_char_boundary(cursor) || is_line_inside_code_block(text, cursor) {
         return None;
     }
-    let captures = TAG_QUERY_RE.captures(&text[..cursor])?;
+    let masked = super::escapes::mask_markdown_escapes(text);
+    let captures = TAG_QUERY_RE.captures(&masked[..cursor])?;
     let whole = captures.get(0)?;
     let name = captures.get(1)?.as_str().to_ascii_lowercase();
     let range = whole.start()..cursor;

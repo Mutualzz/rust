@@ -24,6 +24,9 @@ use crate::components::markdown::line_clamp::{
 use crate::components::markdown::link_pill::{app_link, channel_link, unknown_mention};
 use crate::components::markdown::mention::{default_mention, role_mention, user_mention};
 use crate::components::markdown::spoiler::spoiler;
+use crate::components::markdown::text_animation::{
+    AnimationPaint, MAX_ANIMATED_LETTERS, TextAnimationKind, split_letters,
+};
 use crate::components::markdown::text_effect::{EffectPaint, TextEffectKind};
 use crate::components::markdown::timestamp::timestamp_words;
 use crate::stores::expression_store::{self, ExpressionLookup};
@@ -42,18 +45,28 @@ const EMOJI_ONLY_SIZE_EM: f32 = 2.25;
 const PILL_BASELINE_DROP: f32 = 2.5;
 const EMOJI_BASELINE_DROP: f32 = 4.0;
 
+#[derive(Clone, Copy)]
+pub struct MarkdownLook {
+    pub role: mutualzz_client::markdown::MarkdownRole,
+    pub level: Option<TypographyLevel>,
+    pub text_color: Hsla,
+}
+
 pub struct MarkdownContext<'a> {
     pub key: &'a str,
     pub rest: &'a RestClient,
     pub users: &'a HashMap<String, User>,
     pub member_names: Option<&'a HashMap<String, String>>,
+    pub member_cosmetics: Option<&'a HashMap<String, mutualzz_protocol::EquippedCosmetics>>,
     pub roles: &'a [mutualzz_protocol::Role],
     pub text_color: Hsla,
+    pub font_weight: Option<FontWeight>,
     pub level: Option<TypographyLevel>,
     pub emoji_only: bool,
     pub font_scale: f32,
     pub on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
     pub block_effect: Option<EffectPaint>,
+    pub block_fill: Option<mutualzz_ui_core::GradientFill>,
     pub line_clamp: Option<usize>,
     pub line_height: Option<f32>,
 }
@@ -92,6 +105,51 @@ struct ActiveEffect {
     hover: Option<gpui::Entity<EffectHover>>,
 }
 
+struct ActiveAnimation {
+    paint: AnimationPaint,
+    hover: gpui::Entity<EffectHover>,
+    next_letter: usize,
+    per_letter: bool,
+}
+
+fn track_hover(hover: &gpui::Entity<EffectHover>, hovered: bool, cx: &mut App) {
+    hover.update(cx, |state, cx| {
+        if hovered {
+            state.hovered_pieces += 1;
+            state.since.get_or_insert_with(Instant::now);
+        } else {
+            state.hovered_pieces = state.hovered_pieces.saturating_sub(1);
+            if state.hovered_pieces == 0 {
+                state.since = None;
+            }
+        }
+        cx.notify();
+    });
+}
+
+fn fill_text(fill: &mut ActiveFill, text: &str) -> gpui::StyledText {
+    let total = fill.total_characters.max(1) as f32;
+    let first_character = fill.consumed;
+    fill.consumed += text.chars().count();
+    let highlights: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = text
+        .char_indices()
+        .enumerate()
+        .filter_map(|(position, (byte_index, character))| {
+            let fraction = (first_character + position) as f32 / total + 0.5 / total;
+            fill.gradient.sample(fraction).map(|color| {
+                (
+                    byte_index..byte_index + character.len_utf8(),
+                    gpui::HighlightStyle {
+                        color: Some(color),
+                        ..gpui::HighlightStyle::default()
+                    },
+                )
+            })
+        })
+        .collect();
+    gpui::StyledText::new(text.to_owned()).with_highlights(highlights)
+}
+
 struct FlowLine {
     pieces: Vec<AnyElement>,
     indices: Vec<Option<usize>>,
@@ -106,6 +164,14 @@ struct Flow<'a, 'b> {
     line_has_content: bool,
     next_id: usize,
     effect: Option<ActiveEffect>,
+    fill: Option<ActiveFill>,
+    animation: Option<ActiveAnimation>,
+}
+
+struct ActiveFill {
+    gradient: mutualzz_ui_core::GradientFill,
+    total_characters: usize,
+    consumed: usize,
 }
 
 fn count_characters(inlines: &[MarkdownInline]) -> usize {
@@ -134,6 +200,12 @@ impl<'a, 'b> Flow<'a, 'b> {
                 consumed: 0,
                 hover: None,
             }),
+            fill: context.block_fill.clone().map(|gradient| ActiveFill {
+                gradient,
+                total_characters: 0,
+                consumed: 0,
+            }),
+            animation: None,
         }
     }
 
@@ -215,6 +287,13 @@ impl<'a, 'b> Flow<'a, 'b> {
         } else {
             piece
         };
+        let spacer;
+        let piece = if !piece.is_empty() && piece.trim().is_empty() {
+            spacer = "\u{a0}".repeat(piece.chars().count());
+            spacer.as_str()
+        } else {
+            piece
+        };
         let color = if link.is_some() {
             Some(info)
         } else {
@@ -233,6 +312,10 @@ impl<'a, 'b> Flow<'a, 'b> {
                 })
                 .when_some(color, |piece, color| piece.text_color(color))
         };
+        if self.animation.is_some() && !piece.trim().is_empty() {
+            let element = self.animated_piece(piece, &styled);
+            return self.finish_piece(element, link, index);
+        }
         let element = match self.effect.as_mut() {
             Some(effect) => {
                 let first_character = effect.consumed;
@@ -255,28 +338,84 @@ impl<'a, 'b> Flow<'a, 'b> {
                 div()
                     .id(piece_id)
                     .flex_none()
-                    .on_hover(move |hovered, _window, cx| {
-                        let hovered = *hovered;
-                        hover.update(cx, |state, cx| {
-                            if hovered {
-                                state.hovered_pieces += 1;
-                                state.since.get_or_insert_with(Instant::now);
-                            } else {
-                                state.hovered_pieces = state.hovered_pieces.saturating_sub(1);
-                                if state.hovered_pieces == 0 {
-                                    state.since = None;
-                                }
-                            }
-                            cx.notify();
-                        });
-                    })
+                    .on_hover(move |hovered, _window, cx| track_hover(&hover, *hovered, cx))
                     .child(painted)
             }
-            None => styled()
-                .child(piece.to_owned())
-                .id(self.element_id("piece")),
+            None => match self.fill.as_mut() {
+                Some(fill) => styled()
+                    .child(fill_text(fill, piece))
+                    .id(self.element_id("piece")),
+                None => styled()
+                    .child(piece.to_owned())
+                    .id(self.element_id("piece")),
+            },
         };
         self.finish_piece(element, link, index);
+    }
+
+    fn paint_fragment(&mut self, text: &str, styled: &impl Fn() -> Div) -> AnyElement {
+        if let Some(effect) = self.effect.as_mut() {
+            let first_character = effect.consumed;
+            effect.consumed += text.chars().count();
+            return effect.paint.paint_piece(
+                styled,
+                text,
+                first_character,
+                effect.total_characters,
+            );
+        }
+        match self.fill.as_mut() {
+            Some(fill) => styled().child(fill_text(fill, text)).into_any_element(),
+            None => styled().child(text.to_owned()).into_any_element(),
+        }
+    }
+
+    fn next_animated_letter(&mut self) -> Option<(AnimationPaint, usize)> {
+        let animation = self.animation.as_mut()?;
+        let letter_index = animation.next_letter;
+        if animation.per_letter {
+            animation.next_letter += 1;
+        }
+        Some((animation.paint, letter_index))
+    }
+
+    fn hover_trackers(&self) -> Vec<gpui::Entity<EffectHover>> {
+        self.animation
+            .iter()
+            .map(|animation| animation.hover.clone())
+            .chain(self.effect.iter().filter_map(|effect| effect.hover.clone()))
+            .collect()
+    }
+
+    fn animated_piece(&mut self, piece: &str, styled: &impl Fn() -> Div) -> Stateful<Div> {
+        let font_size = self.context.base_font_size();
+        let mut letters = Vec::new();
+        for letter in split_letters(piece) {
+            let painted = self.paint_fragment(letter, styled);
+            let Some((paint, letter_index)) = self.next_animated_letter() else {
+                letters.push(painted);
+                continue;
+            };
+            letters.push(
+                paint
+                    .letter(div().flex_none(), letter_index, font_size)
+                    .child(painted)
+                    .into_any_element(),
+            );
+        }
+        let hovers = self.hover_trackers();
+        div()
+            .id(self.element_id("anim-piece"))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .whitespace_nowrap()
+            .on_hover(move |hovered, _window, cx| {
+                for hover in &hovers {
+                    track_hover(hover, *hovered, cx);
+                }
+            })
+            .children(letters)
     }
 
     fn finish_piece(&mut self, element: Stateful<Div>, link: Option<&str>, index: Option<usize>) {
@@ -299,6 +438,27 @@ impl<'a, 'b> Flow<'a, 'b> {
     }
 
     fn push_element(&mut self, element: AnyElement) {
+        let element = match self.next_animated_letter() {
+            Some((paint, letter_index)) => {
+                let font_size = self.context.base_font_size();
+                let hovers = self.hover_trackers();
+                div()
+                    .id(self.element_id("anim-element"))
+                    .flex_none()
+                    .on_hover(move |hovered, _window, cx| {
+                        for hover in &hovers {
+                            track_hover(hover, *hovered, cx);
+                        }
+                    })
+                    .child(
+                        paint
+                            .letter(div().flex_none(), letter_index, font_size)
+                            .child(element),
+                    )
+                    .into_any_element()
+            }
+            None => element,
+        };
         let index = self.next_index();
         self.place(element, index);
     }
@@ -325,7 +485,7 @@ impl<'a, 'b> Flow<'a, 'b> {
         );
     }
 
-    fn emoji_image(&self, url: String, style: InlineStyle) -> AnyElement {
+    fn emoji_image(&self, url: String, style: InlineStyle, window: &Window) -> AnyElement {
         let small_scale = if style.small { SMALL_TEXT_EM } else { 1.0 };
         let font_size = self.context.base_font_size() * small_scale;
         let emoji_only = self.context.emoji_only;
@@ -335,13 +495,18 @@ impl<'a, 'b> Flow<'a, 'b> {
             } else {
                 EMOJI_SIZE_EM
             };
+        let drop = if emoji_only {
+            None
+        } else if self.context.line_clamp == Some(1) {
+            Some(centered_emoji_drop(size, font_size, window))
+        } else {
+            Some(EMOJI_BASELINE_DROP)
+        };
         div()
             .flex()
             .flex_none()
             .size(px(size))
-            .when(!emoji_only, |emoji| {
-                emoji.relative().top(px(EMOJI_BASELINE_DROP))
-            })
+            .when_some(drop, |emoji, drop| emoji.relative().top(px(drop)))
             .child(img(url).size_full().object_fit(ObjectFit::Contain))
             .into_any_element()
     }
@@ -428,9 +593,13 @@ impl<'a, 'b> Flow<'a, 'b> {
                     link,
                     cx,
                 ),
-                MarkdownInline::Link { href, children } => {
+                MarkdownInline::Link {
+                    href,
+                    children,
+                    escaped,
+                } => {
                     if let Some(app_link_target) = parse_app_url(href)
-                        .filter(|_target| MarkdownInline::plain_text(children) == *href)
+                        .filter(|_target| !escaped && MarkdownInline::plain_text(children) == *href)
                     {
                         let element = app_link(
                             self.element_id("app-link"),
@@ -465,7 +634,7 @@ impl<'a, 'b> Flow<'a, 'b> {
                     }
                 }
                 MarkdownInline::Emoji { url, name, .. } => {
-                    let image = self.emoji_image(url.clone(), style);
+                    let image = self.emoji_image(url.clone(), style, window);
                     let element = emoji_with_preview(
                         self.element_id("emoji"),
                         image,
@@ -487,7 +656,7 @@ impl<'a, 'b> Flow<'a, 'b> {
                     match expression_store::lookup(expression_id, self.context.rest, cx) {
                         ExpressionLookup::Found(expression) => {
                             let url = self.context.rest.expression_url(&expression);
-                            let image = self.emoji_image(url, style);
+                            let image = self.emoji_image(url, style, window);
                             let element = emoji_with_preview(
                                 self.element_id("custom-emoji"),
                                 image,
@@ -544,6 +713,35 @@ impl<'a, 'b> Flow<'a, 'b> {
                     self.push_inlines(children, style, link, window, cx);
                     self.effect = previous;
                 }
+                MarkdownInline::Animation {
+                    animation,
+                    children,
+                } => {
+                    let Some(kind) = TextAnimationKind::from_name(animation) else {
+                        self.push_inlines(children, style, link, window, cx);
+                        continue;
+                    };
+                    let hover =
+                        window.use_keyed_state(self.element_id("anim"), cx, |_window, _cx| {
+                            EffectHover::default()
+                        });
+                    let paint = AnimationPaint {
+                        kind,
+                        reduced_motion: mutualzz_ui::reduced_motion(),
+                        hovered_since: hover.read(cx).since,
+                    };
+                    if paint.needs_frames() {
+                        window.request_animation_frame();
+                    }
+                    let previous = self.animation.replace(ActiveAnimation {
+                        paint,
+                        hover,
+                        next_letter: 0,
+                        per_letter: count_characters(children) <= MAX_ANIMATED_LETTERS,
+                    });
+                    self.push_inlines(children, style, link, window, cx);
+                    self.animation = previous;
+                }
                 MarkdownInline::LineBreak => self.line_break(),
                 MarkdownInline::Mention { kind, id } => {
                     let element = match kind {
@@ -568,6 +766,9 @@ impl<'a, 'b> Flow<'a, 'b> {
                                     self.element_id("user-mention"),
                                     user,
                                     name,
+                                    self.context
+                                        .member_cosmetics
+                                        .and_then(|cosmetics| cosmetics.get(id)),
                                     self.context.rest,
                                     window,
                                     cx,
@@ -632,13 +833,28 @@ impl<'a, 'b> Flow<'a, 'b> {
                         outer.consumed = inner_effect.consumed;
                     }
                     let measure = inner.measure();
-                    let element =
-                        spoiler(id, flow_container(inner.into_lines(), measure), window, cx);
+                    let single_line = self.context.line_clamp == Some(1);
+                    let element = spoiler(
+                        id,
+                        flow_container(inner.into_lines(), measure, single_line),
+                        window,
+                        cx,
+                    );
                     self.push_element(element);
                 }
             }
         }
     }
+}
+
+fn centered_emoji_drop(size: f32, font_size: f32, window: &Window) -> f32 {
+    let text_system = window.text_system();
+    let font_id = text_system.resolve_font(&window.text_style().font());
+    let ascent = f32::from(text_system.ascent(font_id, px(font_size)));
+    let descent = f32::from(text_system.descent(font_id, px(font_size)));
+    let text_center_above_baseline = (ascent - descent) / 2.0;
+    let emoji_center_above_baseline = size / 2.0 - EMOJI_BASELINE_DROP;
+    text_center_above_baseline - emoji_center_above_baseline
 }
 
 fn custom_emoji_id(raw: &str) -> Option<&str> {
@@ -651,13 +867,26 @@ fn custom_emoji_id(raw: &str) -> Option<&str> {
     Some(id)
 }
 
-fn flow_line(line: FlowLine, measure: Option<Rc<RefCell<ClampMeasure>>>) -> AnyElement {
+fn flow_line(
+    line: FlowLine,
+    measure: Option<Rc<RefCell<ClampMeasure>>>,
+    single_line: bool,
+) -> AnyElement {
     let FlowLine { pieces, indices } = line;
     div()
         .flex()
         .flex_row()
-        .flex_wrap()
-        .items_baseline()
+        .map(|row| {
+            if single_line {
+                row.flex_nowrap()
+                    .overflow_hidden()
+                    .items_center()
+                    .pb(px(EMOJI_BASELINE_DROP))
+                    .mb(px(-EMOJI_BASELINE_DROP))
+            } else {
+                row.flex_wrap().items_baseline()
+            }
+        })
         .min_w_0()
         .selection_block()
         .when_some(measure, |row, measure| {
@@ -677,11 +906,23 @@ fn flow_line(line: FlowLine, measure: Option<Rc<RefCell<ClampMeasure>>>) -> AnyE
 fn flow_container(
     mut lines: Vec<FlowLine>,
     measure: Option<Rc<RefCell<ClampMeasure>>>,
+    single_line: bool,
 ) -> AnyElement {
+    if single_line {
+        let mut merged = FlowLine {
+            pieces: Vec::new(),
+            indices: Vec::new(),
+        };
+        for line in lines {
+            merged.pieces.extend(line.pieces);
+            merged.indices.extend(line.indices);
+        }
+        return flow_line(merged, measure, single_line);
+    }
     if lines.len() == 1
         && let Some(line) = lines.pop()
     {
-        return flow_line(line, measure);
+        return flow_line(line, measure, single_line);
     }
     div()
         .flex()
@@ -690,7 +931,7 @@ fn flow_container(
         .children(
             lines
                 .into_iter()
-                .map(|line| flow_line(line, measure.clone())),
+                .map(|line| flow_line(line, measure.clone(), single_line)),
         )
         .into_any_element()
 }
@@ -707,9 +948,13 @@ fn inline_block(
     if let Some(effect) = flow.effect.as_mut() {
         effect.total_characters = count_characters(inlines);
     }
+    if let Some(fill) = flow.fill.as_mut() {
+        fill.total_characters = count_characters(inlines);
+    }
     flow.push_inlines(inlines, style, None, window, cx);
     let measure = flow.measure();
-    flow_container(flow.into_lines(), measure)
+    let single_line = context.line_clamp == Some(1);
+    flow_container(flow.into_lines(), measure, single_line)
 }
 
 fn heading_level(level: u8) -> Option<TypographyLevel> {
@@ -744,6 +989,9 @@ fn render_block(
             .w_full()
             .when_some(context.level, |paragraph, level| {
                 paragraph.typography(level).text_color(context.text_color)
+            })
+            .when_some(context.font_weight, |paragraph, weight| {
+                paragraph.font_weight(weight)
             })
             .child(inline_block(
                 inlines, base_style, context, clamp, window, cx,
@@ -822,6 +1070,7 @@ fn render_block(
                         .when_some(context.level, |item, level| {
                             item.typography(level).text_color(context.text_color)
                         })
+                        .when_some(context.font_weight, |item, weight| item.font_weight(weight))
                         .child(
                             div()
                                 .absolute()
@@ -925,7 +1174,7 @@ pub fn markdown_renderer(
     div()
         .relative()
         .min_w_0()
-        .max_h(clip_height)
+        .when(lines > 1, |clamp| clamp.max_h(clip_height))
         .overflow_hidden()
         .on_children_prepainted(move |children_bounds, window, cx| {
             let (Some(content), Some(ellipsis)) = (children_bounds.first(), children_bounds.get(1))
@@ -937,6 +1186,7 @@ pub fn markdown_renderer(
                 &measure.borrow().pieces,
                 clip_height,
                 ellipsis.size.width,
+                lines,
             );
             if state.read(cx).cut != cut {
                 state.update(cx, |state, _cx| state.cut = cut);
@@ -951,6 +1201,9 @@ pub fn markdown_renderer(
                 .left_0()
                 .invisible()
                 .when_some(context.level, |probe, level| probe.typography(level))
+                .when_some(context.font_weight, |probe, weight| {
+                    probe.font_weight(weight)
+                })
                 .when(context.level.is_none(), |probe| {
                     probe.text_size(px(context.base_font_size()))
                 })

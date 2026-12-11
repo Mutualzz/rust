@@ -9,5 +9,6 @@ pub mod markdown_renderer;
 pub mod mention;
 pub mod spoiler;
 pub mod tag_picker;
+pub mod text_animation;
 pub mod text_effect;
 pub mod timestamp;

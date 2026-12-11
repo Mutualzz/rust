@@ -3,6 +3,7 @@ mod color;
 mod composer_atoms;
 mod emoji_data;
 mod emoticons;
+mod escapes;
 pub mod format;
 mod format_nodes;
 mod format_patterns;
@@ -46,6 +47,10 @@ pub use emoji_data::{
     emoji_for_unicode,
 };
 pub use emoticons::{EmoticonConversion, emoticon_conversion};
+pub use escapes::{
+    MarkdownTextScan, find_markdown_escapes, is_escaped_at, mask_markdown_escapes,
+    scan_markdown_text,
+};
 use format_nodes::{
     process_emphasis, process_nested, process_strikethrough, process_underline,
     protect_from_typographer,
@@ -66,7 +71,10 @@ use nodes::{
 };
 pub use plugins::{CHANNEL_LINK_RE, TWEMOJI_URL, URL_RE, strip_markdown_suffix};
 use small_text::SmallText;
-pub use tags::{COLOR_TAG, EFFECT_TAG, TEXT_EFFECTS, TagDefinition, resolve_markdown_text_effect};
+pub use tags::{
+    ANIM_TAG, COLOR_TAG, EFFECT_TAG, TEXT_ANIMATIONS, TEXT_EFFECTS, TagDefinition,
+    resolve_markdown_text_animation, resolve_markdown_text_effect,
+};
 pub use timestamp::{ParsedTimestamp, TIMESTAMP_RE, TimestampStyle, parse_timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +96,7 @@ pub enum MarkdownInline {
     Link {
         href: String,
         children: Vec<MarkdownInline>,
+        escaped: bool,
     },
     Mention {
         kind: MentionKind,
@@ -112,6 +121,10 @@ pub enum MarkdownInline {
     },
     Effect {
         effect: String,
+        children: Vec<MarkdownInline>,
+    },
+    Animation {
+        animation: String,
         children: Vec<MarkdownInline>,
     },
     LineBreak,
@@ -148,7 +161,8 @@ impl MarkdownInline {
             | Self::Link { children, .. }
             | Self::Spoiler(children)
             | Self::Color { children, .. }
-            | Self::Effect { children, .. } => children,
+            | Self::Effect { children, .. }
+            | Self::Animation { children, .. } => children,
             Self::Text(_)
             | Self::Code(_)
             | Self::Mention { .. }
@@ -200,66 +214,131 @@ impl MarkdownBlock {
     }
 }
 
-struct MutualzzPluginsRule;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MarkdownRole {
+    #[default]
+    Chat,
+    Channel,
+    Profile,
+    Preview,
+    Label,
+}
 
-impl CoreRule for MutualzzPluginsRule {
+impl MarkdownRole {
+    pub fn is_inline(self) -> bool {
+        !matches!(self, Self::Chat | Self::Profile)
+    }
+
+    fn has_mentions(self) -> bool {
+        matches!(self, Self::Chat | Self::Channel | Self::Preview)
+    }
+
+    const fn id(self) -> u8 {
+        match self {
+            Self::Chat => 0,
+            Self::Channel => 1,
+            Self::Profile => 2,
+            Self::Preview => 3,
+            Self::Label => 4,
+        }
+    }
+
+    const fn from_id(id: u8) -> Self {
+        match id {
+            1 => Self::Channel,
+            2 => Self::Profile,
+            3 => Self::Preview,
+            4 => Self::Label,
+            _ => Self::Chat,
+        }
+    }
+}
+
+const CHAT_ROLE: u8 = MarkdownRole::Chat.id();
+const CHANNEL_ROLE: u8 = MarkdownRole::Channel.id();
+const PROFILE_ROLE: u8 = MarkdownRole::Profile.id();
+const PREVIEW_ROLE: u8 = MarkdownRole::Preview.id();
+const LABEL_ROLE: u8 = MarkdownRole::Label.id();
+
+struct MutualzzPluginsRule<const ROLE: u8>;
+
+impl<const ROLE: u8> CoreRule for MutualzzPluginsRule<ROLE> {
     fn run(root: &mut Node, _: &MarkdownIt) {
-        apply_plugins(root);
+        apply_plugins(root, MarkdownRole::from_id(ROLE));
         protect_from_typographer(&mut root.children, false);
     }
 }
 
-fn apply_plugins(node: &mut Node) {
+fn apply_plugins(node: &mut Node, role: MarkdownRole) {
     if node.is::<CodeInline>() {
         return;
     }
     let children_are_inline = !node.is::<Link>() && !node.is::<Autolink>();
     for child in &mut node.children {
-        apply_plugins(child);
+        apply_plugins(child, role);
     }
+    let is_label = role == MarkdownRole::Label;
     let children = &mut node.children;
     plugins::process_emoji(children);
     plugins::process_custom_emoji(children);
-    plugins::process_links(children);
+    if !is_label {
+        plugins::process_links(children);
+    }
     process_nested(children, process_underline);
     process_nested(children, process_emphasis);
     process_nested(children, process_strikethrough);
-    process_nested(children, plugins::process_timestamps);
-    process_nested(children, plugins::process_channel_links);
-    process_nested(children, plugins::process_mentions);
+    if !is_label {
+        process_nested(children, plugins::process_timestamps);
+    }
+    if role.has_mentions() {
+        process_nested(children, plugins::process_channel_links);
+        process_nested(children, plugins::process_mentions);
+    }
     process_nested(children, |children| {
         tags::process_tags(children, &tags::COLOR_TAG)
     });
     process_nested(children, |children| {
         tags::process_tags(children, &tags::EFFECT_TAG)
     });
-    if children_are_inline {
+    process_nested(children, |children| {
+        tags::process_tags(children, &tags::ANIM_TAG)
+    });
+    if children_are_inline && !is_label {
         plugins::process_spoilers(children);
     }
 }
 
-fn build_parser() -> MarkdownIt {
+fn build_parser<const ROLE: u8>() -> MarkdownIt {
+    let role = MarkdownRole::from_id(ROLE);
+    let is_label = role == MarkdownRole::Label;
     let mut parser = MarkdownIt::new();
-    inline::newline::add(&mut parser);
-    inline::backticks::add(&mut parser);
-    inline::link::add(&mut parser);
-    inline::autolink::add(&mut parser);
+    if !is_label {
+        inline::newline::add(&mut parser);
+        inline::backticks::add(&mut parser);
+        inline::link::add(&mut parser);
+        inline::autolink::add(&mut parser);
+    }
     inline::entity::add(&mut parser);
-    block::code::add(&mut parser);
-    block::fence::add(&mut parser);
-    block::blockquote::add(&mut parser);
-    block::list::add(&mut parser);
-    block::reference::add(&mut parser);
-    block::heading::add(&mut parser);
-    block::lheading::add(&mut parser);
+    inline::escape::add(&mut parser);
+    if !role.is_inline() {
+        block::code::add(&mut parser);
+        block::fence::add(&mut parser);
+        block::blockquote::add(&mut parser);
+        block::list::add(&mut parser);
+        block::reference::add(&mut parser);
+        block::heading::add(&mut parser);
+        block::lheading::add(&mut parser);
+    }
     block::paragraph::add(&mut parser);
-    small_text::add(&mut parser);
+    if !role.is_inline() {
+        small_text::add(&mut parser);
+    }
     parser
-        .add_rule::<MutualzzPluginsRule>()
+        .add_rule::<MutualzzPluginsRule<ROLE>>()
         .after::<InlineParserRule>();
     parser
         .add_rule::<TypographerRule>()
-        .after::<MutualzzPluginsRule>();
+        .after::<MutualzzPluginsRule<ROLE>>();
     parser
         .add_rule::<SmartQuotesRule<'‘', '’', '“', '”'>>()
         .after::<TypographerRule>();
@@ -267,11 +346,115 @@ fn build_parser() -> MarkdownIt {
 }
 
 thread_local! {
-    static PARSER: MarkdownIt = build_parser();
+    static CHAT_PARSER: MarkdownIt = build_parser::<CHAT_ROLE>();
+    static CHANNEL_PARSER: MarkdownIt = build_parser::<CHANNEL_ROLE>();
+    static PROFILE_PARSER: MarkdownIt = build_parser::<PROFILE_ROLE>();
+    static PREVIEW_PARSER: MarkdownIt = build_parser::<PREVIEW_ROLE>();
+    static LABEL_PARSER: MarkdownIt = build_parser::<LABEL_ROLE>();
+}
+
+fn parse_with_role(source: &str, role: MarkdownRole) -> Node {
+    let parse = |parser: &MarkdownIt| parser.parse(source);
+    match role {
+        MarkdownRole::Chat => CHAT_PARSER.with(parse),
+        MarkdownRole::Channel => CHANNEL_PARSER.with(parse),
+        MarkdownRole::Profile => PROFILE_PARSER.with(parse),
+        MarkdownRole::Preview => PREVIEW_PARSER.with(parse),
+        MarkdownRole::Label => LABEL_PARSER.with(parse),
+    }
+}
+
+static LINE_BREAK_RE: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"\s*\n\s*").expect("valid regex"));
+
+fn mentions_as_text(inlines: &mut [MarkdownInline]) {
+    for inline in inlines.iter_mut() {
+        match inline {
+            MarkdownInline::Mention {
+                kind: MentionKind::Everyone,
+                ..
+            } => *inline = MarkdownInline::Text("@everyone".to_owned()),
+            MarkdownInline::Mention {
+                kind: MentionKind::Here,
+                ..
+            } => *inline = MarkdownInline::Text("@here".to_owned()),
+            MarkdownInline::Strong(children)
+            | MarkdownInline::Emphasis(children)
+            | MarkdownInline::Underline(children)
+            | MarkdownInline::Strikethrough(children)
+            | MarkdownInline::Link { children, .. }
+            | MarkdownInline::Spoiler(children)
+            | MarkdownInline::Color { children, .. }
+            | MarkdownInline::Effect { children, .. }
+            | MarkdownInline::Animation { children, .. } => mentions_as_text(children),
+            _ => {}
+        }
+    }
 }
 
 pub fn parse_markdown(source: &str) -> Vec<MarkdownBlock> {
-    let root = PARSER.with(|parser| parser.parse(source));
+    parse_markdown_with_role(source, MarkdownRole::Chat)
+}
+
+pub fn parse_markdown_with_role(source: &str, role: MarkdownRole) -> Vec<MarkdownBlock> {
+    if !role.is_inline() {
+        return parse_block_markdown(source, role);
+    }
+    let joined = LINE_BREAK_RE.replace_all(source.trim(), " ");
+    let root = parse_with_role(&joined, role);
+    let mut blocks: Vec<MarkdownBlock> = root.children.iter().filter_map(convert_block).collect();
+    if role == MarkdownRole::Channel {
+        for block in &mut blocks {
+            if let MarkdownBlock::Paragraph(inlines) | MarkdownBlock::Inline(inlines) = block {
+                mentions_as_text(inlines);
+            }
+        }
+    }
+    blocks
+}
+
+fn custom_emoji_name(raw: &str) -> Option<&str> {
+    let inner = raw.strip_prefix('<')?.strip_suffix('>')?;
+    let inner = inner.strip_prefix('a').unwrap_or(inner);
+    let (name, id) = inner.strip_prefix(':')?.split_once(':')?;
+    (!name.is_empty() && !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(name)
+}
+
+fn collect_plain_text(inlines: &[MarkdownInline], output: &mut String) {
+    for inline in inlines {
+        match inline {
+            MarkdownInline::Text(text) | MarkdownInline::Code(text) => output.push_str(text),
+            MarkdownInline::Emoji { unicode, .. } => output.push_str(unicode),
+            MarkdownInline::CustomEmoji { raw } => match custom_emoji_name(raw) {
+                Some(name) => {
+                    output.push(':');
+                    output.push_str(name);
+                    output.push(':');
+                }
+                None => output.push_str(raw),
+            },
+            MarkdownInline::LineBreak => output.push(' '),
+            inline => collect_plain_text(inline.children(), output),
+        }
+    }
+}
+
+pub fn markdown_plain_text(source: &str, role: MarkdownRole) -> String {
+    let mut output = String::new();
+    for block in parse_markdown_with_role(source, role) {
+        if let MarkdownBlock::Paragraph(inlines) | MarkdownBlock::Inline(inlines) = block {
+            if !output.is_empty() {
+                output.push(' ');
+            }
+            collect_plain_text(&inlines, &mut output);
+        }
+    }
+    output.trim().to_owned()
+}
+
+fn parse_block_markdown(source: &str, role: MarkdownRole) -> Vec<MarkdownBlock> {
+    let root = parse_with_role(source, role);
     let line_starts = line_starts(source);
     let source_lines: Vec<&str> = source.split('\n').collect();
     let mut blocks = Vec::new();
@@ -417,16 +600,19 @@ struct TagFrame {
 }
 
 fn close_frame(frame: TagFrame) -> MarkdownInline {
-    if frame.name == "color" {
-        MarkdownInline::Color {
+    match frame.name {
+        "color" => MarkdownInline::Color {
             color: frame.value,
             children: frame.children,
-        }
-    } else {
-        MarkdownInline::Effect {
+        },
+        "anim" => MarkdownInline::Animation {
+            animation: frame.value,
+            children: frame.children,
+        },
+        _ => MarkdownInline::Effect {
             effect: frame.value,
             children: frame.children,
-        }
+        },
     }
 }
 
@@ -490,12 +676,14 @@ fn convert_inline(node: &Node) -> Option<MarkdownInline> {
         return Some(MarkdownInline::Link {
             href: link.url.clone(),
             children: children_inlines(node),
+            escaped: false,
         });
     }
     if let Some(link) = node.cast::<Autolink>() {
         return Some(MarkdownInline::Link {
             href: link.url.clone(),
             children: children_inlines(node),
+            escaped: false,
         });
     }
     if let Some(text) = node.cast::<PlainText>() {
@@ -522,6 +710,7 @@ fn convert_inline(node: &Node) -> Option<MarkdownInline> {
         return Some(MarkdownInline::Link {
             href: link.href.clone(),
             children: vec![MarkdownInline::Text(link.href.clone())],
+            escaped: link.escaped,
         });
     }
     if let Some(mention) = node.cast::<MentionNode>() {
@@ -592,6 +781,126 @@ mod tests {
         MarkdownInline::Text(value.to_owned())
     }
 
+    fn single_paragraph(source: &str, role: MarkdownRole) -> Vec<MarkdownInline> {
+        let blocks = parse_markdown_with_role(source, role);
+        assert_eq!(blocks.len(), 1, "expected one block, got {blocks:?}");
+        match blocks.into_iter().next() {
+            Some(MarkdownBlock::Paragraph(inlines)) => inlines,
+            other => panic!("expected a paragraph, got {other:?}"),
+        }
+    }
+
+    fn shown(source: &str) -> (String, String) {
+        let inlines = paragraph(source);
+        (MarkdownInline::plain_text(&inlines), format!("{inlines:?}"))
+    }
+
+    #[test]
+    fn backslash_escapes_show_the_character_without_formatting() {
+        for (source, expected, forbidden) in [
+            (r"\*not italic\*", "*not italic*", "Emphasis"),
+            (r"\*\*not bold\*\*", "**not bold**", "Strong"),
+            (r"\|\|not spoiler\|\|", "||not spoiler||", "Spoiler"),
+            (r"\<@123>", "<@123>", "Mention"),
+            (r"\@everyone", "@everyone", "Mention"),
+            (r"\:smile:", ":smile:", "Emoji"),
+            (r"\<#123>", "<#123>", "ChannelLink"),
+            (r"\[color=red]x[/color]", "[color=red]x[/color]", "Color"),
+            (r"\~~not struck~~", "~~not struck~~", "Strikethrough"),
+        ] {
+            let (plain, debug) = shown(source);
+            assert_eq!(plain, expected, "{source}");
+            assert!(!debug.contains(forbidden), "{source}: {debug}");
+        }
+    }
+
+    #[test]
+    fn backslash_escapes_keep_literal_backslashes_and_code() {
+        assert_eq!(shown(r"\# not heading").0, "# not heading");
+        assert_eq!(shown(r"a\b").0, r"a\b");
+        assert_eq!(shown(r"¯\_(ツ)_/¯").0, "¯_(ツ)_/¯");
+        assert_eq!(
+            paragraph(r"`\*code\*`"),
+            vec![MarkdownInline::Code(r"\*code\*".to_owned())]
+        );
+    }
+
+    #[test]
+    fn escaped_links_stay_links_but_are_flagged() {
+        assert_eq!(
+            paragraph(r"\https://mutualzz.com/x yes"),
+            vec![
+                MarkdownInline::Link {
+                    href: "https://mutualzz.com/x".into(),
+                    children: vec![text("https://mutualzz.com/x")],
+                    escaped: true,
+                },
+                text(" yes"),
+            ]
+        );
+    }
+
+    #[test]
+    fn label_keeps_formatting_but_not_links_or_blocks() {
+        assert_eq!(
+            single_paragraph("# **general** <https://example.com>", MarkdownRole::Label),
+            vec![
+                text("# "),
+                MarkdownInline::Strong(vec![text("general")]),
+                text(" <https://example.com>"),
+            ]
+        );
+    }
+
+    #[test]
+    fn channel_role_joins_lines_and_shows_everyone_as_text() {
+        let inlines = single_paragraph("hello\n\n- @everyone", MarkdownRole::Channel);
+        assert_eq!(MarkdownInline::plain_text(&inlines), "hello - @everyone");
+        assert!(
+            !inlines
+                .iter()
+                .any(|inline| matches!(inline, MarkdownInline::Mention { .. }))
+        );
+    }
+
+    #[test]
+    fn preview_role_keeps_mentions_on_one_line() {
+        let inlines = single_paragraph("```\ncode\n```\n<@123>", MarkdownRole::Preview);
+        assert!(inlines.iter().any(|inline| matches!(
+            inline,
+            MarkdownInline::Mention {
+                kind: MentionKind::User,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn profile_role_has_no_mention_pills() {
+        let inlines = single_paragraph("hi <@123>", MarkdownRole::Profile);
+        assert!(
+            !inlines
+                .iter()
+                .any(|inline| matches!(inline, MarkdownInline::Mention { .. }))
+        );
+    }
+
+    #[test]
+    fn plain_text_drops_markup() {
+        assert_eq!(
+            markdown_plain_text("**gen** __eral__ :smile:", MarkdownRole::Label),
+            "gen eral 😄"
+        );
+    }
+
+    #[test]
+    fn plain_text_names_custom_emojis() {
+        assert_eq!(
+            markdown_plain_text("<a:uwu:1825645672>**Welcome**", MarkdownRole::Label),
+            ":uwu:Welcome"
+        );
+    }
+
     #[test]
     fn emphasis_plugins_follow_electron_order() {
         assert_eq!(
@@ -623,7 +932,8 @@ mod tests {
                 text(" see "),
                 MarkdownInline::Link {
                     href: "https://a.com/x".into(),
-                    children: vec![text("https://a.com/x")]
+                    children: vec![text("https://a.com/x")],
+                    escaped: false,
                 },
                 text("**"),
                 text(" "),
@@ -643,6 +953,24 @@ mod tests {
                 },
                 text("!"),
             ]
+        );
+    }
+
+    #[test]
+    fn anim_tags_nest_with_effects_and_ignore_unknown_names() {
+        assert_eq!(
+            paragraph("[anim=Wave][effect=rainbow]hi[/effect][/anim]"),
+            vec![MarkdownInline::Animation {
+                animation: "wave".into(),
+                children: vec![MarkdownInline::Effect {
+                    effect: "rainbow".into(),
+                    children: vec![text("hi")]
+                }]
+            }]
+        );
+        assert_eq!(
+            paragraph("[anim=spin]x[/anim]"),
+            vec![text("[anim=spin]x[/anim]")]
         );
     }
 
@@ -730,6 +1058,7 @@ mod tests {
                 MarkdownInline::Link {
                     href: "https://example.com/a.png".to_owned(),
                     children: vec![text("img")],
+                    escaped: false,
                 },
             ]
         );
@@ -768,7 +1097,8 @@ hii",
                     text("see "),
                     MarkdownInline::Link {
                         href: "https://a.com/x".into(),
-                        children: vec![text("https://a.com/x")]
+                        children: vec![text("https://a.com/x")],
+                        escaped: false,
                     },
                     text(" "),
                     MarkdownInline::Code("y".into()),
@@ -817,14 +1147,16 @@ hii",
             paragraph("https://a.com/x_"),
             vec![MarkdownInline::Link {
                 href: "https://a.com/x_".into(),
-                children: vec![text("https://a.com/x_")]
+                children: vec![text("https://a.com/x_")],
+                escaped: false,
             }]
         );
         assert_eq!(
             paragraph("_https://a.com/x_"),
             vec![MarkdownInline::Emphasis(vec![MarkdownInline::Link {
                 href: "https://a.com/x".into(),
-                children: vec![text("https://a.com/x")]
+                children: vec![text("https://a.com/x")],
+                escaped: false,
             }])]
         );
     }

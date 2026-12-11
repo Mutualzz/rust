@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use markdown_it::Node;
-use markdown_it::parser::inline::Text;
+use markdown_it::parser::inline::{Text, TextSpecial};
 use regex::Regex;
 
 use super::emoji_data::emoji_for_shortcode;
@@ -117,13 +117,53 @@ pub fn strip_markdown_suffix<'url>(url: &'url str, text_before: &str) -> &'url s
     }
 }
 
+static ESCAPED_LINK_REST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^ttps?://").expect("valid regex"));
+
+fn merge_escaped_link_starts(children: &mut Vec<Node>) {
+    let mut index = 0;
+    while index + 1 < children.len() {
+        let is_escaped_start = children[index]
+            .cast::<TextSpecial>()
+            .is_some_and(|special| special.markup == "\\h");
+        let rest = children[index + 1]
+            .cast::<Text>()
+            .filter(|text| ESCAPED_LINK_REST_RE.is_match(&text.content))
+            .map(|text| text.content.clone());
+        let (true, Some(rest)) = (is_escaped_start, rest) else {
+            index += 1;
+            continue;
+        };
+        let content = format!("h{rest}");
+        let mut replacement = Vec::new();
+        match URL_RE.find(&content).filter(|found| found.start() == 0) {
+            Some(found) => {
+                let url = strip_markdown_suffix(found.as_str(), "");
+                replacement.push(Node::new(BareLink {
+                    href: url.to_owned(),
+                    escaped: true,
+                }));
+                if url.len() < content.len() {
+                    replacement.push(text_node(&content[url.len()..]));
+                }
+            }
+            None => replacement.push(text_node(&content)),
+        }
+        let length = replacement.len();
+        children.splice(index..=index + 1, replacement);
+        index += length;
+    }
+}
+
 pub fn process_links(children: &mut Vec<Node>) {
+    merge_escaped_link_starts(children);
     split_text_nodes(children, &URL_RE, true, |captures, content| {
         let found = captures.get(0)?;
         let raw_url = found.as_str();
         let url = strip_markdown_suffix(raw_url, &content[..found.start()]);
         let mut nodes = vec![Node::new(BareLink {
             href: url.to_owned(),
+            escaped: false,
         })];
         let suffix = &raw_url[url.len()..];
         if !suffix.is_empty() {

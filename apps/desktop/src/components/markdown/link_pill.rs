@@ -9,13 +9,14 @@ use mutualzz_client::RestClient;
 use mutualzz_client::app_url::ParsedAppUrl;
 use mutualzz_client::navigation::AppRoute;
 use mutualzz_i18n::{t, t_args};
-use mutualzz_ui::ActiveTheme;
-use mutualzz_ui_core::theme_spacing;
+use mutualzz_ui::{ActiveTheme, StyledTypography};
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::open_link::open_path;
 use crate::components::space::space_icon::small_space_icon;
-use crate::components::user::user_avatar::user_avatar;
+use crate::components::user::user_avatar::{AvatarCosmetics, user_avatar_with_cosmetics};
 use crate::routes::authenticated::{
     MenuSpaceMember, SpaceMenuAnchor, UserMenuTarget, open_channel_menu, open_channel_message,
     open_space_menu, open_user_menu,
@@ -146,6 +147,28 @@ fn link_pill(
         .into_any_element()
 }
 
+const HASHTAG_LINE_HEIGHT: f32 = 1.6;
+
+pub fn hashtag_pill(id: SharedString, tag: &str, window: &mut Window, cx: &mut App) -> AnyElement {
+    link_pill(
+        id,
+        LinkPill {
+            content: vec![
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .line_height(relative(HASHTAG_LINE_HEIGHT))
+                    .child(format!("#{tag}"))
+                    .into_any_element(),
+            ],
+            on_open: None,
+            on_context_menu: None,
+        },
+        false,
+        window,
+        cx,
+    )
+}
+
 pub fn unknown_mention(
     id: SharedString,
     label: String,
@@ -194,6 +217,9 @@ pub fn channel_link(
     let visible_channel = channel.filter(|_channel| can_view);
     let is_available = visible_channel.is_some() || (is_dm && channel.is_none());
 
+    let space_channel_name = visible_channel
+        .filter(|channel| channel.space_id.is_some())
+        .and_then(|channel| channel.name.clone());
     let name = visible_channel
         .zip(state)
         .and_then(|(channel, state)| state.searchable_channel_name(channel));
@@ -211,7 +237,10 @@ pub fn channel_link(
     if let Some(icon) = visible_channel.and_then(|channel| channel_icon(channel.channel_type)) {
         content.push(pill_icon(icon, PILL_ICON_SIZE));
     }
-    content.push(pill_text(label, text_color));
+    let name_index = content.len();
+    if space_channel_name.is_none() {
+        content.push(pill_text(label, text_color));
+    }
     if is_available && message_id.is_some() {
         content.push(pill_icon(Icon::new(IconName::CaretRight), PILL_CARET_SIZE));
         content.push(pill_icon(
@@ -237,6 +266,26 @@ pub fn channel_link(
                 },
             ) as PillContextMenu
         });
+    if let Some(space_channel_name) = space_channel_name {
+        content.insert(
+            name_index,
+            div()
+                .min_w_0()
+                .line_height(relative(1.0))
+                .child(channel_name(
+                    &format!("{id}-name"),
+                    &space_channel_name,
+                    ChannelNameLook {
+                        level: None,
+                        text_color,
+                        hash: false,
+                    },
+                    window,
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
     link_pill(
         id,
         LinkPill {
@@ -435,8 +484,22 @@ fn profile_link(
         .unwrap_or_else(|| username.to_owned());
     let mut content = Vec::new();
     if user.is_some() {
-        content
-            .push(user_avatar(user.as_ref(), rest, PILL_IMAGE_SIZE, false, cx).into_any_element());
+        content.push(
+            user_avatar_with_cosmetics(
+                user.as_ref(),
+                rest,
+                PILL_IMAGE_SIZE,
+                false,
+                AvatarCosmetics {
+                    member: member
+                        .as_ref()
+                        .and_then(|member| member.equipped_cosmetics.as_ref()),
+                    ..AvatarCosmetics::default()
+                },
+                cx,
+            )
+            .into_any_element(),
+        );
     }
     content.push(pill_text(name, cx.theme().typography.colors.primary));
     content.push(pill_icon(Icon::new(IconName::CaretRight), PILL_CARET_SIZE));

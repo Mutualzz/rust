@@ -1,10 +1,10 @@
 use gpui::{AnyElement, App, Hsla, SharedString, Window, div, prelude::*, px, relative};
 use mutualzz_client::RestClient;
-use mutualzz_protocol::{Role, User};
+use mutualzz_protocol::{EquippedCosmetics, Role, User};
 use mutualzz_ui::ActiveTheme;
 use mutualzz_ui_core::{parse_css_color, theme_spacing};
 
-use crate::components::user::user_avatar::user_avatar;
+use crate::components::user::user_avatar::{AvatarCosmetics, user_avatar_with_cosmetics};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
 
 const MENTION_RADIUS: f32 = 4.0;
@@ -20,6 +20,7 @@ pub fn user_mention(
     id: SharedString,
     user: &User,
     name: &str,
+    member_cosmetics: Option<&EquippedCosmetics>,
     rest: &RestClient,
     window: &mut Window,
     cx: &mut App,
@@ -68,7 +69,17 @@ pub fn user_mention(
         .cursor_pointer()
         .bg(with_hex_alpha(info, MENTION_BACKGROUND_ALPHA))
         .hover(move |mention| mention.bg(hover_background))
-        .child(user_avatar(Some(user), rest, AVATAR_SIZE, false, cx))
+        .child(user_avatar_with_cosmetics(
+            Some(user),
+            rest,
+            AVATAR_SIZE,
+            false,
+            AvatarCosmetics {
+                member: member_cosmetics,
+                ..AvatarCosmetics::default()
+            },
+            cx,
+        ))
         .child(
             div()
                 .flex()
@@ -123,7 +134,14 @@ pub fn role_mention(role: &Role, cx: &App) -> AnyElement {
             div()
                 .line_height(relative(1.0))
                 .text_color(text_color)
-                .child(format!("@{}", role.name)),
+                .child(
+                    crate::components::role::role_name::RoleName::new(
+                        format!("role-mention-name-{}", role.id),
+                        role.name.clone(),
+                        text_color,
+                    )
+                    .prefix("@"),
+                ),
         )
         .into_any_element()
 }

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::emoji_data::{DefaultEmoji, emoji_for_shortcode};
+use super::escapes::mask_markdown_escapes;
 use super::input_code_blocks::is_line_inside_code_block;
 use super::plugins::TWEMOJI_URL;
 use super::timestamp::{ParsedTimestamp, TIMESTAMP_RE, parse_timestamp};
@@ -49,10 +50,11 @@ pub struct ComposerAtom {
 }
 
 pub fn composer_atoms(text: &str) -> Vec<ComposerAtom> {
+    let masked = mask_markdown_escapes(text);
     VOID_INLINE_RE
-        .find_iter(text)
+        .find_iter(&masked)
         .filter_map(|found| {
-            let kind = atom_kind(found.as_str())?;
+            let kind = atom_kind(&text[found.range()])?;
             let is_link = matches!(kind, ComposerAtomKind::AppLink(_));
             if is_link && !is_followed_by_space(&text[found.end()..]) {
                 return None;

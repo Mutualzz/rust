@@ -8,7 +8,9 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::markdown::highlight::{CodeThemeType, CodeToken, highlight_code};
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, Tooltip};
-use mutualzz_ui_core::{Size, SizeValue, ThemeKind, TypographyLevel, darken, with_alpha};
+use mutualzz_ui_core::{
+    Size, SizeValue, ThemeKind, TypographyLevel, darken, theme_spacing, with_alpha,
+};
 
 use crate::components::icon_button;
 use crate::fonts::monospace_font;
@@ -19,10 +21,10 @@ const RADIUS: f32 = 6.0;
 const BORDER_ALPHA: u8 = 35;
 const HEADER_BORDER_ALPHA: u8 = 20;
 const DARK_DARKEN_RATIO: f32 = 0.08;
-const HEADER_GAP: f32 = 8.0;
-const HEADER_PADDING_Y: f32 = 2.0;
-const HEADER_PADDING_RIGHT: f32 = 4.0;
-const HEADER_PADDING_LEFT: f32 = 10.0;
+const HEADER_GAP: f32 = 2.0;
+const HEADER_PADDING_Y: f32 = 0.5;
+const HEADER_PADDING_RIGHT: f32 = 1.0;
+const HEADER_PADDING_LEFT: f32 = 2.5;
 const CODE_PADDING_Y_EM: f32 = 0.6;
 const CODE_PADDING_X_EM: f32 = 0.75;
 const CODE_FONT_SCALE: f32 = 0.875;
@@ -74,11 +76,11 @@ pub fn code_block(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap(px(HEADER_GAP))
-                .pt(px(HEADER_PADDING_Y))
-                .pb(px(HEADER_PADDING_Y))
-                .pr(px(HEADER_PADDING_RIGHT))
-                .pl(px(HEADER_PADDING_LEFT))
+                .gap(theme_spacing(HEADER_GAP))
+                .pt(theme_spacing(HEADER_PADDING_Y))
+                .pb(theme_spacing(HEADER_PADDING_Y))
+                .pr(theme_spacing(HEADER_PADDING_RIGHT))
+                .pl(theme_spacing(HEADER_PADDING_LEFT))
                 .border_b_1()
                 .border_color(with_alpha(colors.neutral, HEADER_BORDER_ALPHA))
                 .child(

@@ -5,12 +5,13 @@ use regex::Regex;
 
 use super::color::resolve_markdown_text_color;
 use super::composer_atoms::composer_atoms;
+use super::escapes::{find_markdown_escapes, mask_markdown_escapes};
 use super::format_patterns::is_word_character;
 use super::highlight::{CodeColor, CodeThemeType, highlight_code};
 use super::input_blocks::input_small_texts;
 use super::input_code_blocks::{InputCodeLineKind, input_code_line_kinds};
 use super::input_spanning_formats::spanning_formats;
-use super::tags::resolve_markdown_text_effect;
+use super::tags::{resolve_markdown_text_animation, resolve_markdown_text_effect};
 
 static COLOR_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\[color=([^\]]+)\]([\s\S]*?)\[/color\]").expect("valid regex")
@@ -19,7 +20,10 @@ static EFFECT_RANGE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\[effect=([^\]]+)\]([\s\S]*?)\[/effect\]").expect("valid regex")
 });
 const COLOR_CLOSE: &str = "[/color]";
+static ANIM_RANGE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\[anim=([^\]]+)\]([\s\S]*?)\[/anim\]").expect("valid regex"));
 const EFFECT_CLOSE: &str = "[/effect]";
+const ANIM_CLOSE: &str = "[/anim]";
 const SPOILER_TOKEN: &str = "||";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,7 +185,7 @@ fn tag_marks(
     pattern: &Regex,
     close: &str,
     resolve: fn(&str) -> Option<String>,
-    mark: fn(String, Range<usize>) -> Mark,
+    mark: fn(String, Range<usize>) -> Option<Mark>,
     marks: &mut Marks,
 ) {
     for captures in pattern.captures_iter(text) {
@@ -198,9 +202,11 @@ fn tag_marks(
         let content_end = content.end();
         let end = content_end + close.len();
         marks.push((offset + start..offset + content_start, Mark::Marker));
-        if content_end > content_start {
-            let content_range = offset + content_start..offset + content_end;
-            marks.push((content_range.clone(), mark(resolved, content_range)));
+        let content_range = offset + content_start..offset + content_end;
+        if content_end > content_start
+            && let Some(content_mark) = mark(resolved, content_range.clone())
+        {
+            marks.push((content_range, content_mark));
         }
         marks.push((offset + content_end..offset + end, Mark::Marker));
     }
@@ -324,6 +330,7 @@ fn code_block_marks(
 }
 
 pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan> {
+    let masked = mask_markdown_escapes(text);
     let atoms: Vec<Range<usize>> = composer_atoms(text)
         .into_iter()
         .map(|atom| atom.range)
@@ -350,7 +357,7 @@ pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan>
         let segments = line_segments(line.clone(), &atoms);
         if kinds.get(line_index).copied().flatten().is_none() {
             for segment in &segments {
-                let segment_text = &text[segment.clone()];
+                let segment_text = &masked[segment.clone()];
                 markdown_marks(segment_text, segment.start, &mut marks);
                 tag_marks(
                     segment_text,
@@ -358,7 +365,7 @@ pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan>
                     &COLOR_RANGE_RE,
                     COLOR_CLOSE,
                     resolve_markdown_text_color,
-                    |color, _range| Mark::Color(color),
+                    |color, _range| Some(Mark::Color(color)),
                     &mut marks,
                 );
                 tag_marks(
@@ -367,15 +374,35 @@ pub fn input_leaves(text: &str, theme_type: CodeThemeType) -> Vec<InputLeafSpan>
                     &EFFECT_RANGE_RE,
                     EFFECT_CLOSE,
                     resolve_markdown_text_effect,
-                    Mark::Effect,
+                    |effect, range| Some(Mark::Effect(effect, range)),
+                    &mut marks,
+                );
+                tag_marks(
+                    segment_text,
+                    segment.start,
+                    &ANIM_RANGE_RE,
+                    ANIM_CLOSE,
+                    resolve_markdown_text_animation,
+                    |_animation, _range| None,
                     &mut marks,
                 );
             }
         }
-        spoiler_marks(&segments, text, &mut marks);
+        spoiler_marks(&segments, &masked, &mut marks);
         all_segments.extend(segments);
     }
-    for format in spanning_formats(text, &atoms, &all_segments) {
+    for escape in find_markdown_escapes(text) {
+        let line_index = lines
+            .iter()
+            .position(|line| line.start <= escape && escape < line.end);
+        let in_code_block =
+            line_index.is_some_and(|index| kinds.get(index).copied().flatten().is_some());
+        let in_atom = atoms.iter().any(|atom| atom.contains(&escape));
+        if !in_code_block && !in_atom {
+            marks.push((escape..escape + 1, Mark::Marker));
+        }
+    }
+    for format in spanning_formats(&masked, &atoms, &all_segments) {
         marks.push((format.open, Mark::Marker));
         marks.push((format.content, token_mark(format.token)));
         marks.push((format.close, Mark::Marker));
@@ -475,6 +502,10 @@ mod tests {
         let effect = input_leaves("[effect=glow]x[/effect]", CodeThemeType::Dark);
         assert_eq!(leaf_at(&effect, 13).effect.as_deref(), Some("glow"));
         assert!(input_leaves("[color=notacolor]x[/color]", CodeThemeType::Dark).is_empty());
+        let animated = input_leaves("[anim=wave]x[/anim]", CodeThemeType::Dark);
+        assert!(leaf_at(&animated, 0).is_marker);
+        assert!(leaf_at(&animated, 11).is_plain());
+        assert!(leaf_at(&animated, 12).is_marker);
     }
 
     #[test]

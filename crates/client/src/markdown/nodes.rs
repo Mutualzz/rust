@@ -47,6 +47,7 @@ impl NodeValue for MentionNode {}
 #[derive(Debug)]
 pub struct BareLink {
     pub href: String,
+    pub escaped: bool,
 }
 impl NodeValue for BareLink {}
 
