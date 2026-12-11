@@ -11,6 +11,7 @@ use mutualzz_ui::{ActiveTheme, ButtonProps, InputState, InputStateEvent, StyledT
 use mutualzz_ui_core::{Color, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::button;
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::stores::query_client;
 
@@ -452,6 +453,7 @@ impl MinecraftBridgeSettings {
         server_id: &str,
         server_name: &str,
         binding: &BridgeVoiceBinding,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().typography.colors.muted;
@@ -462,11 +464,24 @@ impl MinecraftBridgeSettings {
             .find(|space| space.id == binding.space_id)
             .map(|space| space.name.clone())
             .unwrap_or_else(|| binding.space_id.clone());
-        let channel_name = state
+        let raw_channel_name = state
             .channels
             .get(&binding.channel_id)
-            .and_then(|channel| channel.name.clone())
-            .unwrap_or_else(|| binding.channel_id.clone());
+            .and_then(|channel| channel.name.clone());
+        let channel_label = match raw_channel_name {
+            Some(raw_channel_name) => channel_name(
+                &format!("server-voice-channel-{}", binding.id),
+                &raw_channel_name,
+                ChannelNameLook {
+                    level: Some(TypographyLevel::BodySm),
+                    text_color: cx.theme().typography.colors.primary,
+                    hash: false,
+                },
+                window,
+                cx,
+            ),
+            None => binding.channel_id.clone().into_any_element(),
+        };
         let modal = BridgeSettingsModal::VoiceBinding {
             server_id: server_id.to_owned(),
             server_name: server_name.to_owned(),
@@ -481,14 +496,21 @@ impl MinecraftBridgeSettings {
             .gap(theme_spacing(1.0))
             .child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .typography(TypographyLevel::BodySm)
-                    .child(text_with_muted_tail(
-                        voice_room_label(&binding.name, &channel_name),
-                        Some(format!(" · {space_name}")),
-                        muted,
-                    )),
+                    .child(div().flex_none().child(voice_room_label(&binding.name, "")))
+                    .child(div().min_w_0().child(channel_label))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(muted)
+                            .child(format!(" · {space_name}")),
+                    ),
             )
             .child(
                 small_button(
@@ -526,6 +548,7 @@ impl MinecraftBridgeSettings {
         detail: &SpaceBridgeDetail,
         server_id: &str,
         server_name: &str,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().typography.colors.muted;
@@ -562,7 +585,7 @@ impl MinecraftBridgeSettings {
         } else {
             bindings
                 .iter()
-                .map(|binding| self.voice_room_row(server_id, server_name, binding, cx))
+                .map(|binding| self.voice_room_row(server_id, server_name, binding, window, cx))
                 .collect()
         };
         server_card_row(
@@ -588,7 +611,7 @@ impl MinecraftBridgeSettings {
             None => self.server_title_row(detail, server_id, &server_name, cx),
         };
         let discord = self.discord_row(detail, server_id, &server_name, cx);
-        let voice = self.voice_row(detail, server_id, &server_name, cx);
+        let voice = self.voice_row(detail, server_id, &server_name, window, cx);
         let mut sections = vec![top, discord, voice];
         if let Some(settings) = self.server_settings_section(detail, server_id, window, cx) {
             sections.push(settings);

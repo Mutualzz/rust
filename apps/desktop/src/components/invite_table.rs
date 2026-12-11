@@ -6,9 +6,7 @@ use gpui::{AnyElement, App, ClipboardItem, SharedString, Window, div, prelude::*
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
 use mutualzz_client::{ClientState, Invite, RestClient};
-use mutualzz_ui::{
-    ActiveTheme, DividerColor, DividerProps, IconButton, IconButtonProps, StyledTypography, Tooltip,
-};
+use mutualzz_ui::{ActiveTheme, DividerColor, DividerProps, IconButton, IconButtonProps, Tooltip};
 use mutualzz_ui_core::{
     Color, Size, SizeValue, TypographyColor, TypographyLevel, Variant, dynamic_elevation,
     theme_spacing, with_alpha,
@@ -135,7 +133,12 @@ pub fn invite_table_header(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> AnyElement {
+pub fn invite_row(
+    props: InviteRowProps,
+    rest: &RestClient,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let InviteRowProps {
         id_prefix,
         invite,
@@ -171,6 +174,21 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
         .as_deref()
         .and_then(format_countdown)
         .unwrap_or_else(|| "∞".to_owned());
+    let channel_name_element = channel_name.map(|channel_name| {
+        div()
+            .min_w_0()
+            .child(crate::components::channel::channel_name::channel_name(
+                &format!("{id_prefix}-invite-channel-{code}"),
+                &channel_name,
+                crate::components::channel::channel_name::ChannelNameLook {
+                    level: Some(TypographyLevel::BodyXs),
+                    text_color: muted,
+                    hash: true,
+                },
+                window,
+                cx,
+            ))
+    });
     let inviter = invite.inviter.clone().map(|inviter| {
         div()
             .flex()
@@ -183,12 +201,7 @@ pub fn invite_row(props: InviteRowProps, rest: &RestClient, cx: &mut App) -> Any
                     .flex()
                     .flex_col()
                     .child(div().child(inviter.display_name().to_owned()))
-                    .children(channel_name.map(|channel_name| {
-                        div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(muted)
-                            .child(format!("#{channel_name}"))
-                    })),
+                    .children(channel_name_element),
             )
     });
     let row = div()

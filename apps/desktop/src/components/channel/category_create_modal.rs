@@ -16,6 +16,9 @@ use mutualzz_ui_core::{
     Color, ColorValue, OverlaySurfaceRole, SurfaceRole, TypographyLevel, theme_spacing,
 };
 
+use crate::components::channel::channel_name::{
+    ChannelTextAddons, ChannelTextAddonsOptions, channel_name_input,
+};
 use crate::components::modals::modal_form::FormDone;
 use crate::components::paper::{self, paper};
 
@@ -34,6 +37,7 @@ pub struct CategoryCreateProps {
 
 struct CategoryCreateState {
     name: Entity<InputState>,
+    name_addons: ChannelTextAddons,
     creating: bool,
     name_error: Option<String>,
     _subscription: Subscription,
@@ -90,17 +94,33 @@ pub fn category_create_modal(
         SharedString::from(format!("create-category-{}", props.space_id)),
         cx,
         |window, cx| {
-            let name = cx.new(|cx| {
-                InputState::new(cx)
-                    .with_placeholder(t("space:channels.createCategory.namePlaceholder"))
-            });
+            let name = channel_name_input(
+                &props.rest,
+                t("space:channels.createCategory.namePlaceholder"),
+                cx,
+            );
             window.focus(&name.focus_handle(cx), cx);
+            let name_addons = ChannelTextAddons::new(
+                ChannelTextAddonsOptions {
+                    id: "create-category-name",
+                    input: &name,
+                    rest: &props.rest,
+                    space_id: Some(props.space_id.clone()),
+                    channel_id: None,
+                    mentions: false,
+                    timestamp_picker: false,
+                    label_formatting: true,
+                    style_formatting: true,
+                },
+                cx,
+            );
             let subscription = cx
                 .subscribe(&name, |_state, _input, _event: &InputStateEvent, cx| {
                     cx.notify()
                 });
             CategoryCreateState {
                 name,
+                name_addons,
                 creating: false,
                 name_error: None,
                 _subscription: subscription,
@@ -111,6 +131,8 @@ pub fn category_create_modal(
     let name = snapshot.name.clone();
     let creating = snapshot.creating;
     let name_error = snapshot.name_error.clone();
+    let name_picker = snapshot.name_addons.picker_element();
+    let name_overlays = snapshot.name_addons.overlays();
     let empty = name.read(cx).text().is_empty();
     let danger = cx.theme().colors.danger;
     let width = f32::from(window.viewport_size().width) * MODAL_WIDTH_FRACTION;
@@ -177,7 +199,8 @@ pub fn category_create_modal(
                             ..InputProps::default()
                         },
                     )
-                    .start_decorator(Icon::new(IconName::FolderSimple).weight(Weight::Fill)),
+                    .start_decorator(Icon::new(IconName::FolderSimple).weight(Weight::Fill))
+                    .when_some(name_picker, |input, picker| input.end_decorator(picker)),
                 )
                 .children(name_error.map(|error| {
                     div()
@@ -217,7 +240,8 @@ pub fn category_create_modal(
                     )
                     .on_click(move |_event, _window, cx| submit(cx)),
                 ),
-        ),
+        )
+        .children(name_overlays),
     )
     .show_close_button(false)
     .into_any_element()

@@ -19,6 +19,8 @@ use mutualzz_ui_core::{
 };
 
 use super::SpaceSettingsModal;
+use crate::components::channel::channel_name::channel_name_option_content;
+use crate::components::channel::channel_name::channel_name_plain;
 use crate::components::icon_button;
 use crate::components::settings::settings_card::{card_heading, settings_card};
 use crate::components::settings::state::register_draft;
@@ -167,6 +169,7 @@ impl SpaceSettingsModal {
         let options: Vec<SelectOption> = std::iter::once((
             SharedString::new_static(AUTOMATIC),
             SharedString::from(t("space:vanity.landingAutomatic")),
+            None,
         ))
         .chain(
             self.client_state
@@ -175,20 +178,23 @@ impl SpaceSettingsModal {
                 .into_iter()
                 .filter(|channel| channel.channel_type == ChannelType::Text)
                 .map(|channel| {
+                    let raw_name = channel.name.clone().unwrap_or_default();
                     (
                         SharedString::from(channel.id.clone()),
-                        SharedString::from(format!(
-                            "#{}",
-                            channel.name.as_deref().unwrap_or_default()
+                        SharedString::from(format!("#{}", channel_name_plain(&raw_name))),
+                        Some(channel_name_option_content(
+                            format!("vanity-landing-{}", channel.id),
+                            raw_name,
+                            true,
                         )),
                     )
                 }),
         )
-        .map(|(value, label)| SelectOption {
+        .map(|(value, label, content)| SelectOption {
             value,
             label,
             variant: None,
-            content: None,
+            content,
         })
         .collect();
         let uses = query_client::data::<SpaceVanityInfo>(&self.vanity_info_key(), cx)

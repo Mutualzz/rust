@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::channel::channel_name::{ChannelNameInTextLook, channel_name_in_text};
 use crate::stores::announcer_store;
 use mutualzz_i18n::{t, t_args};
 
@@ -248,15 +249,48 @@ impl MessagePane {
 pub(super) fn space_end_message(
     channel_name: &str,
     can_read_history: bool,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
     let secondary = cx.theme().typography.colors.secondary;
+    let primary = cx.theme().typography.colors.primary;
+    let welcome = channel_name_in_text(
+        "space-end-welcome",
+        |name| t_args("chat:empty.channel.welcome", &[("channel", &name)]),
+        channel_name,
+        ChannelNameInTextLook {
+            level: Some(TypographyLevel::H1),
+            text_color: primary,
+            bold: true,
+        },
+        window,
+        cx,
+    );
+    let start = if can_read_history {
+        channel_name_in_text(
+            "space-end-start",
+            |name| t_args("chat:empty.channel.start", &[("channel", &name)]),
+            channel_name,
+            ChannelNameInTextLook {
+                level: None,
+                text_color: secondary,
+                bold: false,
+            },
+            window,
+            cx,
+        )
+    } else {
+        div()
+            .text_color(secondary)
+            .child(t("chat:empty.channel.noHistory").to_owned())
+            .into_any_element()
+    };
     div()
         .flex()
         .flex_col()
         .gap(theme_spacing(1.0))
-        .mt(px(16.0))
-        .mx(px(16.0))
+        .mt(theme_spacing(4.0))
+        .mx(theme_spacing(4.0))
         .child(
             paper(
                 PaperProps {
@@ -273,21 +307,8 @@ pub(super) fn space_end_message(
             .justify_center()
             .child(Icon::new(IconName::Hash).size(px(WELCOME_ICON_SIZE))),
         )
-        .child(
-            div()
-                .typography(TypographyLevel::H1)
-                .font_weight(gpui::FontWeight::BOLD)
-                .my(px(8.0))
-                .child(t_args(
-                    "chat:empty.channel.welcome",
-                    &[("channel", &channel_name)],
-                )),
-        )
-        .child(div().text_color(secondary).child(if can_read_history {
-            t_args("chat:empty.channel.start", &[("channel", &channel_name)])
-        } else {
-            t("chat:empty.channel.noHistory").to_owned()
-        }))
+        .child(div().my(theme_spacing(2.0)).child(welcome))
+        .child(start)
 }
 
 pub(super) fn dm_end_message(data: &DmViewData, cx: &App) -> impl IntoElement {
@@ -296,8 +317,8 @@ pub(super) fn dm_end_message(data: &DmViewData, cx: &App) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap(theme_spacing(1.0))
-        .mt(px(16.0))
-        .mx(px(16.0))
+        .mt(theme_spacing(4.0))
+        .mx(theme_spacing(4.0))
         .child(dm_avatar(
             data,
             if data.is_group {
@@ -311,7 +332,7 @@ pub(super) fn dm_end_message(data: &DmViewData, cx: &App) -> impl IntoElement {
             div()
                 .typography(TypographyLevel::H1)
                 .font_weight(gpui::FontWeight::BOLD)
-                .my(px(8.0))
+                .my(theme_spacing(2.0))
                 .child(if data.is_group {
                     data.conversation.clone()
                 } else {
@@ -351,8 +372,8 @@ pub(super) fn message_date_separator(label: String, cx: &App) -> impl IntoElemen
     )
     .flex_none()
     .w_full()
-    .my(px(8.0))
-    .px(px(16.0))
+    .my(theme_spacing(2.0))
+    .px(theme_spacing(4.0))
     .opacity(DATE_SEPARATOR_OPACITY)
 }
 
@@ -501,7 +522,10 @@ impl MessagePane {
             );
             return true;
         }
-        if keystroke.key_char.as_deref() == Some("+") || keystroke.key == "+" {
+        if keystroke.key_char.as_deref() == Some("+")
+            || keystroke.key == "+"
+            || event.code == Some("NumpadAdd")
+        {
             if !(is_sent && self.channel_allows(PERMISSION_ADD_REACTIONS, cx)) {
                 return false;
             }
@@ -509,7 +533,15 @@ impl MessagePane {
             self.toggle_emoji_picker(message.id.clone(), bounds, window, cx);
             return true;
         }
-        match keystroke.key.as_str() {
+        let action_key = match event.code {
+            Some("KeyR") => "r",
+            Some("KeyE") => "e",
+            Some("KeyB") => "b",
+            Some("KeyP") => "p",
+            Some(_) => "",
+            None => keystroke.key.as_str(),
+        };
+        match action_key {
             "r" => {
                 self.begin_reply(message.id.clone(), cx);
                 let author_name = message

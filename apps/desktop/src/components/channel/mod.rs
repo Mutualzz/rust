@@ -4,6 +4,7 @@ pub mod channel_icon;
 pub mod channel_list;
 pub mod channel_list_header;
 pub mod channel_list_item;
+pub mod channel_name;
 pub mod channel_search_panel;
 pub mod channel_search_results;
 pub mod message_search_filters;

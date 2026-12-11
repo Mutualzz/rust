@@ -124,7 +124,7 @@ impl ChannelSettingsModal {
                 required: true,
                 api_error: None,
                 disabled: false,
-                end_decorator: None,
+                end_decorator: self.name_addons.picker_element(),
             },
             &self.name,
             window,
@@ -141,14 +141,19 @@ impl ChannelSettingsModal {
                         .font_weight(FontWeight::MEDIUM)
                         .child(t("space:channels.topic")),
                 )
-                .child(Input::new(
-                    "channel-settings-topic",
-                    &self.topic,
-                    InputProps {
-                        full_width: true,
-                        ..InputProps::default()
-                    },
-                ))
+                .child(
+                    Input::new(
+                        "channel-settings-topic",
+                        &self.topic,
+                        InputProps {
+                            full_width: true,
+                            ..InputProps::default()
+                        },
+                    )
+                    .when_some(self.topic_addons.picker_element(), |input, picker| {
+                        input.end_decorator(picker)
+                    }),
+                )
                 .child(
                     div()
                         .typography(TypographyLevel::BodyXs)

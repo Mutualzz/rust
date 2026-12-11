@@ -13,7 +13,7 @@ use crate::components::channel::channel_list_header::{
 };
 use crate::components::channel::channel_list_item::{
     ChannelListEntry, ChannelListItemHandlers, ChannelRowDrag, ChannelRowDropTarget,
-    ChannelRowExtras, ChannelVoiceSection, channel_list_item,
+    ChannelRowExtras, ChannelVoiceSection, channel_list_item, channel_name_markdown,
 };
 use crate::components::dm_channel::bridge_channel_list::BridgeChannelList;
 use crate::components::paper::{self, paper};
@@ -363,6 +363,9 @@ impl RenderOnce for ChannelList {
         let mut items = Vec::with_capacity(self.entries.len());
         for entry in self.entries {
             let hovered = hovered_id.as_deref() == Some(entry.id.as_str());
+            let name = voice_context
+                .as_ref()
+                .map(|context| channel_name_markdown(&entry, hovered, &context.rest, window, cx));
             let drop_target = row_bounds.clone().map(|bounds| ChannelRowDropTarget {
                 bounds,
                 over: over_channel_id.as_deref() == Some(entry.id.as_str()),
@@ -403,6 +406,7 @@ impl RenderOnce for ChannelList {
                     &self.handlers,
                     &self.space_id,
                     ChannelRowExtras {
+                        name,
                         drag: drags.pop().flatten(),
                         voice,
                         drop_target,

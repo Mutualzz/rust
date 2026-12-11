@@ -30,24 +30,24 @@ const PANEL_RADIUS: f32 = 8.0;
 const PANEL_ELEVATION: i8 = 8;
 const DIVIDER_COLOR: u32 = 0xFFFF_FF0F;
 const TAB_HEIGHT: f32 = 30.0;
-const TAB_PADDING_X: f32 = 12.0;
+const TAB_PADDING_X: f32 = 3.0;
 const TAB_RADIUS: f32 = 15.0;
 const TAB_TEXT_SIZE: f32 = 12.0;
-const TAB_GAP: f32 = 6.0;
-const TAB_BAR_PADDING: f32 = 10.0;
-const TAB_BAR_PADDING_BOTTOM: f32 = 8.0;
+const TAB_GAP: f32 = 1.5;
+const TAB_BAR_PADDING: f32 = 2.5;
+const TAB_BAR_PADDING_BOTTOM: f32 = 2.0;
 const TAB_IDLE: u32 = 0xFFFF_FF0D;
 const TAB_IDLE_HOVER: u32 = 0xFFFF_FF17;
 const TAB_ACTIVE_HOVER: u32 = 0xFFFF_FF2E;
 const TAB_ACTIVE_ALPHA: u8 = 85;
-const BODY_PADDING_TOP: f32 = 10.0;
-const BODY_PADDING_X: f32 = 8.0;
-const BODY_PADDING_BOTTOM: f32 = 12.0;
-const BODY_GAP: f32 = 2.0;
-const ROW_GAP: f32 = 10.0;
+const BODY_PADDING_TOP: f32 = 2.5;
+const BODY_PADDING_X: f32 = 2.0;
+const BODY_PADDING_BOTTOM: f32 = 3.0;
+const BODY_GAP: f32 = 0.5;
+const ROW_GAP: f32 = 2.5;
 const ROW_MIN_HEIGHT: f32 = 38.0;
-const ROW_PADDING_Y: f32 = 6.0;
-const ROW_PADDING_X: f32 = 10.0;
+const ROW_PADDING_Y: f32 = 1.5;
+const ROW_PADDING_X: f32 = 2.5;
 const ROW_RADIUS: f32 = 8.0;
 const ROW_ACTIVE: u32 = 0xFFFF_FF14;
 const ROW_ACTIVE_HOVER: u32 = 0xFFFF_FF1A;
@@ -56,9 +56,9 @@ const AVATAR_SIZE: f32 = 28.0;
 const ROW_ICON_SIZE: f32 = 16.0;
 const CHECK_SIZE: f32 = 14.0;
 const OPTIONS_CARD_RADIUS: f32 = 8.0;
-const OPTIONS_CARD_PADDING_Y: f32 = 10.0;
-const OPTIONS_CARD_PADDING_X: f32 = 12.0;
-const OPTIONS_CARD_GAP: f32 = 10.0;
+const OPTIONS_CARD_PADDING_Y: f32 = 2.5;
+const OPTIONS_CARD_PADDING_X: f32 = 3.0;
+const OPTIONS_CARD_GAP: f32 = 2.5;
 const OPTIONS_CARD_BACKGROUND: u32 = 0x0000_002E;
 const FROM_LIMIT: usize = 24;
 const IN_LIMIT: usize = 24;
@@ -108,10 +108,10 @@ fn select_row(id: SharedString, active: bool, cx: &App) -> gpui::Stateful<gpui::
         .flex_row()
         .items_center()
         .w_full()
-        .gap(px(ROW_GAP))
+        .gap(theme_spacing(ROW_GAP))
         .min_h(px(ROW_MIN_HEIGHT))
-        .py(px(ROW_PADDING_Y))
-        .px(px(ROW_PADDING_X))
+        .py(theme_spacing(ROW_PADDING_Y))
+        .px(theme_spacing(ROW_PADDING_X))
         .rounded(px(ROW_RADIUS))
         .cursor_pointer()
         .text_color(primary)
@@ -500,9 +500,9 @@ impl ChannelSearch {
                 .flex()
                 .flex_col()
                 .rounded(px(OPTIONS_CARD_RADIUS))
-                .py(px(OPTIONS_CARD_PADDING_Y))
-                .px(px(OPTIONS_CARD_PADDING_X))
-                .gap(px(OPTIONS_CARD_GAP))
+                .py(theme_spacing(OPTIONS_CARD_PADDING_Y))
+                .px(theme_spacing(OPTIONS_CARD_PADDING_X))
+                .gap(theme_spacing(OPTIONS_CARD_GAP))
                 .bg(rgba(OPTIONS_CARD_BACKGROUND))
         };
         let date_input = |id: &'static str, state| {
@@ -637,7 +637,7 @@ impl ChannelSearch {
                     .flex_none()
                     .items_center()
                     .h(px(TAB_HEIGHT))
-                    .px(px(TAB_PADDING_X))
+                    .px(theme_spacing(TAB_PADDING_X))
                     .rounded(px(TAB_RADIUS))
                     .text_size(px(TAB_TEXT_SIZE))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -719,10 +719,10 @@ impl ChannelSearch {
                 .flex()
                 .flex_row()
                 .flex_none()
-                .gap(px(TAB_GAP))
-                .pt(px(TAB_BAR_PADDING))
-                .px(px(TAB_BAR_PADDING))
-                .pb(px(TAB_BAR_PADDING_BOTTOM))
+                .gap(theme_spacing(TAB_GAP))
+                .pt(theme_spacing(TAB_BAR_PADDING))
+                .px(theme_spacing(TAB_BAR_PADDING))
+                .pb(theme_spacing(TAB_BAR_PADDING_BOTTOM))
                 .border_b_1()
                 .border_color(rgba(DIVIDER_COLOR))
                 .overflow_x_scroll()
@@ -737,10 +737,10 @@ impl ChannelSearch {
                 .min_h_0()
                 .overflow_x_hidden()
                 .overflow_y_scroll()
-                .pt(px(BODY_PADDING_TOP))
-                .px(px(BODY_PADDING_X))
-                .pb(px(BODY_PADDING_BOTTOM))
-                .gap(px(BODY_GAP))
+                .pt(theme_spacing(BODY_PADDING_TOP))
+                .px(theme_spacing(BODY_PADDING_X))
+                .pb(theme_spacing(BODY_PADDING_BOTTOM))
+                .gap(theme_spacing(BODY_GAP))
                 .children(body),
         )
         .into_any_element()

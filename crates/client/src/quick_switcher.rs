@@ -461,10 +461,15 @@ impl<'state> Search<'state> {
 
     fn channel_matches(&self, query: &str, matches: &mut Vec<(QuickSwitcherResult, i32)>) {
         for channel in self.space_channels() {
-            let best = channel
-                .name
-                .as_deref()
-                .map_or(0, |name| score_name(name, query));
+            let best = channel.name.as_deref().map_or(0, |name| {
+                score_name(
+                    &crate::markdown::markdown_plain_text(
+                        name,
+                        crate::markdown::MarkdownRole::Label,
+                    ),
+                    query,
+                )
+            });
             if best == 0 {
                 continue;
             }
@@ -576,6 +581,9 @@ mod tests {
             }),
         ] {
             let channel: Channel = serde_json::from_value(channel).unwrap();
+            state
+                .read_states
+                .insert(channel.id.clone(), Default::default());
             state.channels.insert(channel.id.clone(), channel);
         }
         state.relationships = vec![

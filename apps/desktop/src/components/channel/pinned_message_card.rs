@@ -2,7 +2,7 @@ use mutualzz_i18n::t;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, prelude::*, px,
+    AnyElement, App, Div, FontWeight, Hsla, SharedString, Stateful, Window, div, prelude::*,
 };
 use mutualzz_client::RestClient;
 use mutualzz_protocol::User;
@@ -12,11 +12,11 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 use crate::components::message::blocked_messages_notice::BlockedMessagesNotice;
 use crate::components::user::user_avatar::user_avatar;
 
-const CARD_PADDING_BLOCK: f32 = 12.0;
-const CARD_PADDING_INLINE: f32 = 16.0;
-const CARD_GAP: f32 = 8.0;
-const JUMP_TOP: f32 = 10.0;
-const JUMP_RIGHT: f32 = 12.0;
+const CARD_PADDING_BLOCK: f32 = 3.0;
+const CARD_PADDING_INLINE: f32 = 4.0;
+const CARD_GAP: f32 = 2.0;
+const JUMP_TOP: f32 = 2.5;
+const JUMP_RIGHT: f32 = 3.0;
 const AVATAR_SIZE: f32 = 36.0;
 
 pub type JumpHandler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -41,9 +41,9 @@ fn pin_card(id: SharedString) -> Stateful<Div> {
         .min_w_0()
         .max_w_full()
         .overflow_hidden()
-        .py(px(CARD_PADDING_BLOCK))
-        .px(px(CARD_PADDING_INLINE))
-        .gap(px(CARD_GAP))
+        .py(theme_spacing(CARD_PADDING_BLOCK))
+        .px(theme_spacing(CARD_PADDING_INLINE))
+        .gap(theme_spacing(CARD_GAP))
 }
 
 pub fn blocked_pinned_card(
@@ -81,8 +81,8 @@ pub fn pinned_message_card(
         .child(
             div()
                 .absolute()
-                .top(px(JUMP_TOP))
-                .right(px(JUMP_RIGHT))
+                .top(theme_spacing(JUMP_TOP))
+                .right(theme_spacing(JUMP_RIGHT))
                 .id("pinned-jump")
                 .transition_properties(
                     &[gpui::TransitionProperty::Opacity],

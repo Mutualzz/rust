@@ -15,14 +15,14 @@ use crate::components::paper::{self, paper};
 use crate::components::user::user_avatar::user_avatar;
 
 const CARD_RADIUS: f32 = 8.0;
-const CARD_PADDING_Y: f32 = 12.0;
-const CARD_PADDING_X: f32 = 14.0;
-const CARD_GAP: f32 = 12.0;
+const CARD_PADDING_Y: f32 = 3.0;
+const CARD_PADDING_X: f32 = 3.5;
+const CARD_GAP: f32 = 3.0;
 const AVATAR_SIZE: f32 = 28.0;
 const MOBILE_ICON_SIZE: f32 = 12.0;
 const MOBILE_ICON_COLOR: u32 = 0xFAA81A;
 const JUMP_ICON_SIZE: f32 = 13.0;
-const JUMP_GAP: f32 = 4.0;
+const JUMP_GAP: f32 = 1.0;
 const JUMP_IDLE_OPACITY: f32 = 0.45;
 
 pub type ResultClick = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -51,9 +51,9 @@ fn result_card(id: SharedString, cx: &App) -> Stateful<mutualzz_ui::Surface> {
     .id(id)
     .flex_row()
     .items_start()
-    .gap(px(CARD_GAP))
-    .py(px(CARD_PADDING_Y))
-    .px(px(CARD_PADDING_X))
+    .gap(theme_spacing(CARD_GAP))
+    .py(theme_spacing(CARD_PADDING_Y))
+    .px(theme_spacing(CARD_PADDING_X))
     .rounded(px(CARD_RADIUS))
     .min_w_0()
     .overflow_hidden()
@@ -157,7 +157,7 @@ pub fn message_search_result_row(
                                         .flex_row()
                                         .flex_none()
                                         .items_center()
-                                        .gap(px(JUMP_GAP))
+                                        .gap(theme_spacing(JUMP_GAP))
                                         .text_color(muted)
                                         .id("jump-hint")
                                         .transition_properties(

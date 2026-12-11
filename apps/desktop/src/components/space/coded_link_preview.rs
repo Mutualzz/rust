@@ -10,6 +10,7 @@ use mutualzz_protocol::{
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, PaperProps, StyledTypography};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::paper::{self, paper};
 use crate::components::space::space_icon::space_icon;
 use crate::components::user::user_avatar::user_avatar;
@@ -59,12 +60,13 @@ pub fn coded_link_preview(
     link: &CodedLink,
     rest: &RestClient,
     props: CodedLinkProps,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     if link.invite_type == INVITE_TYPE_FRIEND {
         return friend_preview(link, rest, props, cx);
     }
-    space_preview(link, rest, props, cx)
+    space_preview(link, rest, props, window, cx)
 }
 
 fn friend_preview(
@@ -169,7 +171,8 @@ fn space_preview(
     link: &CodedLink,
     rest: &RestClient,
     props: CodedLinkProps,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> AnyElement {
     let secondary = cx.theme().typography.colors.secondary;
     let inviter_name = link.inviter.as_ref().map(|inviter| {
@@ -221,9 +224,20 @@ fn space_preview(
     let channel_suffix = link
         .channel
         .as_ref()
-        .and_then(|channel| channel.name.as_deref())
-        .map(|name| format!(" #{name}"))
-        .unwrap_or_default();
+        .and_then(|channel| channel.name.clone())
+        .map(|name| {
+            channel_name(
+                &format!("coded-link-channel-{}", link.code),
+                &name,
+                ChannelNameLook {
+                    level: Some(TypographyLevel::BodyXs),
+                    text_color: secondary,
+                    hash: true,
+                },
+                window,
+                cx,
+            )
+        });
     let on_open = props.on_open.clone();
 
     paper(
@@ -281,9 +295,18 @@ fn space_preview(
     )
     .child(
         div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .min_w_0()
+            .overflow_hidden()
             .typography(TypographyLevel::BodyXs)
             .text_color(secondary)
-            .child(format!("{invite_text}{channel_suffix}")),
+            .child(div().flex_none().child(invite_text))
+            .when_some(channel_suffix, |row, channel_suffix| {
+                row.child(div().flex_none().child("\u{a0}"))
+                    .child(div().min_w_0().child(channel_suffix))
+            }),
     )
     .into_any_element()
 }

@@ -17,6 +17,9 @@ use mutualzz_protocol::{Channel, ChannelType};
 use mutualzz_ui::{ActiveTheme, InputState, InputStateEvent, icon_slot};
 
 use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_name::{
+    ChannelNameLook, ChannelTextAddons, ChannelTextAddonsOptions, channel_name, channel_name_input,
+};
 use crate::components::permissions::permission_editor_controls::GroupBounds;
 use crate::components::settings::SettingsAction;
 use crate::components::settings::settings_identity_card::{
@@ -28,6 +31,7 @@ use crate::components::settings::settings_modal_frame::{
 use crate::components::settings::state::{SettingsState, begin_frame, navigate};
 use crate::components::settings::types::{SettingsLocation, resolve_settings_location};
 use channel_settings_categories::channel_settings_categories;
+use mutualzz_ui_core::TypographyLevel;
 
 const IDENTITY_ICON_SIZE: f32 = 44.0;
 const IDENTITY_ICON_RADIUS: f32 = 12.0;
@@ -46,8 +50,8 @@ pub struct ChannelSettingsModal {
     opened_address: String,
     name: Entity<InputState>,
     topic: Entity<InputState>,
-    topic_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
-    topic_toolbar: Entity<crate::components::markdown::hover_toolbar::HoverToolbar>,
+    name_addons: ChannelTextAddons,
+    topic_addons: ChannelTextAddons,
     base_name: String,
     base_topic: String,
     saving_overview: bool,
@@ -107,7 +111,7 @@ impl ChannelSettingsModal {
             .as_ref()
             .and_then(|channel| channel.topic.clone())
             .unwrap_or_default();
-        let name = cx.new(InputState::new);
+        let name = channel_name_input(&rest, "", cx);
         let topic = overview::topic_input(&rest, cx);
         name.update(cx, |input, cx| {
             input.set_content(base_name.clone(), window, cx)
@@ -115,26 +119,34 @@ impl ChannelSettingsModal {
         topic.update(cx, |input, cx| {
             input.set_content(base_topic.clone(), window, cx)
         });
-        let topic_toolbar = {
-            let input = topic.clone();
-            cx.new(|cx| crate::components::markdown::hover_toolbar::HoverToolbar::new(input, cx))
-        };
-        let topic_emojis = {
-            let input = topic.clone();
-            let rest = rest.clone();
-            let client_state = client_state.clone();
-            let channel_id = channel_id.clone();
-            cx.new(|cx| {
-                crate::components::emoji_autocomplete::EmojiAutocomplete::new(
-                    input,
-                    client_state,
-                    rest,
-                    Some(channel_id),
-                    false,
-                    cx,
-                )
-            })
-        };
+        let name_addons = ChannelTextAddons::new(
+            ChannelTextAddonsOptions {
+                id: "channel-settings-name",
+                input: &name,
+                rest: &rest,
+                space_id: Some(space_id.clone()),
+                channel_id: Some(channel_id.clone()),
+                mentions: false,
+                timestamp_picker: false,
+                label_formatting: true,
+                style_formatting: true,
+            },
+            cx,
+        );
+        let topic_addons = ChannelTextAddons::new(
+            ChannelTextAddonsOptions {
+                id: "channel-settings-topic",
+                input: &topic,
+                rest: &rest,
+                space_id: Some(space_id.clone()),
+                channel_id: Some(channel_id.clone()),
+                mentions: true,
+                timestamp_picker: true,
+                label_formatting: false,
+                style_formatting: true,
+            },
+            cx,
+        );
         let permission_search = cx.new(|cx| {
             InputState::new(cx).with_placeholder(t("space:roles.permissions.searchPlaceholder"))
         });
@@ -180,8 +192,8 @@ impl ChannelSettingsModal {
             opened_address: String::new(),
             name,
             topic,
-            topic_emojis,
-            topic_toolbar,
+            name_addons,
+            topic_addons,
             base_name,
             base_topic,
             saving_overview: false,
@@ -239,9 +251,11 @@ impl ChannelSettingsModal {
         channel: &Channel,
         parent_name: Option<String>,
         can_open_overview: bool,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut App,
     ) -> AnyElement {
         let primary_text = cx.theme().typography.colors.primary;
+        let muted_text = cx.theme().typography.colors.muted;
         let icon = match self.rest.channel_icon_url(channel) {
             Some(url) => {
                 let radius = px(if channel.has_rounded_icon() {
@@ -288,10 +302,30 @@ impl ChannelSettingsModal {
         settings_identity_card(
             SettingsIdentityCardProps {
                 icon,
-                title: div()
-                    .child(channel.name.clone().unwrap_or_default())
-                    .into_any_element(),
-                subtitle: parent_name.map(Into::into),
+                title: channel_name(
+                    &format!("channel-settings-identity-{}", channel.id),
+                    channel.name.as_deref().unwrap_or_default(),
+                    ChannelNameLook {
+                        level: None,
+                        text_color: primary_text,
+                        hash: false,
+                    },
+                    window,
+                    cx,
+                ),
+                subtitle: parent_name.map(|name| {
+                    channel_name(
+                        &format!("channel-settings-identity-parent-{}", channel.id),
+                        &name,
+                        ChannelNameLook {
+                            level: Some(TypographyLevel::BodyXs),
+                            text_color: muted_text,
+                            hash: false,
+                        },
+                        window,
+                        cx,
+                    )
+                }),
                 accent_color: None,
                 on_click,
             },
@@ -330,7 +364,7 @@ impl Render for ChannelSettingsModal {
                 self.open_page(location, window, cx);
             }
         }
-        let identity = self.identity(&channel, parent_name, can_open_overview, cx);
+        let identity = self.identity(&channel, parent_name, can_open_overview, window, cx);
         let sections: Vec<AnyElement> = location
             .iter()
             .map(|location| match location.page.id {
@@ -358,7 +392,7 @@ impl Render for ChannelSettingsModal {
         div()
             .child(frame)
             .children(self.add_overwrite_picker(window, cx))
-            .child(self.topic_emojis.clone())
-            .child(self.topic_toolbar.clone())
+            .children(self.name_addons.overlays())
+            .children(self.topic_addons.overlays())
     }
 }

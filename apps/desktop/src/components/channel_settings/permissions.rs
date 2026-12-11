@@ -464,12 +464,15 @@ impl ChannelSettingsModal {
                     .min_w_0()
                     .gap(theme_spacing(1.5))
                     .child(leading)
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodySm)
-                            .truncate()
-                            .child(entry.label),
-                    )
+                    .child(div().typography(TypographyLevel::BodySm).truncate().child(
+                        target_label(
+                            &entry.key,
+                            entry.kind,
+                            entry.label,
+                            TypographyLevel::BodySm,
+                            cx,
+                        ),
+                    ))
                     .when(dirty, |row| {
                         row.child(
                             div()
@@ -704,7 +707,13 @@ impl ChannelSettingsModal {
                     div()
                         .typography(TypographyLevel::TitleSm)
                         .font_weight(FontWeight::BOLD)
-                        .child(entry.label.clone()),
+                        .child(target_label(
+                            &format!("selected-{}", entry.key),
+                            entry.kind,
+                            entry.label.clone(),
+                            TypographyLevel::TitleSm,
+                            cx,
+                        )),
                 )
                 .into_any_element()
         });
@@ -902,7 +911,12 @@ impl ChannelSettingsModal {
             roles
                 .into_iter()
                 .filter(|role| !existing.contains(&format!("r:{}", role.id)))
-                .filter(|role| query.is_empty() || role.name.to_lowercase().contains(&query))
+                .filter(|role| {
+                    query.is_empty()
+                        || mutualzz_client::role_name_plain(&role.name)
+                            .to_lowercase()
+                            .contains(&query)
+                })
                 .map(|role| {
                     (
                         role.id.clone(),
@@ -960,7 +974,17 @@ impl ChannelSettingsModal {
                                 .size(px(SHIELD_SIZE))
                                 .when_some(color, |icon, color| icon.color(color)),
                         )
-                        .child(div().typography(TypographyLevel::BodySm).child(name))
+                        .child(
+                            div()
+                                .typography(TypographyLevel::BodySm)
+                                .child(target_label(
+                                    &format!("pick-{role_id}"),
+                                    OverwriteTargetKind::Role,
+                                    name,
+                                    TypographyLevel::BodySm,
+                                    cx,
+                                )),
+                        )
                         .into_any_element(),
                 );
             }
@@ -1078,4 +1102,26 @@ impl ChannelSettingsModal {
             .into_any_element(),
         )
     }
+}
+
+fn target_label(
+    key: &str,
+    kind: OverwriteTargetKind,
+    label: String,
+    level: TypographyLevel,
+    cx: &App,
+) -> AnyElement {
+    if kind != OverwriteTargetKind::Role {
+        return label.into_any_element();
+    }
+    crate::components::role::role_name::RoleName::new(
+        format!("overwrite-role-name-{key}"),
+        label,
+        mutualzz_ui::ActiveTheme::theme(cx)
+            .typography
+            .colors
+            .primary,
+    )
+    .level(level)
+    .into_any_element()
 }

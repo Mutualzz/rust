@@ -35,7 +35,7 @@ pub fn channel_query(text: &str, cursor: usize) -> Option<ChannelQuery> {
     let starts_word = before[..start].chars().next_back().is_none_or(|character| {
         character.is_whitespace() || QUERY_PREFIX_CHARACTERS.contains(character)
     });
-    if !is_query || !starts_word {
+    if !is_query || !starts_word || crate::markdown::is_escaped_at(text, start) {
         return None;
     }
     let line_start = before[..start].rfind('\n').map_or(0, |index| index + 1);
@@ -70,7 +70,10 @@ pub fn channel_suggestions(
         .filter(|channel| state.can_view_channel(&channel.id))
         .filter_map(|channel| {
             let name = channel.name.clone().unwrap_or_default();
-            let rank = match_rank(&name, &search)?;
+            let rank = match_rank(
+                &crate::markdown::markdown_plain_text(&name, crate::markdown::MarkdownRole::Label),
+                &search,
+            )?;
             let parent_name = channel
                 .parent_id
                 .as_ref()

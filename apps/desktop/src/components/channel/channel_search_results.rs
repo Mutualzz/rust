@@ -16,37 +16,38 @@ use mutualzz_ui_core::{
 
 use super::channel_search_panel::{ChannelSearch, FiltersAnchor};
 use super::message_search_filters::has_filter_text;
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::paper::{self, paper};
 use crate::components::trigger_bounds::track_trigger_bounds;
 
 pub const SEARCH_PANEL_WIDTH: f32 = 480.0;
-const HEADER_PADDING_TOP: f32 = 14.0;
-const HEADER_PADDING_X: f32 = 12.0;
-const HEADER_PADDING_BOTTOM: f32 = 10.0;
+const HEADER_PADDING_TOP: f32 = 3.5;
+const HEADER_PADDING_X: f32 = 3.0;
+const HEADER_PADDING_BOTTOM: f32 = 2.5;
 const DIVIDER_COLOR: u32 = 0xFFFF_FF0F;
 const HEADER_ICON_SIZE: f32 = 16.0;
 const HEADER_ICON_SEARCHING_OPACITY: f32 = 0.7;
 const HEADER_ICON_IDLE_OPACITY: f32 = 0.45;
 const BUTTON_ICON_SIZE: f32 = 14.0;
-const PILL_GAP: f32 = 6.0;
+const PILL_GAP: f32 = 1.5;
 const PILL_HEIGHT: f32 = 26.0;
-const PILL_PADDING_LEFT: f32 = 10.0;
-const PILL_PADDING_RIGHT: f32 = 4.0;
+const PILL_PADDING_LEFT: f32 = 2.5;
+const PILL_PADDING_RIGHT: f32 = 1.0;
 const PILL_RADIUS: f32 = 13.0;
 const PILL_BACKGROUND_ALPHA: u8 = 14;
 const PILL_BORDER_ALPHA: u8 = 32;
 const PILL_REMOVE_SIZE: f32 = 18.0;
 const PILL_REMOVE_ICON_SIZE: f32 = 11.0;
 const PILL_REMOVE_HOVER: u32 = 0xFFFF_FF14;
-const LIST_PADDING_TOP: f32 = 8.0;
-const LIST_PADDING_X: f32 = 14.0;
-const LIST_PADDING_BOTTOM: f32 = 16.0;
-const LIST_GAP: f32 = 10.0;
+const LIST_PADDING_TOP: f32 = 2.0;
+const LIST_PADDING_X: f32 = 3.5;
+const LIST_PADDING_BOTTOM: f32 = 4.0;
+const LIST_GAP: f32 = 2.5;
 const EMPTY_ICON_SIZE: f32 = 28.0;
 const EMPTY_ICON_OPACITY: f32 = 0.35;
-const GROUP_HEADER_GAP: f32 = 8.0;
-const GROUP_HEADER_PADDING_Y: f32 = 6.0;
-const GROUP_HEADER_PADDING_X: f32 = 10.0;
+const GROUP_HEADER_GAP: f32 = 2.0;
+const GROUP_HEADER_PADDING_Y: f32 = 1.5;
+const GROUP_HEADER_PADDING_X: f32 = 2.5;
 const GROUP_HEADER_RADIUS: f32 = 6.0;
 const GROUP_HEADER_BACKGROUND: u32 = 0xFFFF_FF0A;
 const GROUP_HEADER_BORDER_ALPHA: u8 = 8;
@@ -217,8 +218,8 @@ impl ChannelSearch {
                     .items_center()
                     .gap(theme_spacing(0.5))
                     .h(px(PILL_HEIGHT))
-                    .pl(px(PILL_PADDING_LEFT))
-                    .pr(px(PILL_PADDING_RIGHT))
+                    .pl(theme_spacing(PILL_PADDING_LEFT))
+                    .pr(theme_spacing(PILL_PADDING_RIGHT))
                     .rounded(px(PILL_RADIUS))
                     .bg(with_alpha(accent, PILL_BACKGROUND_ALPHA))
                     .border_1()
@@ -266,7 +267,7 @@ impl ChannelSearch {
                 .flex_row()
                 .flex_wrap()
                 .flex_none()
-                .gap(px(PILL_GAP))
+                .gap(theme_spacing(PILL_GAP))
                 .px(theme_spacing(2.0))
                 .pb(theme_spacing(1.25))
                 .children(elements)
@@ -313,9 +314,9 @@ impl ChannelSearch {
             .flex()
             .flex_col()
             .flex_none()
-            .pt(px(HEADER_PADDING_TOP))
-            .px(px(HEADER_PADDING_X))
-            .pb(px(HEADER_PADDING_BOTTOM))
+            .pt(theme_spacing(HEADER_PADDING_TOP))
+            .px(theme_spacing(HEADER_PADDING_X))
+            .pb(theme_spacing(HEADER_PADDING_BOTTOM))
             .border_b_1()
             .border_color(rgba(DIVIDER_COLOR))
             .child(
@@ -489,6 +490,36 @@ impl ChannelSearch {
                         )
                     })
                     .unwrap_or_default();
+                let primary_text = cx.theme().typography.colors.primary;
+                let channel_name_element = channel_name(
+                    &format!("search-group-channel-{}", group.channel_id),
+                    &group.channel_name,
+                    ChannelNameLook {
+                        level: Some(TypographyLevel::LabelSm),
+                        text_color: primary_text,
+                        hash: false,
+                    },
+                    window,
+                    cx,
+                );
+                let category_element = match group.category_name.as_deref() {
+                    Some(category_name) => channel_name(
+                        &format!("search-group-category-{}", group.channel_id),
+                        category_name,
+                        ChannelNameLook {
+                            level: Some(TypographyLevel::BodyXs),
+                            text_color: muted,
+                            hash: false,
+                        },
+                        window,
+                        cx,
+                    ),
+                    None => div()
+                        .typography(TypographyLevel::BodyXs)
+                        .text_color(muted)
+                        .child(t("chat:search.textChannels"))
+                        .into_any_element(),
+                };
                 list_children.push(
                     div()
                         .flex()
@@ -500,9 +531,9 @@ impl ChannelSearch {
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(GROUP_HEADER_GAP))
-                                .py(px(GROUP_HEADER_PADDING_Y))
-                                .px(px(GROUP_HEADER_PADDING_X))
+                                .gap(theme_spacing(GROUP_HEADER_GAP))
+                                .py(theme_spacing(GROUP_HEADER_PADDING_Y))
+                                .px(theme_spacing(GROUP_HEADER_PADDING_X))
                                 .rounded(px(GROUP_HEADER_RADIUS))
                                 .bg(rgba(GROUP_HEADER_BACKGROUND))
                                 .border_1()
@@ -526,10 +557,9 @@ impl ChannelSearch {
                                         )
                                         .child(
                                             div()
-                                                .typography(TypographyLevel::LabelSm)
+                                                .min_w_0()
                                                 .font_weight(FontWeight::BOLD)
-                                                .truncate()
-                                                .child(group.channel_name),
+                                                .child(channel_name_element),
                                         ),
                                 )
                                 .child(
@@ -546,14 +576,7 @@ impl ChannelSearch {
                                             )
                                             .opacity(GROUP_FOLDER_OPACITY),
                                         )
-                                        .child(
-                                            div()
-                                                .typography(TypographyLevel::BodyXs)
-                                                .text_color(muted)
-                                                .child(group.category_name.unwrap_or_else(|| {
-                                                    t("chat:search.textChannels").to_owned()
-                                                })),
-                                        ),
+                                        .child(category_element),
                                 ),
                         )
                         .child(
@@ -603,10 +626,10 @@ impl ChannelSearch {
                 .min_h_0()
                 .overflow_x_hidden()
                 .overflow_y_scroll()
-                .pt(px(LIST_PADDING_TOP))
-                .px(px(LIST_PADDING_X))
-                .pb(px(LIST_PADDING_BOTTOM))
-                .gap(px(LIST_GAP))
+                .pt(theme_spacing(LIST_PADDING_TOP))
+                .px(theme_spacing(LIST_PADDING_X))
+                .pb(theme_spacing(LIST_PADDING_BOTTOM))
+                .gap(theme_spacing(LIST_GAP))
                 .children(list_children),
         )
         .children(filters_popover)

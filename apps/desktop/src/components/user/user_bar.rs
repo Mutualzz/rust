@@ -58,9 +58,15 @@ pub struct UserBarVoiceControls {
     pub on_toggle_deafen: UserBarAction,
 }
 
+pub struct VoicePillChannel {
+    pub name: String,
+    pub space_name: String,
+}
+
 pub struct VoicePill {
     pub status: VoiceConnectionStatus,
     pub subtitle: Option<String>,
+    pub space_channel: Option<VoicePillChannel>,
     pub joined_at: Option<i64>,
     pub can_hangup: bool,
     pub on_open_channel: Option<UserBarAction>,
@@ -70,6 +76,7 @@ pub struct VoicePill {
     pub screen_share_supports_audio: bool,
     pub screen_share_audio_enabled: bool,
     pub on_toggle_camera: UserBarAction,
+    pub on_open_camera_menu: crate::components::call::camera_menu_button::CameraMenuOpener,
     pub on_toggle_screen_share: UserBarAction,
     pub on_toggle_screen_audio: UserBarAction,
     pub noise_suppression: bool,
@@ -133,6 +140,14 @@ fn media_row(pill: &VoicePill, cx: &App) -> gpui::Div {
             pill.on_toggle_camera.clone(),
             cx,
         ))
+        .children(
+            crate::components::call::camera_menu_button::camera_menu_button(
+                "user-bar-camera-menu",
+                mutualzz_ui_core::Variant::Soft,
+                pill.on_open_camera_menu.clone(),
+                cx,
+            ),
+        )
         .child(media_control(
             "user-bar-screen",
             if pill.screen_share_enabled {
@@ -175,7 +190,12 @@ fn media_row(pill: &VoicePill, cx: &App) -> gpui::Div {
         )
 }
 
-fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
+fn voice_pill(
+    pill: VoicePill,
+    now: Option<i64>,
+    channel_name_element: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
     let row = media_row(&pill, cx);
     let noise = (pill.status == VoiceConnectionStatus::Connected).then(|| noise_popover(&pill, cx));
     let theme = cx.theme();
@@ -212,17 +232,32 @@ fn voice_pill(pill: VoicePill, now: Option<i64>, cx: &App) -> AnyElement {
                 .child(title),
         )
         .when_some(pill.subtitle, |column, subtitle| {
-            column.child(
-                div()
-                    .typography(TypographyLevel::BodyXs)
-                    .text_color(text_colors.secondary)
-                    .font_family(crate::fonts::monospace_font())
-                    .max_w(px(PILL_SUBTITLE_MAX_WIDTH))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(subtitle),
-            )
+            let line = div()
+                .typography(TypographyLevel::BodyXs)
+                .text_color(text_colors.secondary)
+                .font_family(crate::fonts::monospace_font())
+                .max_w(px(PILL_SUBTITLE_MAX_WIDTH))
+                .overflow_hidden()
+                .whitespace_nowrap();
+            match (channel_name_element, pill.space_channel) {
+                (Some(name_element), Some(channel)) => column.child(
+                    line.flex()
+                        .flex_row()
+                        .min_w_0()
+                        .child(div().flex_shrink_1().min_w_0().child(name_element))
+                        .when(!channel.space_name.is_empty(), |line| {
+                            line.child(
+                                div()
+                                    .flex_shrink_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .child(format!("\u{a0}/ {}", channel.space_name)),
+                            )
+                        }),
+                ),
+                _ => column.child(line.text_ellipsis().child(subtitle)),
+            }
         })
         .when_some(elapsed, |column, elapsed| {
             column.child(
@@ -376,6 +411,26 @@ impl RenderOnce for UserBar {
                 clock.read(cx);
                 crate::components::channel::channel_list::now_millis()
             });
+        let channel_name_element = self
+            .voice
+            .pill
+            .as_ref()
+            .and_then(|pill| pill.space_channel.as_ref())
+            .map(|channel| channel.name.clone())
+            .map(|name| {
+                let secondary = cx.theme().typography.colors.secondary;
+                crate::components::channel::channel_name::channel_name(
+                    "user-bar-voice-channel-name",
+                    &name,
+                    crate::components::channel::channel_name::ChannelNameLook {
+                        level: Some(TypographyLevel::BodyXs),
+                        text_color: secondary,
+                        hash: false,
+                    },
+                    window,
+                    cx,
+                )
+            });
         let theme = cx.theme();
         let neutral_tint = with_alpha(theme.colors.neutral, HOVER_TINT_ALPHA);
         let bar_props = PaperProps {
@@ -485,6 +540,8 @@ impl RenderOnce for UserBar {
             AVATAR_SIZE,
             false,
             AvatarBadge {
+                member_cosmetics: None,
+                member_avatar: None,
                 status: &self.status,
                 cut_color,
                 show_offline: false,
@@ -553,7 +610,7 @@ impl RenderOnce for UserBar {
             .mb(theme_spacing(2.0))
             .ml(theme_spacing(1.0))
             .w(relative(USER_BAR_WIDTH_FRACTION))
-            .children(pill.map(|pill| voice_pill(pill, pill_now, cx)))
+            .children(pill.map(|pill| voice_pill(pill, pill_now, channel_name_element, cx)))
             .child(
                 paper(bar_props, cx)
                     .flex_row()

@@ -12,6 +12,7 @@ use mutualzz_ui::{ActiveTheme, DividerProps, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use super::ChatView;
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name, channel_name_plain};
 use crate::components::notification_center::channel_inbox_items::{
     InboxChannelEntry, InboxChannelIcon, inbox_channel_item,
 };
@@ -524,6 +525,7 @@ impl ChatView {
         let mut cards = Vec::new();
         for message in &messages {
             let (icon, title, subtitle) = self.channel_card_header(&message.channel_id, cx);
+            let title_node = self.channel_card_title_node(&message.channel_id, window, cx);
             let card_key = format!("inbox-mention-{}", message.id);
             let is_read = self
                 .state
@@ -568,6 +570,7 @@ impl ChatView {
                         id: gpui::SharedString::from(card_key),
                         icon,
                         title,
+                        title_node,
                         subtitle,
                         actions,
                         on_open: None,
@@ -734,7 +737,7 @@ impl ChatView {
         };
         let mut message_cards = Vec::new();
         for scheduled_message in &scheduled {
-            message_cards.push(self.scheduled_message_card(scheduled_message, cx));
+            message_cards.push(self.scheduled_message_card(scheduled_message, window, cx));
         }
         let handlers = self.preview_handlers(&[], cx);
         let rest = self.rest.clone();
@@ -776,10 +779,12 @@ impl ChatView {
     fn scheduled_message_card(
         &self,
         scheduled: &mutualzz_protocol::ScheduledMessage,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use mutualzz_protocol::ScheduledMessageStatus;
         let (icon, title, space_name) = self.channel_card_header(&scheduled.channel_id, cx);
+        let title_node = self.channel_card_title_node(&scheduled.channel_id, window, cx);
         let is_failed = scheduled.status == ScheduledMessageStatus::Failed;
         let is_sending = scheduled.status == ScheduledMessageStatus::Sending;
         let status = if is_sending {
@@ -928,6 +933,7 @@ impl ChatView {
                 id: gpui::SharedString::from(format!("inbox-scheduled-{}", scheduled.id)),
                 icon,
                 title,
+                title_node,
                 subtitle: Some(subtitle),
                 actions: Vec::new(),
                 on_open: None,
@@ -1093,6 +1099,32 @@ impl ChatView {
         }
     }
 
+    fn channel_card_title_node(
+        &self,
+        channel_id: &str,
+        window: &mut Window,
+        cx: &mut gpui::App,
+    ) -> Option<AnyElement> {
+        let name = {
+            let state = self.state.read(cx);
+            let channel = state.channels.get(channel_id)?;
+            channel.space_id.as_ref()?;
+            channel.name.clone()?
+        };
+        let primary_text = cx.theme().typography.colors.primary;
+        Some(channel_name(
+            &format!("inbox-card-title-{channel_id}"),
+            &name,
+            ChannelNameLook {
+                level: Some(TypographyLevel::LabelSm),
+                text_color: primary_text,
+                hash: true,
+            },
+            window,
+            cx,
+        ))
+    }
+
     fn channel_card_header(
         &self,
         channel_id: &str,
@@ -1119,7 +1151,10 @@ impl ChatView {
                     cx,
                 )
                 .into_any_element(),
-                format!("#{}", channel.name.as_deref().unwrap_or_default()),
+                format!(
+                    "#{}",
+                    channel_name_plain(channel.name.as_deref().unwrap_or_default())
+                ),
                 Some(space.name.clone()),
             );
         }
@@ -1271,6 +1306,7 @@ impl ChatView {
         let mut cards = Vec::new();
         for bookmark in &bookmarks {
             let (icon, title, subtitle) = self.channel_card_header(&bookmark.channel_id, cx);
+            let title_node = self.channel_card_title_node(&bookmark.channel_id, window, cx);
             let card_key = format!("inbox-bookmark-{}", bookmark.message_id);
             let body = self.pinned_card(
                 &card_key,
@@ -1298,6 +1334,7 @@ impl ChatView {
                         id: gpui::SharedString::from(card_key),
                         icon,
                         title,
+                        title_node,
                         subtitle,
                         actions: vec![remove],
                         on_open: None,
@@ -1365,6 +1402,7 @@ impl ChatView {
                 continue;
             };
             let (icon, title, _subtitle) = self.channel_card_header(&reminder.channel_id, cx);
+            let title_node = self.channel_card_title_node(&reminder.channel_id, window, cx);
             let card_key = format!("inbox-reminder-{}", reminder.message_id);
             let subtitle = if reminder.fired_at.is_some() {
                 t("common:notifications.reminderDueNow").to_owned()
@@ -1404,6 +1442,7 @@ impl ChatView {
                         id: gpui::SharedString::from(card_key),
                         icon,
                         title,
+                        title_node,
                         subtitle: Some(subtitle),
                         actions: vec![done],
                         on_open: None,
@@ -1440,7 +1479,7 @@ impl ChatView {
         cx.notify();
     }
 
-    pub(super) fn jump_to_message(
+    pub(crate) fn jump_to_message(
         &mut self,
         channel_id: &str,
         message_id: Option<String>,
@@ -1569,7 +1608,10 @@ impl ChatView {
                         name: space.name.clone(),
                         icon_url: self.rest.space_icon_url(space),
                     },
-                    title: format!("#{}", channel.name.as_deref().unwrap_or_default()),
+                    title: format!(
+                        "#{}",
+                        channel_name_plain(channel.name.as_deref().unwrap_or_default())
+                    ),
                     subtitle: space.name.clone(),
                     mention_count: unread.mention_count as usize,
                     mark_disabled: unread.mention_count == 0,
@@ -1693,6 +1735,11 @@ impl ChatView {
                         mutualzz_client::inbox::theme_font_removed_text(&notification),
                         None,
                     ),
+                    "cosmetic_removed" => (
+                        NotificationLeading::Icon(IconName::Sparkle),
+                        mutualzz_client::inbox::cosmetic_removed_text(&notification),
+                        None,
+                    ),
                     _ => return None,
                 };
                 Some(NotificationRow {
@@ -1721,7 +1768,7 @@ impl ChatView {
             return format!(
                 "{} · #{}",
                 space.name,
-                channel.name.as_deref().unwrap_or_default()
+                channel_name_plain(channel.name.as_deref().unwrap_or_default())
             );
         }
         let current_user_id = state.current_user.as_ref().map(|user| user.id.as_str());
@@ -1813,7 +1860,9 @@ impl ChatView {
                         let on_mark = self.inbox_action(cx, move |chat, _window, cx| {
                             chat.mark_channel_read(mark_channel.clone(), cx)
                         });
-                        inbox_channel_item(entry, &rest, on_open, on_mark, cx)
+                        let title_node =
+                            self.channel_card_title_node(&entry.channel_id, window, cx);
+                        inbox_channel_item(entry, &rest, on_open, on_mark, title_node, cx)
                     }))
                     .into_any_element()
             }

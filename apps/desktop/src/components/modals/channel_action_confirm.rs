@@ -2,9 +2,12 @@ use mutualzz_i18n::{t, t_args};
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
-use mutualzz_ui::{Button, ButtonProps, Modal, ModalCloseHandler, PaperProps, StyledTypography};
+use mutualzz_ui::{
+    ActiveTheme, Button, ButtonProps, Modal, ModalCloseHandler, PaperProps, StyledTypography,
+};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
+use crate::components::channel::channel_name::{ChannelNameInTextLook, channel_name_in_text};
 use crate::components::paper::{self, paper};
 
 const MODAL_RADIUS: f32 = 12.0;
@@ -44,6 +47,19 @@ pub fn channel_action_confirm(
 ) -> AnyElement {
     let cancel = props.on_close.clone();
     let delete = props.on_delete.clone();
+    let primary = cx.theme().typography.colors.primary;
+    let body = channel_name_in_text(
+        "delete-channel-confirm-body",
+        |name| t_args("space:channels.delete.body", &[("name", &name)]),
+        &props.channel_name,
+        ChannelNameInTextLook {
+            level: Some(TypographyLevel::BodyMd),
+            text_color: primary,
+            bold: false,
+        },
+        window,
+        cx,
+    );
     let lg = |id: &'static str, label: &str, color: Color, disabled: bool| {
         Button::new(
             SharedString::from(id),
@@ -69,15 +85,7 @@ pub fn channel_action_confirm(
                     .mb(theme_spacing(2.0))
                     .child(t("space:channels.delete.title")),
             )
-            .child(
-                div()
-                    .typography(TypographyLevel::BodyMd)
-                    .mb(theme_spacing(2.5))
-                    .child(t_args(
-                        "space:channels.delete.body",
-                        &[("name", &props.channel_name)],
-                    )),
-            )
+            .child(div().mb(theme_spacing(2.5)).child(body))
             .child(
                 div()
                     .flex()
@@ -113,6 +121,19 @@ pub fn category_delete_modal(
     cx: &mut App,
 ) -> AnyElement {
     let cancel = props.on_close.clone();
+    let primary = cx.theme().typography.colors.primary;
+    let title = channel_name_in_text(
+        "delete-category-confirm-title",
+        |name| t_args("space:channels.deleteCategory.title", &[("name", &name)]),
+        &props.channel_name,
+        ChannelNameInTextLook {
+            level: Some(TypographyLevel::H6),
+            text_color: primary,
+            bold: false,
+        },
+        window,
+        cx,
+    );
     let delete_parent = props.on_delete.clone();
     let delete_all = props.on_delete.clone();
     let button = |id: &'static str, label: &str, variant: Variant, color: Color| {
@@ -143,10 +164,7 @@ pub fn category_delete_modal(
                     .justify_center()
                     .w_full()
                     .mt(theme_spacing(10.0))
-                    .child(div().typography(TypographyLevel::H6).child(t_args(
-                        "space:channels.deleteCategory.title",
-                        &[("name", &props.channel_name)],
-                    ))),
+                    .child(title),
             )
             .child(
                 div()

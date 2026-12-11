@@ -10,6 +10,7 @@ use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing, with_alpha};
 
 use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name, channel_name_plain};
 use crate::components::dm_channel::dm_group_avatar::dm_group_avatar;
 use crate::components::unread_indicator::unread_indicator;
 use crate::components::user::user_avatar::{AvatarBadge, user_avatar_with_badge_without_menu};
@@ -123,6 +124,7 @@ impl QuickSwitcherRow {
                 (
                     state
                         .channel_searchable_name(channel)
+                        .map(|name| channel_name_plain(&name))
                         .unwrap_or_else(|| t("common:quickSwitcher.unknown")),
                     subtitle,
                     String::new(),
@@ -163,6 +165,8 @@ impl QuickSwitcherRow {
                 AVATAR_SIZE,
                 false,
                 AvatarBadge {
+                    member_cosmetics: None,
+                    member_avatar: None,
                     status: &self.status,
                     cut_color,
                     show_offline: true,
@@ -185,6 +189,17 @@ impl QuickSwitcherRow {
                     fallback_color: None,
                 },
                 div,
+                window,
+                cx,
+            ),
+            QuickSwitcherResult::Channel(channel) if channel.space_id.is_some() => channel_name(
+                &format!("quick-switcher-channel-{}", channel.id),
+                channel.name.as_deref().unwrap_or_default(),
+                ChannelNameLook {
+                    level: None,
+                    text_color: cx.theme().typography.colors.primary,
+                    hash: false,
+                },
                 window,
                 cx,
             ),

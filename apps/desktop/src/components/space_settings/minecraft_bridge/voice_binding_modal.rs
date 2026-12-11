@@ -6,6 +6,7 @@ use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{ActiveTheme, Select, SelectOption, SelectProps, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
+use crate::components::channel::channel_name::{channel_name_option_content, channel_name_plain};
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::modals::modal_form::{modal_card, modal_title};
 
@@ -143,11 +144,18 @@ impl MinecraftBridgeSettings {
                 value: channel.id.clone().into(),
                 label: channel
                     .name
-                    .clone()
+                    .as_deref()
+                    .map(channel_name_plain)
                     .unwrap_or_else(|| channel.id.clone())
                     .into(),
                 variant: None,
-                content: None,
+                content: channel.name.clone().map(|name| {
+                    channel_name_option_content(
+                        format!("voice-binding-channel-{}", channel.id),
+                        name,
+                        false,
+                    )
+                }),
             })
             .collect();
         if options.is_empty() {

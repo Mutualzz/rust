@@ -13,6 +13,7 @@ use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 use crate::components::call::stage::CallStageData;
 use crate::components::call::stage::stage_view::call_stage;
 use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::icon_button;
 use crate::components::paper::{self, embossed, paper};
 
@@ -59,7 +60,7 @@ fn header_button(
     .into_any_element()
 }
 
-fn header(data: &VoiceViewData, cx: &App) -> AnyElement {
+fn header(data: &VoiceViewData, name: AnyElement, cx: &App) -> AnyElement {
     let mut buttons = vec![header_button(
         "voice-invite",
         t("chat:voice.invite"),
@@ -103,14 +104,7 @@ fn header(data: &VoiceViewData, cx: &App) -> AnyElement {
             .children(
                 channel_icon(data.channel_type).map(|icon| icon_slot(CHANNEL_ICON_SIZE, icon)),
             )
-            .child(
-                div()
-                    .typography(TypographyLevel::LabelSm)
-                    .font_weight(FontWeight::BOLD)
-                    .min_w_0()
-                    .truncate()
-                    .child(data.channel_name.clone()),
-            ),
+            .child(div().font_weight(FontWeight::BOLD).min_w_0().child(name)),
     )
     .child(
         div()
@@ -153,7 +147,7 @@ fn minecraft_notice(cx: &App) -> AnyElement {
     .into_any_element()
 }
 
-fn empty_channel(data: &VoiceViewData) -> AnyElement {
+fn empty_channel(data: &VoiceViewData, name: AnyElement) -> AnyElement {
     let on_join = data.on_join.clone();
     div()
         .flex()
@@ -162,12 +156,7 @@ fn empty_channel(data: &VoiceViewData) -> AnyElement {
         .items_center()
         .justify_center()
         .gap(theme_spacing(2.5))
-        .child(
-            div()
-                .typography(TypographyLevel::H2)
-                .font_weight(FontWeight::BOLD)
-                .child(data.channel_name.clone()),
-        )
+        .child(div().max_w_full().font_weight(FontWeight::BOLD).child(name))
         .child(
             div()
                 .typography(TypographyLevel::H6)
@@ -189,8 +178,31 @@ fn empty_channel(data: &VoiceViewData) -> AnyElement {
 }
 
 pub fn voice_channel_view(data: VoiceViewData, window: &mut Window, cx: &mut App) -> AnyElement {
+    let primary_text = cx.theme().typography.colors.primary;
+    let header_name = channel_name(
+        &format!("voice-view-header-name-{}", data.stage.channel_id),
+        &data.channel_name,
+        ChannelNameLook {
+            level: Some(TypographyLevel::LabelSm),
+            text_color: primary_text,
+            hash: false,
+        },
+        window,
+        cx,
+    );
     let content = if data.stage.tiles.is_empty() {
-        empty_channel(&data)
+        let empty_name = channel_name(
+            &format!("voice-view-empty-name-{}", data.stage.channel_id),
+            &data.channel_name,
+            ChannelNameLook {
+                level: Some(TypographyLevel::H2),
+                text_color: primary_text,
+                hash: false,
+            },
+            window,
+            cx,
+        );
+        empty_channel(&data, empty_name)
     } else {
         call_stage(&data.stage, window, cx)
     };
@@ -205,7 +217,7 @@ pub fn voice_channel_view(data: VoiceViewData, window: &mut Window, cx: &mut App
         .h_full()
         .min_w_0()
         .min_h_0()
-        .child(header(&data, cx))
+        .child(header(&data, header_name, cx))
         .when(data.self_on_minecraft, |view| {
             view.child(minecraft_notice(cx))
         })

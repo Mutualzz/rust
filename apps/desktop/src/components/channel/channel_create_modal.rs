@@ -18,6 +18,9 @@ use mutualzz_ui_core::{
     Variant, breakpoint_for_width, theme_spacing,
 };
 
+use crate::components::channel::channel_name::{
+    ChannelTextAddons, ChannelTextAddonsOptions, channel_name_input,
+};
 use crate::components::image_cropper::{
     CropShape, GIF_CONTENT_TYPE, ImageCropperProps, ImageCropperState, image_cropper, magnifier,
     rotate_button, zoom_slider,
@@ -73,6 +76,7 @@ pub struct ChannelCreateModal {
     space_id: String,
     parent_id: Option<String>,
     name: Entity<InputState>,
+    name_addons: ChannelTextAddons,
     channel_type: u8,
     rounded: bool,
     cropper: Entity<ImageCropperState>,
@@ -92,7 +96,7 @@ impl ChannelCreateModal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let name = cx.new(|cx| InputState::new(cx).with_placeholder("new-channel"));
+        let name = channel_name_input(&rest, "new-channel", cx);
         window.focus(&name.focus_handle(cx), cx);
         let cropper = cx.new(|_cx| ImageCropperState::new());
         let subscriptions = [
@@ -103,11 +107,26 @@ impl ChannelCreateModal {
             }),
             cx.observe(&cropper, |_modal, _cropper, cx| cx.notify()),
         ];
+        let name_addons = ChannelTextAddons::new(
+            ChannelTextAddonsOptions {
+                id: "channel-create-name",
+                input: &name,
+                rest: &rest,
+                space_id: Some(space_id.clone()),
+                channel_id: None,
+                mentions: false,
+                timestamp_picker: false,
+                label_formatting: true,
+                style_formatting: true,
+            },
+            cx,
+        );
         Self {
             rest,
             space_id,
             parent_id,
             name,
+            name_addons,
             channel_type: CHANNEL_TYPE_TEXT,
             rounded: false,
             cropper,
@@ -535,6 +554,10 @@ impl Render for ChannelCreateModal {
                                     ..InputProps::default()
                                 },
                             );
+                            let input = match self.name_addons.picker_element() {
+                                Some(picker) => input.end_decorator(picker),
+                                None => input,
+                            };
                             match type_icon(self.channel_type) {
                                 Some(icon) => input.start_decorator(icon),
                                 None => input,
@@ -641,5 +664,6 @@ impl Render for ChannelCreateModal {
                     ),
                 ),
         )
+        .children(self.name_addons.overlays())
     }
 }

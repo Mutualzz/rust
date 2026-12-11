@@ -20,6 +20,7 @@ use mutualzz_ui_core::{
     theme_spacing,
 };
 
+use crate::components::channel::channel_name::{ChannelNameInTextLook, channel_name_in_text};
 use crate::components::dm_channel::dm_group_avatar::dm_group_avatar;
 use crate::components::friends::add_friend_tab::INVITE_URL_PREFIX;
 use crate::components::paper::{self, paper};
@@ -671,6 +672,32 @@ impl SpaceInviteToSpaceModal {
         } else {
             self.channel_name.clone()
         };
+        let landing_line = match channel_name.filter(|name| !name.is_empty()) {
+            Some(name) => channel_name_in_text(
+                "invite-to-space-landing",
+                |channel| {
+                    t_args(
+                        "space:invites.modal.landingChannel",
+                        &[("channelName", &channel)],
+                    )
+                },
+                &name,
+                ChannelNameInTextLook {
+                    level: Some(TypographyLevel::BodySm),
+                    text_color: theme.typography.colors.primary,
+                    bold: false,
+                },
+                window,
+                cx,
+            ),
+            None => div()
+                .typography(TypographyLevel::BodySm)
+                .child(t_args(
+                    "space:invites.modal.landingChannel",
+                    &[("channelName", &t("chat:unknown"))],
+                ))
+                .into_any_element(),
+        };
         let link_text = error.clone().unwrap_or_else(|| self.invite_url(cx));
         if self.link.read(cx).text() != link_text {
             self.link
@@ -770,13 +797,7 @@ impl SpaceInviteToSpaceModal {
                                 &[("spaceName", &self.space_name)],
                             )),
                     )
-                    .child(div().typography(TypographyLevel::BodySm).child(t_args(
-                        "space:invites.modal.landingChannel",
-                        &[(
-                            "channelName",
-                            &channel_name.unwrap_or_else(|| t("chat:unknown")),
-                        )],
-                    ))),
+                    .child(landing_line),
             )
             .children(suggestions)
             .child(mutualzz_ui::divider(DividerProps::default(), cx))

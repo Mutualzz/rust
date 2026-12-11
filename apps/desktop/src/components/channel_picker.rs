@@ -13,6 +13,7 @@ use mutualzz_ui::{
 use mutualzz_ui_core::{TypographyLevel, dynamic_elevation, theme_spacing};
 
 use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::paper;
 use crate::fonts::monospace_font;
 
@@ -174,8 +175,35 @@ impl ChannelPicker {
         &self,
         index: usize,
         channel: &ChannelSuggestion,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let primary_text = cx.theme().typography.colors.primary;
+        let secondary_text = cx.theme().typography.colors.secondary;
+        let name_element = channel_name(
+            &format!("channel-picker-{}", channel.id),
+            &channel.name,
+            ChannelNameLook {
+                level: Some(TypographyLevel::BodySm),
+                text_color: primary_text,
+                hash: false,
+            },
+            window,
+            cx,
+        );
+        let parent_element = channel.parent_name.as_deref().map(|parent_name| {
+            channel_name(
+                &format!("channel-picker-parent-{}", channel.id),
+                parent_name,
+                ChannelNameLook {
+                    level: Some(TypographyLevel::BodyXs),
+                    text_color: secondary_text,
+                    hash: false,
+                },
+                window,
+                cx,
+            )
+        });
         let theme = cx.theme();
         let styles = resolve_paper_styles(
             theme,
@@ -189,7 +217,6 @@ impl ChannelPicker {
             },
         );
         let hover = dynamic_elevation(theme.colors.surface.solid(), ROW_HOVER_ELEVATION);
-        let secondary = theme.typography.colors.secondary;
         let channel_id = channel.id.clone();
         let row = div()
             .id(SharedString::from(format!(
@@ -225,17 +252,12 @@ impl ChannelPicker {
                     )
                     .child(
                         div()
-                            .typography(TypographyLevel::BodySm)
+                            .min_w_0()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(channel.name.clone()),
+                            .child(name_element),
                     ),
             )
-            .children(channel.parent_name.clone().map(|parent_name| {
-                div()
-                    .typography(TypographyLevel::BodyXs)
-                    .text_color(secondary)
-                    .child(parent_name)
-            }));
+            .children(parent_element);
         mutualzz_ui::surface(
             div().rounded(px(PICKER_RADIUS)),
             SurfaceLayers {
@@ -251,7 +273,7 @@ impl ChannelPicker {
 }
 
 impl Render for ChannelPicker {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(query) = self.query.clone() else {
             return div().into_any_element();
         };
@@ -279,7 +301,7 @@ impl Render for ChannelPicker {
         let rows: Vec<AnyElement> = channels
             .iter()
             .enumerate()
-            .map(|(index, channel)| self.render_row(index, channel, cx))
+            .map(|(index, channel)| self.render_row(index, channel, window, cx))
             .collect();
         deferred(
             anchored()

@@ -131,6 +131,7 @@ impl SpaceSettingsModal {
                         on_delete: on_delete.clone(),
                     },
                     &self.rest,
+                    window,
                     cx,
                 )
             })

@@ -32,7 +32,7 @@ impl ChannelSettingsModal {
 
     pub(super) fn invites_page(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let invites: Vec<Invite> = self
@@ -90,6 +90,7 @@ impl ChannelSettingsModal {
                         on_delete: on_delete.clone(),
                     },
                     &self.rest,
+                    window,
                     cx,
                 )
             })

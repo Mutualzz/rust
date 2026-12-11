@@ -5,11 +5,18 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_protocol::ChannelType;
-use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography, icon_slot, paper};
+use mutualzz_ui::{
+    ActiveTheme, PaperProps, PaperVariant, StyledNumerals, StyledTypography, icon_slot, paper,
+};
 use mutualzz_ui_core::{ColorValue, TypographyLevel, theme_spacing};
+
+use std::collections::HashMap;
+
+use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 
 use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, voice_aware_channel_icon};
 use crate::components::icon_button;
+use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::unread_indicator::unread_indicator;
 
 const ITEM_RADIUS: f32 = 6.0;
@@ -20,7 +27,6 @@ const ACTION_ICON_SIZE: f32 = 12.0;
 const CATEGORY_WEIGHT: f32 = 400.0;
 const CHANNEL_WEIGHT: f32 = 600.0;
 const EMPHASIZED_WEIGHT: f32 = 700.0;
-const VOICE_ROWS_MAX_HEIGHT: f32 = 100.0;
 
 #[derive(Debug, Clone)]
 pub struct ChannelListEntry {
@@ -32,6 +38,7 @@ pub struct ChannelListEntry {
     pub rounded_icon: bool,
     pub is_unread: bool,
     pub mention_count: u32,
+    pub notification_muted: bool,
     pub active: bool,
     pub is_collapsed: bool,
     pub can_manage: bool,
@@ -43,6 +50,7 @@ pub struct ChannelListEntry {
 }
 
 pub struct ChannelRowExtras {
+    pub name: Option<AnyElement>,
     pub drag: Option<ChannelRowDrag>,
     pub voice: ChannelVoiceSection,
     pub drop_target: Option<ChannelRowDropTarget>,
@@ -73,11 +81,72 @@ const DRAGGING_OPACITY: f32 = 0.5;
 const DROP_OUTLINE_WIDTH: f32 = 2.0;
 const DROP_OUTLINE_REACH: f32 = 4.0;
 const DISABLED_OPACITY: f32 = 0.5;
+const MUTED_OPACITY: f32 = 0.4;
+const HOVER_ACTIONS_MIN_HEIGHT: f32 = 20.0;
 
 pub struct ChannelListItemHandlers {
     pub on_open_channel: ChannelClickHandler,
     pub on_toggle_category: ChannelClickHandler,
     pub on_join_voice: ChannelClickHandler,
+    pub on_open_voice_chat: ChannelClickHandler,
+}
+
+fn channel_name_color(is_category: bool, hovered: bool, cx: &App) -> gpui::Hsla {
+    let text_colors = &cx.theme().typography.colors;
+    if is_category && hovered {
+        text_colors.primary
+    } else {
+        text_colors.secondary
+    }
+}
+
+fn channel_name_weight(entry: &ChannelListEntry) -> f32 {
+    if entry.channel_type == ChannelType::Category {
+        CATEGORY_WEIGHT
+    } else if entry.is_unread || entry.active {
+        EMPHASIZED_WEIGHT
+    } else {
+        CHANNEL_WEIGHT
+    }
+}
+
+pub fn channel_name_markdown(
+    entry: &ChannelListEntry,
+    hovered: bool,
+    rest: &mutualzz_client::RestClient,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let is_category = entry.channel_type == ChannelType::Category;
+    let blocks = parse_markdown_with_role(&entry.name, MarkdownRole::Label);
+    let text_color = channel_name_color(is_category, hovered, cx);
+    markdown_renderer(
+        &blocks,
+        MarkdownContext {
+            key: &format!("channel-name-{}", entry.id),
+            rest,
+            users: &HashMap::new(),
+            member_names: None,
+            member_cosmetics: None,
+            roles: &[],
+            text_color,
+            font_weight: Some(FontWeight(channel_name_weight(entry))),
+            level: Some(if is_category {
+                TypographyLevel::LabelXs
+            } else {
+                TypographyLevel::LabelSm
+            }),
+            emoji_only: false,
+            font_scale: 1.0,
+            on_open_profile: None,
+            block_effect: None,
+            block_fill: None,
+            line_clamp: Some(1),
+            line_height: None,
+        },
+        window,
+        cx,
+    )
 }
 
 fn leading_icon(entry: &ChannelListEntry) -> Option<AnyElement> {
@@ -122,6 +191,7 @@ pub fn channel_list_item(
     cx: &App,
 ) -> impl IntoElement {
     let ChannelRowExtras {
+        name,
         drag,
         voice,
         drop_target,
@@ -155,25 +225,16 @@ pub fn channel_list_item(
     let margin_right = if is_category { 1.0 } else { 2.5 };
     let padding_inline = if is_category { 1.0 } else { 1.5 };
 
-    let name_color = if is_category && hovered {
-        text_colors.primary
-    } else {
-        text_colors.secondary
-    };
-    let name_weight = if is_category {
-        CATEGORY_WEIGHT
-    } else if entry.is_unread || entry.active {
-        EMPHASIZED_WEIGHT
-    } else {
-        CHANNEL_WEIGHT
-    };
+    let name_color = channel_name_color(is_category, hovered, cx);
+    let name_weight = channel_name_weight(&entry);
     let shows_indicator = entry.mention_count > 0 || (entry.is_unread && !entry.active);
-    let reserves_actions_width = !hovered && !shows_indicator && voice_elapsed.is_none();
+    let reserves_actions_width = hovered || (!shows_indicator && voice_elapsed.is_none());
 
     let entry_id = entry.id.clone();
     let on_open_channel = handlers.on_open_channel.clone();
     let on_toggle_category = handlers.on_toggle_category.clone();
     let on_join_voice = handlers.on_join_voice.clone();
+    let on_open_voice_chat = handlers.on_open_voice_chat.clone();
     let is_active = entry.active;
     let is_disabled = is_voice && !entry.can_connect;
     let voice_active = entry.voice_active;
@@ -240,6 +301,10 @@ pub fn channel_list_item(
     .when(!is_category, |row| {
         row.py(theme_spacing(1.0)).min_h(px(ITEM_MIN_HEIGHT))
     })
+    .when(
+        !is_category && entry.notification_muted && !entry.active,
+        |row| row.opacity(MUTED_OPACITY),
+    )
     .on_hover(move |is_hovered, _window, cx| {
         let is_hovered = *is_hovered;
         let hover_id = hover_id.clone();
@@ -274,8 +339,10 @@ pub fn channel_list_item(
                     .min_w_0()
                     .whitespace_nowrap()
                     .overflow_hidden()
-                    .text_ellipsis()
-                    .child(entry.name.clone()),
+                    .map(|label| match name {
+                        Some(name) => label.child(name),
+                        None => label.text_ellipsis().child(entry.name.clone()),
+                    }),
             )
             .when(is_category, |row| {
                 row.child(icon_slot(
@@ -329,6 +396,9 @@ pub fn channel_list_item(
                         .when(reserves_actions_width, |actions| {
                             actions.min_w(px(RESERVED_ACTIONS_WIDTH))
                         })
+                        .when(hovered, |actions| {
+                            actions.min_h(px(HOVER_ACTIONS_MIN_HEIGHT))
+                        })
                         .when_some(
                             voice_elapsed.filter(|_elapsed| !hovered),
                             |actions, elapsed| {
@@ -337,6 +407,7 @@ pub fn channel_list_item(
                                         .flex_none()
                                         .typography(TypographyLevel::LabelXs)
                                         .text_color(text_colors.muted)
+                                        .tabular_numbers()
                                         .child(elapsed),
                                 )
                             },
@@ -347,6 +418,28 @@ pub fn channel_list_item(
                                 entry.is_unread && !entry.active,
                                 cx,
                             ))
+                        })
+                        .when(hovered && is_voice, |actions| {
+                            let chat_channel = entry.id.clone();
+                            actions.child(
+                                mutualzz_ui::IconButton::new(
+                                    SharedString::from(format!("channel-voice-chat-{}", entry.id)),
+                                    Icon::new(IconName::ChatCircle).weight(Weight::Fill),
+                                    mutualzz_ui::IconButtonProps {
+                                        size: mutualzz_ui_core::SizeValue::Pixels(ACTION_ICON_SIZE),
+                                        shape: mutualzz_ui_core::ShapeValue::Shape(
+                                            mutualzz_ui_core::Shape::Circle,
+                                        ),
+                                        ..icon_button::default_props(cx)
+                                    },
+                                )
+                                .on_click(
+                                    move |_event, window, cx| {
+                                        cx.stop_propagation();
+                                        on_open_voice_chat(&chat_channel, window, cx);
+                                    },
+                                ),
+                            )
                         })
                         .when(hovered && entry.can_invite, |actions| {
                             let invite_space = space_id.to_owned();
@@ -439,8 +532,6 @@ pub fn channel_list_item(
                     .mt(theme_spacing(1.25))
                     .gap(theme_spacing(0.125))
                     .pl(theme_spacing(2.0))
-                    .max_h(px(VOICE_ROWS_MAX_HEIGHT))
-                    .overflow_y_scroll()
                     .on_mouse_down(gpui::MouseButton::Left, |_event, _window, cx| {
                         cx.stop_propagation()
                     })
