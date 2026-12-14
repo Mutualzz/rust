@@ -20,6 +20,7 @@ const EMPHASIZED_WEIGHT: f32 = 700.0;
 pub struct ChannelThreadEntry {
     pub id: String,
     pub name: String,
+    pub is_forum_post: bool,
     pub is_unread: bool,
     pub mention_count: u32,
     pub active: bool,
@@ -94,17 +95,21 @@ fn thread_row(
     .child(
         icon_slot(
             ICON_SIZE,
-            Icon::new(IconName::ChatsCircle)
-                .weight(if highlighted {
-                    Weight::Fill
-                } else {
-                    Weight::Regular
-                })
-                .color(if emphasized {
-                    text_colors.primary
-                } else {
-                    text_colors.muted
-                }),
+            Icon::new(if thread.is_forum_post {
+                IconName::ChatTeardropText
+            } else {
+                IconName::ChatsCircle
+            })
+            .weight(if highlighted {
+                Weight::Fill
+            } else {
+                Weight::Regular
+            })
+            .color(if emphasized {
+                text_colors.primary
+            } else {
+                text_colors.muted
+            }),
         )
         .flex_none(),
     )

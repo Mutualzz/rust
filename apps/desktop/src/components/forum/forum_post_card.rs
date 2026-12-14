@@ -323,7 +323,7 @@ pub fn forum_post_card(
                         ),
                         None => area.child(div().opacity(PLACEHOLDER_OPACITY).child(icon_slot(
                             GALLERY_PLACEHOLDER_ICON_SIZE,
-                            Icon::new(IconName::ChatsTeardrop).weight(Weight::Fill),
+                            Icon::new(IconName::ChatTeardropText).weight(Weight::Fill),
                         ))),
                     }),
             )

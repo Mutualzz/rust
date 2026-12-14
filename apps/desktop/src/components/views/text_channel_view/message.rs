@@ -1382,16 +1382,17 @@ impl MessagePane {
                     .strip_prefix("# ")
                     .unwrap_or(&self.channel_label)
                     .to_owned();
-                let is_thread = self
-                    .client_state
-                    .read(cx)
+                let state = self.client_state.read(cx);
+                let is_thread = state
                     .channels
                     .get(&self.channel_id)
                     .is_some_and(|channel| channel.is_thread());
+                let is_forum_post = state.is_forum_post(&self.channel_id);
                 space_end_message(
                     &channel_name,
                     self.can_read_history(cx),
                     is_thread,
+                    is_forum_post,
                     window,
                     cx,
                 )

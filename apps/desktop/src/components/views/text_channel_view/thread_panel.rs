@@ -111,6 +111,8 @@ impl MessagePane {
                     IconName::LockKey
                 } else if is_pinned_post {
                     IconName::PushPin
+                } else if is_forum_post {
+                    IconName::ChatTeardropText
                 } else {
                     IconName::ChatsCircle
                 })

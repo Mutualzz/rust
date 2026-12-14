@@ -260,6 +260,7 @@ pub(super) fn space_end_message(
     channel_name: &str,
     can_read_history: bool,
     is_thread: bool,
+    is_forum_post: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -288,7 +289,11 @@ pub(super) fn space_end_message(
     let start = if can_read_history && is_thread {
         div()
             .text_color(secondary)
-            .child(t("chat:empty.thread.start").to_owned())
+            .child(if is_forum_post {
+                t("chat:forum.topic.start")
+            } else {
+                t("chat:empty.thread.start")
+            })
             .into_any_element()
     } else if can_read_history {
         channel_name_in_text(
@@ -330,7 +335,9 @@ pub(super) fn space_end_message(
             .items_center()
             .justify_center()
             .child(
-                if is_thread {
+                if is_forum_post {
+                    Icon::new(IconName::ChatTeardropText).weight(Weight::Fill)
+                } else if is_thread {
                     Icon::new(IconName::ChatsCircle).weight(Weight::Fill)
                 } else {
                     Icon::new(IconName::Hash)
