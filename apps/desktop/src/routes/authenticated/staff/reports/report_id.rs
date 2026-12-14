@@ -25,6 +25,9 @@ use crate::components::staff::staff_report_content::staff_report_content;
 use crate::components::staff::staff_report_labels::{
     report_reason_label, report_status_badge, reported_by_line, reviewed_by_line,
 };
+use crate::components::staff::staff_report_safety_actions::{
+    ReportSafetyAction, staff_report_safety_actions,
+};
 use crate::components::staff::staff_requests::invalidate_queue_counts;
 use crate::components::staff::{shadowless_paper, spawn_staff_request};
 use crate::components::toast;
@@ -48,6 +51,7 @@ pub struct StaffReportDetail {
     rest: RestClient,
     report_id: String,
     actions: ReportActionState,
+    safety_busy: bool,
 }
 
 impl StaffReportDetail {
@@ -74,6 +78,7 @@ impl StaffReportDetail {
             rest,
             report_id,
             actions: ReportActionState::default(),
+            safety_busy: false,
         }
     }
 
@@ -149,6 +154,40 @@ impl StaffReportDetail {
         cx.notify();
     }
 
+    fn run_safety_action(&mut self, action: ReportSafetyAction, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let report_id = self.report_id.clone();
+        self.safety_busy = true;
+        let success_key = match action {
+            ReportSafetyAction::SetNsfw { .. } => "staff:report.safety.nsfwUpdated",
+            ReportSafetyAction::RemoveMedia(_) => "staff:report.safety.mediaRemoved",
+        };
+        spawn_staff_request(
+            async move {
+                match action {
+                    ReportSafetyAction::SetNsfw { nsfw, locked } => {
+                        rest.staff_report_set_nsfw(&report_id, nsfw, locked).await
+                    }
+                    ReportSafetyAction::RemoveMedia(removal) => {
+                        rest.staff_report_remove_media(&report_id, &removal).await
+                    }
+                }
+            },
+            move |detail: &mut Self, result, cx| {
+                detail.safety_busy = false;
+                match result {
+                    Ok(()) => {
+                        query_client::invalidate(&["staff-report", &detail.report_id], cx);
+                        toast::show_success(t(success_key), cx);
+                    }
+                    Err(error) => toast::show_error(mutualzz_client::rest_message(&error), cx),
+                }
+            },
+            cx,
+        );
+        cx.notify();
+    }
+
     fn report_card(
         &self,
         detail: &ReportDetail,
@@ -164,6 +203,15 @@ impl StaffReportDetail {
         let space_chat = self.chat.clone();
         let space_id = report.target_id.clone();
         let action_page = cx.weak_entity();
+        let safety_page = cx.weak_entity();
+        let safety_actions = staff_report_safety_actions(
+            &detail.content,
+            self.safety_busy,
+            Rc::new(move |action, _window, cx| {
+                let _ = safety_page.update(cx, |detail, cx| detail.run_safety_action(action, cx));
+            }),
+            cx,
+        );
         shadowless_paper(
             PaperProps {
                 variant: PaperVariant::Soft,
@@ -250,6 +298,7 @@ impl StaffReportDetail {
                     cx,
                 )),
         )
+        .children(safety_actions)
         .when(report.target_type == "user", |card| {
             card.child(
                 div().flex().child(

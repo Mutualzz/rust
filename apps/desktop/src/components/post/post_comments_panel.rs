@@ -13,9 +13,9 @@ use crate::components::paper::{self, paper};
 use crate::components::post::post_comments::PostComments;
 
 pub const FEED_COMMENTS_WIDTH: f32 = 420.0;
-const HEADER_PADDING_TOP: f32 = 14.0;
-const HEADER_PADDING_X: f32 = 12.0;
-const HEADER_PADDING_BOTTOM: f32 = 10.0;
+const HEADER_PADDING_TOP: f32 = 3.5;
+const HEADER_PADDING_X: f32 = 3.0;
+const HEADER_PADDING_BOTTOM: f32 = 2.5;
 const HEADER_DIVIDER_COLOR: u32 = 0xFFFF_FF0F;
 const HEADER_ICON_SIZE: f32 = 16.0;
 const HEADER_ICON_OPACITY: f32 = 0.45;
@@ -56,9 +56,9 @@ pub fn post_comments_panel(
             .items_center()
             .justify_between()
             .gap(theme_spacing(1.0))
-            .pt(px(HEADER_PADDING_TOP))
-            .px(px(HEADER_PADDING_X))
-            .pb(px(HEADER_PADDING_BOTTOM))
+            .pt(theme_spacing(HEADER_PADDING_TOP))
+            .px(theme_spacing(HEADER_PADDING_X))
+            .pb(theme_spacing(HEADER_PADDING_BOTTOM))
             .border_b_1()
             .border_color(rgba(HEADER_DIVIDER_COLOR))
             .child(

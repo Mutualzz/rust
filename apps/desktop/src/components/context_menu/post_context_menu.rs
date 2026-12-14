@@ -26,6 +26,22 @@ pub fn post_context_menu(actions: PostActions) -> Vec<ContextMenuEntry> {
     );
     let copy_group = vec![ContextMenuEntry::Submenu(copy_submenu)];
 
+    let mut nsfw_group = Vec::new();
+    if actions.can_toggle_nsfw {
+        let nsfw_actions = actions.clone();
+        nsfw_group.push(ContextMenuEntry::Item(
+            ContextItem::new(
+                if actions.is_nsfw {
+                    t("chat:feed.actions.unmarkNsfw")
+                } else {
+                    t("chat:feed.actions.markNsfw")
+                },
+                move |_window, cx| nsfw_actions.toggle_nsfw(cx),
+            )
+            .end_icon(IconName::WarningCircle, Weight::Fill),
+        ));
+    }
+
     let mut danger_group = Vec::new();
     if actions.can_report {
         let report_actions = actions.clone();
@@ -47,5 +63,5 @@ pub fn post_context_menu(actions: PostActions) -> Vec<ContextMenuEntry> {
         ));
     }
 
-    group_entries(vec![copy_group, danger_group])
+    group_entries(vec![copy_group, nsfw_group, danger_group])
 }

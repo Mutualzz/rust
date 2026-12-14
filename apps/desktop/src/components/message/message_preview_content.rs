@@ -108,6 +108,8 @@ pub fn message_preview_content(
             cx,
         )
     });
+    let in_nsfw_channel =
+        crate::stores::client_state_store::channel_is_nsfw(&message.channel_id, cx);
     let attachments: Vec<AnyElement> = message
         .attachments
         .iter()
@@ -115,6 +117,7 @@ pub fn message_preview_content(
             message_attachment(
                 attachment,
                 reveal_all || handlers.revealed.contains(&attachment.id),
+                attachment.is_nsfw() && !in_nsfw_channel,
                 handlers.attachments.clone(),
                 window,
                 cx,
@@ -155,6 +158,7 @@ pub fn message_preview_content(
                     favorite_gifs: &preferences.favorite_gifs,
                     on_toggle_favorite: handlers.on_toggle_favorite.clone(),
                     compact: true,
+                    nsfw_blur: embed.nsfw == Some(true) && !in_nsfw_channel,
                 },
                 window,
                 cx,

@@ -108,6 +108,8 @@ pub struct Post {
     pub created_at: String,
     pub updated_at: Option<String>,
     pub scheduled_for: Option<String>,
+    pub nsfw: bool,
+    pub nsfw_detected: bool,
 }
 
 impl Post {
@@ -131,6 +133,8 @@ impl Post {
             created_at: data.created_at,
             updated_at: data.updated_at,
             scheduled_for: data.scheduled_for,
+            nsfw: data.nsfw.unwrap_or(false),
+            nsfw_detected: data.nsfw_detected.unwrap_or(false),
         }
     }
 
@@ -174,6 +178,12 @@ impl Post {
         }
         self.updated_at = data.updated_at;
         self.scheduled_for = data.scheduled_for;
+        if let Some(nsfw) = data.nsfw {
+            self.nsfw = nsfw;
+        }
+        if let Some(nsfw_detected) = data.nsfw_detected {
+            self.nsfw_detected = nsfw_detected;
+        }
     }
 
     pub fn bump_like_count(&mut self, increase: bool) {

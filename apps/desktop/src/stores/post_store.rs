@@ -289,6 +289,32 @@ pub fn delete(post_id: &str, rest: &RestClient, cx: &mut App) -> Task<bool> {
     })
 }
 
+pub fn set_nsfw(post_id: &str, nsfw: bool, rest: &RestClient, cx: &mut App) {
+    let rest = rest.clone();
+    let request_id = post_id.to_owned();
+    let request = Tokio::spawn_result(
+        cx,
+        async move { rest.set_post_nsfw(&request_id, nsfw).await },
+    );
+    cx.spawn(async move |cx| {
+        let result = request.await;
+        cx.update(|cx| {
+            match result {
+                Ok(updated) => {
+                    if let Some(post) = cx.global_mut::<PostStore>().posts.get_mut(&updated.id) {
+                        post.update(updated);
+                    }
+                }
+                Err(error) => {
+                    crate::components::toast::show_error(mutualzz_client::rest_message(&error), cx)
+                }
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
 #[derive(Default, Clone, Copy)]
 pub struct PostStatus {
     pub failed: bool,
@@ -572,13 +598,20 @@ pub fn create_post(
     paths: Vec<std::path::PathBuf>,
     scheduled_for: Option<String>,
     expression_ids: Vec<String>,
+    nsfw: bool,
     rest: &RestClient,
     cx: &mut App,
 ) -> gpui::Task<bool> {
     let rest = rest.clone();
     let request = Tokio::spawn_result(cx, async move {
-        rest.create_post(&content, paths, scheduled_for.as_deref(), &expression_ids)
-            .await
+        rest.create_post(
+            &content,
+            paths,
+            scheduled_for.as_deref(),
+            &expression_ids,
+            nsfw,
+        )
+        .await
     });
     cx.spawn(async move |cx| {
         let Ok(created) = request.await else {

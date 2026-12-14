@@ -54,7 +54,7 @@ const FILE_RADIUS: f32 = 8.0;
 const FILE_CARD_MIN_WIDTH: f32 = 120.0;
 const FILE_CARD_MAX_WIDTH: f32 = 160.0;
 const FILE_ICON_SIZE: f32 = 16.0;
-const FILE_ROW_BOTTOM_PADDING: f32 = 4.0;
+const FILE_ROW_BOTTOM_PADDING: f32 = 1.0;
 const REMOVE_FILE_BUTTON_SIZE: f32 = 16.0;
 const REMOVE_FILE_RIGHT: f32 = -2.0;
 const SCHEDULE_INPUT_PADDING_Y: f32 = 6.0;
@@ -97,6 +97,7 @@ pub struct PostComposer {
     files: Vec<ComposerFile>,
     stickers: Vec<Expression>,
     show_scheduler: bool,
+    mark_nsfw: bool,
     pending: bool,
     _subscriptions: [Subscription; 4],
 }
@@ -211,6 +212,7 @@ impl PostComposer {
             files: Vec::new(),
             stickers: Vec::new(),
             show_scheduler: false,
+            mark_nsfw: false,
             pending: false,
             _subscriptions: [
                 input_subscription,
@@ -389,6 +391,7 @@ impl PostComposer {
             .iter()
             .map(|sticker| sticker.id.clone())
             .collect();
+        let nsfw = self.mark_nsfw && self.client_state.read(cx).nsfw_enabled;
         self.pending = true;
         cx.notify();
         let task = post_store::create_post(
@@ -396,6 +399,7 @@ impl PostComposer {
             paths,
             scheduled_for,
             expression_ids,
+            nsfw,
             &self.rest,
             cx,
         );
@@ -412,6 +416,7 @@ impl PostComposer {
                         composer.files.clear();
                         composer.stickers.clear();
                         composer.show_scheduler = false;
+                        composer.mark_nsfw = false;
                         composer
                             .schedule_input
                             .update(cx, |input, cx| input.set_value(None, cx));
@@ -623,7 +628,7 @@ impl PostComposer {
                 .flex_row()
                 .gap(theme_spacing(2.5))
                 .overflow_x_scroll()
-                .pb(px(FILE_ROW_BOTTOM_PADDING))
+                .pb(theme_spacing(FILE_ROW_BOTTOM_PADDING))
                 .children(items)
                 .into_any_element(),
         )
@@ -710,6 +715,50 @@ impl PostComposer {
         )
         .into_any_element()
     }
+
+    fn nsfw_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.client_state.read(cx).nsfw_enabled {
+            return None;
+        }
+        let label = if self.mark_nsfw {
+            t("chat:feed.composer.markedNsfw")
+        } else {
+            t("chat:feed.composer.markNsfw")
+        };
+        let default_props = icon_button::default_props(cx);
+        Some(
+            Tooltip::new(
+                "post-composer-nsfw-tooltip",
+                mutualzz_ui::TooltipProps {
+                    placement: TooltipPlacement::Bottom,
+                    ..tooltip::props(&label)
+                },
+            )
+            .child(
+                IconButton::new(
+                    "post-composer-nsfw",
+                    Icon::new(IconName::WarningCircle).weight(if self.mark_nsfw {
+                        Weight::Fill
+                    } else {
+                        Weight::Regular
+                    }),
+                    IconButtonProps {
+                        color: if self.mark_nsfw {
+                            ButtonColor::from(Color::Danger)
+                        } else {
+                            default_props.color
+                        },
+                        ..default_props
+                    },
+                )
+                .on_click(cx.listener(|composer, _event, _window, cx| {
+                    composer.mark_nsfw = !composer.mark_nsfw;
+                    cx.notify();
+                })),
+            )
+            .into_any_element(),
+        )
+    }
 }
 
 impl Render for PostComposer {
@@ -771,6 +820,7 @@ impl Render for PostComposer {
             },
             cx,
         );
+        let nsfw_button = self.nsfw_button(cx);
         let divider = with_alpha(cx.theme().colors.neutral, DIVIDER_ALPHA);
         paper(
             PaperProps {
@@ -832,7 +882,8 @@ impl Render for PostComposer {
                         .gap(theme_spacing(1.0))
                         .child(add_media)
                         .child(schedule)
-                        .child(view_scheduled),
+                        .child(view_scheduled)
+                        .children(nsfw_button),
                 )
                 .child(
                     Button::new(

@@ -1,6 +1,8 @@
 use super::*;
 use mutualzz_i18n::t;
 
+const FORBIDDEN_STATUS: u16 = 403;
+
 impl ChatView {
     pub(crate) fn handle_messages_action(
         &mut self,
@@ -14,7 +16,7 @@ impl ChatView {
                     state.message_preferences.clone()
                 });
                 account_settings_store::set_messages(messages, cx);
-                if let Some(pane) = &self.message_pane {
+                for pane in self.message_pane.iter().chain(self.thread_pane.iter()) {
                     pane.update(cx, |pane, cx| pane.remeasure_messages(cx));
                 }
                 match serde_json::to_value(&patch) {
@@ -54,7 +56,180 @@ impl ChatView {
             preferences: state.privacy_preferences.clone(),
             send_typing_indicators: state.message_preferences.send_typing_indicators,
             blocked,
+            nsfw_enabled: state.nsfw_enabled,
+            age_verification_pending: state.age_verification_pending,
+            age_verification_checking: state.age_verification_checking,
+            nsfw_confirm: self.nsfw_confirm,
         }
+    }
+
+    pub(super) fn nsfw_lock_kind(
+        &self,
+        cx: &App,
+    ) -> Option<crate::components::nsfw_locked_notice::NsfwLockedKind> {
+        use crate::components::nsfw_locked_notice::NsfwLockedKind;
+        let Section::Space(space_id) = &self.selected_section else {
+            return None;
+        };
+        let state = self.state.read(cx);
+        if state.space_is_nsfw_locked(space_id) {
+            return Some(NsfwLockedKind::Space);
+        }
+        self.selected_channel_id
+            .as_deref()
+            .filter(|channel_id| state.channel_is_nsfw_locked(channel_id))
+            .map(|_channel_id| NsfwLockedKind::Channel)
+    }
+
+    pub(super) fn nsfw_locked_element(
+        &self,
+        kind: crate::components::nsfw_locked_notice::NsfwLockedKind,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let settings_chat = cx.weak_entity();
+        crate::components::nsfw_locked_notice::nsfw_locked_notice(
+            kind,
+            Rc::new(move |_window, cx| {
+                let _ = settings_chat.update(cx, |chat, cx| {
+                    chat.user_settings_initial_address = "privacy/general";
+                    chat.user_settings_open = true;
+                    cx.notify();
+                });
+            }),
+            cx,
+        )
+    }
+
+    fn show_settings_error(&self, message: String, cx: &mut Context<Self>) {
+        self.toast_host
+            .update(cx, |host, cx| host.show_error(message, cx));
+    }
+
+    fn set_nsfw_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move { rest.set_nsfw_enabled(enabled).await });
+        cx.spawn(async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update(cx, |chat, cx| {
+                match result {
+                    Ok(()) => chat.state.update(cx, |state, cx| {
+                        state.nsfw_enabled = enabled;
+                        if enabled {
+                            state.age_verification_pending = false;
+                        }
+                        cx.notify();
+                    }),
+                    Err(error)
+                        if enabled
+                            && mutualzz_client::rest_status(&error) == Some(FORBIDDEN_STATUS) =>
+                    {
+                        chat.nsfw_confirm = Some(false);
+                    }
+                    Err(error) => chat.show_settings_error(
+                        mutualzz_client::format_rest_error(
+                            &error,
+                            &t("settings:privacy.nsfwFailed"),
+                        ),
+                        cx,
+                    ),
+                }
+                cx.refresh_windows();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_age_verification(&mut self, cx: &mut Context<Self>) {
+        self.nsfw_confirm = Some(true);
+        cx.notify();
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move { rest.start_age_verification().await });
+        cx.spawn(async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update(cx, |chat, cx| {
+                match result {
+                    Ok(started) => {
+                        chat.nsfw_confirm = None;
+                        if started.status == "verified" {
+                            chat.set_nsfw_enabled(true, cx);
+                        } else {
+                            if started.status == "pending" {
+                                chat.state.update(cx, |state, cx| {
+                                    state.age_verification_pending = true;
+                                    cx.notify();
+                                });
+                            }
+                            if let Some(url) = started.url {
+                                cx.open_url(&url);
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        chat.nsfw_confirm = Some(false);
+                        chat.show_settings_error(
+                            mutualzz_client::format_rest_error(
+                                &error,
+                                &t("settings:privacy.nsfwFailed"),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+                cx.refresh_windows();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn check_age_verification(&mut self, cx: &mut Context<Self>) {
+        let already_checking = self.state.update(cx, |state, cx| {
+            let already_checking = state.age_verification_checking;
+            state.age_verification_checking = true;
+            cx.notify();
+            already_checking
+        });
+        if already_checking {
+            return;
+        }
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move { rest.check_age_verification().await });
+        cx.spawn(async move |chat, cx| {
+            let result = request.await;
+            let _ = chat.update(cx, |chat, cx| {
+                let status = match &result {
+                    Ok(checked) => checked.status.as_str(),
+                    Err(_) => "",
+                };
+                chat.state.update(cx, |state, cx| {
+                    state.age_verification_checking = false;
+                    if result.is_ok() && status != "pending" {
+                        state.age_verification_pending = false;
+                    }
+                    cx.notify();
+                });
+                match (&result, status) {
+                    (Ok(_), "verified") => chat.toast_host.update(cx, |host, cx| {
+                        host.show_success(t("settings:privacy.nsfwVerified"), cx)
+                    }),
+                    (Ok(_), "failed") => {
+                        chat.show_settings_error(t("settings:privacy.nsfwFailed"), cx)
+                    }
+                    (Err(error), _) => chat.show_settings_error(
+                        mutualzz_client::format_rest_error(
+                            error,
+                            &t("settings:privacy.nsfwFailed"),
+                        ),
+                        cx,
+                    ),
+                    _ => {}
+                }
+                cx.refresh_windows();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn handle_privacy_action(&mut self, action: PrivacyAction, cx: &mut Context<Self>) {
@@ -73,6 +248,10 @@ impl ChatView {
             PrivacyAction::PatchMessages(patch) => {
                 self.handle_messages_action(MessagesAction::Patch(patch), cx);
             }
+            PrivacyAction::SetNsfw(enabled) => self.set_nsfw_enabled(enabled, cx),
+            PrivacyAction::CloseNsfwConfirm => self.nsfw_confirm = None,
+            PrivacyAction::StartAgeVerification => self.start_age_verification(cx),
+            PrivacyAction::CheckAgeVerification => self.check_age_verification(cx),
             PrivacyAction::Unblock(user_id) => {
                 let rest = self.rest.clone();
                 let request =
@@ -330,7 +509,7 @@ impl ChatView {
                 self.state
                     .update(cx, |state, _cx| state.ui_density = Some(value.clone()));
                 apply_ui_density(density);
-                if let Some(pane) = &self.message_pane {
+                for pane in self.message_pane.iter().chain(self.thread_pane.iter()) {
                     pane.update(cx, |pane, cx| pane.remeasure_messages(cx));
                 }
                 self.save_settings(serde_json::json!({ "uiDensity": value }), cx);

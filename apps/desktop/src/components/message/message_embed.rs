@@ -13,6 +13,9 @@ use mutualzz_ui_core::{TypographyLevel, parse_color, theme_spacing};
 use crate::components::message::message_embed_spoiler::{
     EmbedSpoiler, RevealHandler, message_embed_spoiler,
 };
+use crate::components::message::nsfw_media_blur::{
+    NsfwBlurProps, nsfw_blur_revealed, nsfw_media_blur,
+};
 use crate::components::paper::{self, paper};
 use crate::stores::web_embed_store::{self, WebEmbedPlacement};
 
@@ -63,6 +66,7 @@ pub struct EmbedProps<'a> {
     pub favorite_gifs: &'a [String],
     pub on_toggle_favorite: FavoriteToggle,
     pub compact: bool,
+    pub nsfw_blur: bool,
 }
 
 pub fn hostname_of(url: &str) -> Option<String> {
@@ -137,6 +141,45 @@ fn open_link(id: ElementId, url: Option<String>, child: impl IntoElement) -> Any
 }
 
 pub fn message_embed(
+    embed: &MessageEmbed,
+    props: EmbedProps,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if !props.nsfw_blur {
+        return embed_content(embed, props, window, cx);
+    }
+    let blur_key = format!("nsfw-{}", props.key);
+    let covered = !nsfw_blur_revealed(&blur_key, window, cx);
+    let content = if covered {
+        covered_embed_content(embed, props, window, cx)?
+    } else {
+        embed_content(embed, props, window, cx)?
+    };
+    Some(nsfw_media_blur(
+        NsfwBlurProps::new(blur_key),
+        content,
+        window,
+        cx,
+    ))
+}
+
+fn covered_embed_content(
+    embed: &MessageEmbed,
+    props: EmbedProps,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if embed.embed_type == "post" {
+        return None;
+    }
+    if embed.embed_type == "gifv" {
+        return gif_embed(embed, &props, window, cx);
+    }
+    rich_embed(embed, &props.key, props.compact, cx)
+}
+
+fn embed_content(
     embed: &MessageEmbed,
     props: EmbedProps,
     window: &mut Window,

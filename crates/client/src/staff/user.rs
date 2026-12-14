@@ -314,6 +314,32 @@ pub fn describe_action(action: &str) -> Result<ActionDescription, String> {
             });
         }
     }
+    if let Some(rest) = action.strip_prefix("nsfw.") {
+        let type_and_key = rest
+            .strip_suffix(".mark")
+            .map(|content_type| (content_type, "staff:auditActions.markedNsfw"))
+            .or_else(|| {
+                rest.strip_suffix(".unmark")
+                    .map(|content_type| (content_type, "staff:auditActions.unmarkedNsfw"))
+            });
+        if let Some((content_type, key)) =
+            type_and_key.filter(|(content_type, _key)| !content_type.is_empty())
+        {
+            return Ok(ActionDescription {
+                key,
+                args: vec![("type", content_type.to_owned())],
+            });
+        }
+    }
+    if let Some(content_type) = action
+        .strip_prefix("content.remove_media.")
+        .filter(|content_type| !content_type.is_empty())
+    {
+        return Ok(ActionDescription {
+            key: "staff:auditActions.removedMedia",
+            args: vec![("type", content_type.to_owned())],
+        });
+    }
     if let Some(content_type) = action
         .strip_prefix("content.takedown.")
         .filter(|content_type| !content_type.is_empty())
@@ -344,6 +370,21 @@ pub fn format_staff_date(value: &str, format: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nsfw_and_media_actions_have_labels() {
+        let marked = describe_action("nsfw.channel.mark").expect("mark");
+        assert_eq!(marked.key, "staff:auditActions.markedNsfw");
+        assert_eq!(marked.args, vec![("type", "channel".to_owned())]);
+        assert_eq!(
+            describe_action("nsfw.post.unmark").map(|description| description.key),
+            Ok("staff:auditActions.unmarkedNsfw")
+        );
+        assert_eq!(
+            describe_action("content.remove_media.message").map(|description| description.key),
+            Ok("staff:auditActions.removedMedia")
+        );
+    }
 
     fn staff_user(flags: u64, restricted_until: Option<&str>) -> StaffUser {
         serde_json::from_value(serde_json::json!({

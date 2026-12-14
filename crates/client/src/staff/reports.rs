@@ -1,4 +1,4 @@
-use mutualzz_protocol::{ApiTheme, User};
+use mutualzz_protocol::{ApiTheme, BitfieldValue, SPACE_FLAG_NSFW_LOCKED, User};
 use serde::Deserialize;
 
 use super::StaffPerson;
@@ -67,6 +67,60 @@ pub struct ReportedMessage {
     pub created_at: String,
     #[serde(default)]
     pub author: Option<User>,
+    #[serde(default)]
+    pub attachments: Vec<ReportedAttachment>,
+    #[serde(default)]
+    pub embeds: Vec<ReportedEmbed>,
+    #[serde(default)]
+    pub nsfw: bool,
+    #[serde(default)]
+    pub nsfw_detected: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedAttachment {
+    pub id: String,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub nsfw_status: Option<String>,
+}
+
+impl ReportedAttachment {
+    pub fn is_removable(&self) -> bool {
+        self.nsfw_status.as_deref() != Some("removed")
+            && self.url.as_deref().is_some_and(|url| !url.is_empty())
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportedEmbed {
+    #[serde(rename = "type", default)]
+    pub embed_type: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+impl ReportedEmbed {
+    pub fn is_removable(&self) -> bool {
+        self.embed_type.as_deref() != Some("post")
+    }
+
+    pub fn label(&self) -> String {
+        self.title
+            .clone()
+            .filter(|title| !title.is_empty())
+            .or_else(|| self.url.clone())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -75,7 +129,13 @@ pub struct ReportedMessageContent {
     #[serde(default)]
     pub context: Vec<ReportedMessage>,
     #[serde(default)]
+    pub reported: Option<ReportedMessage>,
+    #[serde(default)]
     pub is_direct_message: bool,
+    #[serde(default)]
+    pub channel_nsfw: bool,
+    #[serde(default)]
+    pub channel_nsfw_locked: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -109,6 +169,18 @@ pub struct ReportedSpace {
     pub member_count: i64,
     #[serde(default)]
     pub owner: Option<StaffPerson>,
+    #[serde(default)]
+    pub nsfw: bool,
+    #[serde(default)]
+    pub flags: Option<BitfieldValue>,
+}
+
+impl ReportedSpace {
+    pub fn nsfw_locked(&self) -> bool {
+        self.flags
+            .as_ref()
+            .is_some_and(|flags| flags.bits() & SPACE_FLAG_NSFW_LOCKED != 0)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -190,6 +262,88 @@ pub struct TakedownOutcome {
     pub content_removed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportNsfwTarget {
+    Post,
+    Space,
+    Channel,
+}
+
+impl ReportNsfwTarget {
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Post => "staff:report.safety.targetPost",
+            Self::Space => "staff:report.safety.targetSpace",
+            Self::Channel => "staff:report.safety.targetChannel",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReportNsfwState {
+    pub target: ReportNsfwTarget,
+    pub nsfw: bool,
+    pub locked: bool,
+}
+
+impl ReportNsfwState {
+    pub fn status_key(&self) -> &'static str {
+        match (self.nsfw, self.locked) {
+            (false, _) => "staff:report.safety.notMarked",
+            (true, true) => "staff:report.safety.markedLocked",
+            (true, false) => "staff:report.safety.marked",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportMediaRemoval {
+    Attachment(String),
+    Embed { index: usize, url: String },
+}
+
+impl ReportMediaRemoval {
+    pub fn body(&self) -> serde_json::Value {
+        match self {
+            Self::Attachment(attachment_id) => serde_json::json!({ "attachmentId": attachment_id }),
+            Self::Embed { index, url } => {
+                serde_json::json!({ "embedIndex": index, "embedUrl": url })
+            }
+        }
+    }
+}
+
+impl ReportContent {
+    pub fn nsfw_state(&self) -> Option<ReportNsfwState> {
+        match self {
+            Self::Post { data } => Some(ReportNsfwState {
+                target: ReportNsfwTarget::Post,
+                nsfw: data.post.nsfw,
+                locked: data.post.nsfw_detected,
+            }),
+            Self::Space { data } => Some(ReportNsfwState {
+                target: ReportNsfwTarget::Space,
+                nsfw: data.space.nsfw,
+                locked: data.space.nsfw_locked(),
+            }),
+            Self::Message { data } if !data.is_direct_message => Some(ReportNsfwState {
+                target: ReportNsfwTarget::Channel,
+                nsfw: data.channel_nsfw,
+                locked: data.channel_nsfw_locked,
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn reported_media(&self) -> Option<&ReportedMessage> {
+        match self {
+            Self::Message { data } => data.reported.as_ref(),
+            Self::Post { data } => Some(&data.post),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReportFilters {
     pub status: Option<String>,
@@ -216,6 +370,7 @@ pub fn report_reason_key(reason: &str) -> Option<&'static str> {
         "impersonation" => Some("common:report.reasons.impersonation"),
         "misinformation" => Some("common:report.reasons.misinformation"),
         "copyright" => Some("common:report.reasons.copyright"),
+        "child_safety" => Some("common:report.reasons.child_safety"),
         "other" => Some("common:report.reasons.other"),
         _ => None,
     }
@@ -295,6 +450,70 @@ mod tests {
         let parsed: ReportDetail = serde_json::from_value(detail).expect("space");
         assert!(
             matches!(parsed.content, ReportContent::Space { ref data } if data.space.member_count == 3)
+        );
+    }
+
+    #[test]
+    fn safety_state_follows_the_content() {
+        let mut detail = report_json();
+        detail["content"] = serde_json::json!({
+            "type": "message",
+            "data": {
+                "context": [],
+                "reported": {
+                    "id": "20",
+                    "createdAt": "2025-01-01T00:00:00.000Z",
+                    "attachments": [
+                        { "id": "1", "filename": "a.png", "contentType": "image/png", "url": "https://cdn/a.png" },
+                        { "id": "2", "filename": "b.png", "contentType": "image/png", "url": "https://cdn/b.png", "nsfwStatus": "removed" }
+                    ],
+                    "embeds": [{ "type": "link", "url": "https://example.com" }, { "type": "post" }]
+                },
+                "isDirectMessage": false,
+                "channelNsfw": true,
+                "channelNsfwLocked": true,
+            },
+        });
+        let parsed: ReportDetail = serde_json::from_value(detail.clone()).expect("message");
+        let state = parsed.content.nsfw_state().expect("state");
+        assert_eq!(state.target, ReportNsfwTarget::Channel);
+        assert_eq!(state.status_key(), "staff:report.safety.markedLocked");
+        let media = parsed.content.reported_media().expect("media");
+        assert_eq!(
+            media
+                .attachments
+                .iter()
+                .filter(|attachment| attachment.is_removable())
+                .count(),
+            1
+        );
+        assert_eq!(
+            media
+                .embeds
+                .iter()
+                .filter(|embed| embed.is_removable())
+                .count(),
+            1
+        );
+
+        detail["content"]["data"]["isDirectMessage"] = true.into();
+        let parsed: ReportDetail = serde_json::from_value(detail.clone()).expect("dm");
+        assert!(parsed.content.nsfw_state().is_none());
+
+        detail["content"] = serde_json::json!({
+            "type": "space",
+            "data": { "space": { "id": "5", "name": "Space", "nsfw": true, "flags": "256" } },
+        });
+        let parsed: ReportDetail = serde_json::from_value(detail).expect("space");
+        let state = parsed.content.nsfw_state().expect("space state");
+        assert!(state.nsfw && state.locked);
+        assert_eq!(
+            ReportMediaRemoval::Embed {
+                index: 0,
+                url: "u".into()
+            }
+            .body(),
+            serde_json::json!({ "embedIndex": 0, "embedUrl": "u" })
         );
     }
 

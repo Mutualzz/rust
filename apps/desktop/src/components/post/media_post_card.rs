@@ -17,6 +17,9 @@ use mutualzz_ui_core::{
 };
 
 use crate::components::icon_button;
+use crate::components::message::nsfw_media_blur::{
+    NsfwBlurProps, nsfw_blur_revealed, nsfw_media_blur,
+};
 use crate::components::post::post_card::{
     PostCardProps, card_paper, post_feed_actions, post_feed_header, post_hashtags, post_markdown,
     post_stickers,
@@ -140,14 +143,45 @@ fn video_slide(attachment: &Attachment, volume: f32) -> AnyElement {
         .into_any_element()
 }
 
-fn media_slide(attachment: &Attachment, volume: f32) -> AnyElement {
-    if is_video(attachment) {
-        return video_slide(attachment, volume);
+fn blur_key(attachment: &Attachment) -> String {
+    format!("post-media-{}", attachment.id)
+}
+
+fn media_covered(attachment: &Attachment, nsfw: bool, window: &mut Window, cx: &mut App) -> bool {
+    nsfw && !nsfw_blur_revealed(&blur_key(attachment), window, cx)
+}
+
+fn media_slide(
+    attachment: &Attachment,
+    volume: f32,
+    nsfw: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let covered = media_covered(attachment, nsfw, window, cx);
+    let slide = if is_video(attachment) && covered {
+        div().size_full().into_any_element()
+    } else if is_video(attachment) {
+        video_slide(attachment, volume)
+    } else {
+        img(attachment.url.clone())
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element()
+    };
+    if !nsfw {
+        return slide;
     }
-    img(attachment.url.clone())
-        .size_full()
-        .object_fit(ObjectFit::Cover)
-        .into_any_element()
+    nsfw_media_blur(
+        NsfwBlurProps {
+            border_radius: 0.0,
+            fill: true,
+            ..NsfwBlurProps::new(blur_key(attachment))
+        },
+        slide,
+        window,
+        cx,
+    )
 }
 
 fn volume_popover(
@@ -322,6 +356,7 @@ pub fn media_post_card(
     let active_video_key = media
         .get(active)
         .filter(|attachment| is_video(attachment))
+        .filter(|attachment| !media_covered(attachment, post.nsfw, window, cx))
         .map(video_embed_key);
     let has_video = media.iter().any(is_video);
     let dots = (media.len() > 1).then(|| {
@@ -411,11 +446,9 @@ pub fn media_post_card(
                         .rounded(px(MEDIA_RADIUS))
                         .overflow_hidden()
                         .bg(background)
-                        .children(
-                            media
-                                .get(active)
-                                .map(|attachment| media_slide(attachment, state.volume)),
-                        )
+                        .children(media.get(active).map(|attachment| {
+                            media_slide(attachment, state.volume, post.nsfw, window, cx)
+                        }))
                         .children(dots)
                         .children(volume),
                 )

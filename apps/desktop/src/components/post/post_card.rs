@@ -42,8 +42,8 @@ const TOOLBAR_ELEVATION_EMBOSSED: i8 = 4;
 const TOOLBAR_FADE: Duration = Duration::from_millis(150);
 const PILL_HEIGHT: f32 = 28.0;
 const PILL_RADIUS: f32 = 8.0;
-const PILL_PADDING_X: f32 = 8.0;
-const PILL_GAP: f32 = 6.0;
+const PILL_PADDING_X: f32 = 2.0;
+const PILL_GAP: f32 = 1.5;
 const PILL_ICON_SIZE: f32 = 16.0;
 const PILL_BORDER_ALPHA: u8 = 24;
 const PILL_ACTIVE_ALPHA: u8 = 18;
@@ -141,6 +141,7 @@ fn post_toolbar(props: &PostCardProps, cx: &App) -> AnyElement {
     let actions = PostActions::new(
         post,
         props.account_id,
+        crate::stores::client_state_store::nsfw_enabled(cx),
         props.rest,
         props.handlers.report.clone(),
     );
@@ -325,9 +326,9 @@ fn action_pill(
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(PILL_GAP))
+            .gap(theme_spacing(PILL_GAP))
             .h(px(PILL_HEIGHT))
-            .px(px(PILL_PADDING_X))
+            .px(theme_spacing(PILL_PADDING_X))
             .rounded(px(PILL_RADIUS))
             .border_1()
             .border_color(border)
@@ -354,7 +355,6 @@ fn action_pill(
                 div()
                     .typography(TypographyLevel::BodySm)
                     .line_height(relative(1.0))
-                    .text_color(text_color)
                     .child(count.to_string())
             })),
     )
@@ -605,6 +605,7 @@ pub fn post_card(props: PostCardProps, window: &mut Window, cx: &mut App) -> Any
                     favorite_gifs: &preferences.favorite_gifs,
                     on_toggle_favorite: props.handlers.toggle_favorite_gif.clone(),
                     compact: false,
+                    nsfw_blur: false,
                 },
                 window,
                 cx,
@@ -618,6 +619,7 @@ pub fn post_card(props: PostCardProps, window: &mut Window, cx: &mut App) -> Any
             message_attachment(
                 attachment,
                 preferences.reveal_all_spoilers || props.revealed.contains(&attachment.id),
+                post.nsfw,
                 props.handlers.attachments.clone(),
                 window,
                 cx,

@@ -17,6 +17,9 @@ use serde::Deserialize;
 
 use crate::components::icon_button;
 use crate::components::message::message_embed_spoiler::{EmbedSpoiler, message_embed_spoiler};
+use crate::components::message::nsfw_media_blur::{
+    NsfwBlurProps, nsfw_blur_revealed, nsfw_media_blur,
+};
 use crate::components::paper::{self, paper};
 use crate::components::tooltip;
 use crate::stores::web_embed_store::{self, WebEmbedPlacement};
@@ -31,6 +34,7 @@ const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const TYPE_ICON_BOX: f32 = 36.0;
 const TYPE_ICON_SIZE: f32 = 18.0;
 const TYPE_BACKGROUND_ALPHA: f32 = 80.0 / 255.0;
+const CHECKING_ICON_SIZE: f32 = 12.0;
 const VIEWER_WIDTH_RATIO: f32 = 0.9;
 const VIEWER_HEIGHT_RATIO: f32 = 0.8;
 const VIEWER_RADIUS: f32 = 8.0;
@@ -797,15 +801,172 @@ fn video_player(
         .into_any_element()
 }
 
+fn safety_placeholder(attachment: &Attachment, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let removed = attachment.nsfw_status() == Some("removed");
+    let under_review = attachment.nsfw_status() == Some("review");
+    let color = if removed {
+        theme.colors.danger
+    } else {
+        theme.colors.neutral
+    };
+    let muted = theme.typography.colors.muted;
+    let title = if removed {
+        t("chat:safetyFilter.removed")
+    } else if under_review {
+        t("chat:safetyFilter.underReview")
+    } else {
+        t("chat:safetyFilter.checking")
+    };
+    let subtitle = if under_review {
+        t("chat:safetyFilter.underReviewHidden")
+    } else {
+        attachment.filename.clone()
+    };
+    paper(
+        PaperProps {
+            elevation: crate::components::paper::embossed(CARD_ELEVATION_EMBOSSED, CARD_ELEVATION),
+            ..paper::default_props()
+        },
+        cx,
+    )
+    .flex_row()
+    .items_center()
+    .gap(theme_spacing(1.75))
+    .p(theme_spacing(1.25))
+    .rounded(px(CARD_RADIUS))
+    .max_w(px(CARD_MAX_WIDTH))
+    .child(
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(TYPE_ICON_BOX))
+            .rounded(px(CARD_RADIUS))
+            .bg(Hsla {
+                a: TYPE_BACKGROUND_ALPHA,
+                ..color
+            })
+            .child(
+                Icon::new(if removed {
+                    IconName::ShieldWarning
+                } else {
+                    IconName::HourglassMedium
+                })
+                .weight(Weight::Fill)
+                .size(px(TYPE_ICON_SIZE))
+                .color(color),
+            ),
+    )
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .typography(TypographyLevel::BodySm)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(title),
+            )
+            .child(
+                div()
+                    .typography(TypographyLevel::BodyXs)
+                    .text_color(muted)
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(subtitle),
+            ),
+    )
+    .into_any_element()
+}
+
+fn checking_own_notice(cx: &App) -> AnyElement {
+    let muted = cx.theme().typography.colors.muted;
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(theme_spacing(0.5))
+        .child(
+            Icon::new(IconName::HourglassMedium)
+                .weight(Weight::Fill)
+                .size(px(CHECKING_ICON_SIZE))
+                .color(cx.theme().typography.colors.primary),
+        )
+        .child(
+            div()
+                .typography(TypographyLevel::BodyXs)
+                .text_color(muted)
+                .child(t("chat:safetyFilter.checkingOwn")),
+        )
+        .into_any_element()
+}
+
 pub fn message_attachment(
     attachment: &Attachment,
     revealed: bool,
+    nsfw_blur: bool,
+    handlers: AttachmentHandlers,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let status = attachment.nsfw_status();
+    if status == Some("removed") || (status.is_some() && attachment.url.is_empty()) {
+        return safety_placeholder(attachment, cx);
+    }
+    let nsfw_key = format!("nsfw-{}", attachment.id);
+    let review_key = format!("review-{}", attachment.id);
+    let nsfw_covered = nsfw_blur && !nsfw_blur_revealed(&nsfw_key, window, cx);
+    let review_covered = status == Some("review") && !nsfw_blur_revealed(&review_key, window, cx);
+    let content = attachment_content(
+        attachment,
+        revealed,
+        !nsfw_covered && !review_covered,
+        handlers,
+        window,
+        cx,
+    );
+    let content = match status {
+        Some("review") => nsfw_media_blur(
+            NsfwBlurProps {
+                label: Some(t("chat:safetyFilter.underReview").into()),
+                label_color: mutualzz_ui_core::Color::Warning,
+                ..NsfwBlurProps::new(review_key)
+            },
+            content,
+            window,
+            cx,
+        ),
+        Some(_) => div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(theme_spacing(0.5))
+            .child(content)
+            .child(checking_own_notice(cx))
+            .into_any_element(),
+        None => content,
+    };
+    if !nsfw_blur {
+        return content;
+    }
+    nsfw_media_blur(NsfwBlurProps::new(nsfw_key), content, window, cx)
+}
+
+fn attachment_content(
+    attachment: &Attachment,
+    revealed: bool,
+    show_media: bool,
     handlers: AttachmentHandlers,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     if attachment.content_type.starts_with("video/") {
-        let show_video = !attachment.spoiler || revealed;
+        let show_video = (!attachment.spoiler || revealed) && show_media;
         let player = video_player(attachment, show_video, window, cx);
         let reveal_attachment = attachment.clone();
         let on_reveal = handlers.on_reveal.clone();
@@ -1027,6 +1188,8 @@ mod tests {
             width,
             height,
             spoiler: false,
+            nsfw: None,
+            nsfw_status: None,
         }
     }
 

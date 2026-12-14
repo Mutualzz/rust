@@ -1,9 +1,13 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, prelude::*};
+use gpui::{AnyElement, App, Window, div, prelude::*};
 use mutualzz_client::{PRIVACY_OPTIONS, PrivacyPreferences};
 use mutualzz_protocol::{MessagePreferencesPatch, PrivacyPreferencesPatch, User};
+use mutualzz_ui::{Button, ButtonProps, StyledTypography};
+use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, theme_spacing};
+
+use crate::components::modals::confirm_dialog::{ConfirmDialogProps, confirm_dialog};
 
 use crate::components::user_settings::pages::app::app_appearance_settings::{
     AppearanceAction, AppearanceHandler, appearance_toggle,
@@ -16,6 +20,10 @@ pub enum PrivacyAction {
     Patch(PrivacyPreferencesPatch),
     PatchMessages(MessagePreferencesPatch),
     Unblock(String),
+    SetNsfw(bool),
+    CloseNsfwConfirm,
+    StartAgeVerification,
+    CheckAgeVerification,
 }
 
 pub type PrivacyHandler = Rc<dyn Fn(PrivacyAction, &mut App)>;
@@ -32,6 +40,10 @@ pub struct PrivacyValues {
     pub preferences: PrivacyPreferences,
     pub send_typing_indicators: bool,
     pub blocked: Vec<BlockedUser>,
+    pub nsfw_enabled: bool,
+    pub age_verification_pending: bool,
+    pub age_verification_checking: bool,
+    pub nsfw_confirm: Option<bool>,
 }
 
 pub struct PrivacyProps {
@@ -55,13 +67,92 @@ pub(crate) fn option_labels() -> Vec<(&'static str, String)> {
         .collect()
 }
 
-pub fn app_privacy_settings(props: PrivacyProps, cx: &App) -> AnyElement {
+fn nsfw_section(values: &PrivacyValues, on_action: &PrivacyHandler, cx: &App) -> AnyElement {
+    let toggle_action = on_action.clone();
+    let mut rows = vec![
+        settings_toggle_row(
+            "privacy-nsfw",
+            &t("settings:privacy.nsfw"),
+            Some(&t("settings:privacy.nsfwDescription")),
+            values.nsfw_enabled,
+            move |checked, _window, cx| toggle_action(PrivacyAction::SetNsfw(checked), cx),
+            cx,
+        )
+        .into_any_element(),
+    ];
+    if values.age_verification_pending {
+        let check_action = on_action.clone();
+        rows.push(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(2.0))
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodyMd)
+                        .child(t("settings:privacy.nsfwVerifying")),
+                )
+                .child(
+                    Button::new(
+                        "privacy-nsfw-check-again",
+                        t("settings:privacy.nsfwCheckAgain"),
+                        ButtonProps {
+                            color: Color::Neutral.into(),
+                            size: SizeValue::Size(Size::Sm),
+                            loading: values.age_verification_checking,
+                            ..ButtonProps::default()
+                        },
+                    )
+                    .on_click(move |_event, _window, cx| {
+                        check_action(PrivacyAction::CheckAgeVerification, cx)
+                    }),
+                )
+                .into_any_element(),
+        );
+    }
+    settings_section("", rows, cx).into_any_element()
+}
+
+fn nsfw_confirm(
+    pending: bool,
+    on_action: &PrivacyHandler,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let close_action = on_action.clone();
+    let confirm_action = on_action.clone();
+    confirm_dialog(
+        ConfirmDialogProps {
+            id: "nsfw-verification",
+            title: t("settings:privacy.nsfwConfirmTitle").into(),
+            body: t("settings:privacy.nsfwConfirmBody").into(),
+            confirm_label: t("settings:privacy.nsfwConfirmStart").into(),
+            cancel_label: t("common:cancel").into(),
+            pending,
+            body_opacity: 1.0,
+            on_close: Rc::new(move |_window, cx| close_action(PrivacyAction::CloseNsfwConfirm, cx)),
+            on_confirm: Rc::new(move |_window, cx| {
+                confirm_action(PrivacyAction::StartAgeVerification, cx)
+            }),
+        },
+        window,
+        cx,
+    )
+    .into_any_element()
+}
+
+pub fn app_privacy_settings(props: PrivacyProps, window: &Window, cx: &App) -> AnyElement {
     let PrivacyProps {
         values,
         dont_show_link_warning,
         on_action,
         on_appearance_action,
     } = props;
+    let nsfw = nsfw_section(&values, &on_action, cx);
+    let confirm = values
+        .nsfw_confirm
+        .map(|pending| nsfw_confirm(pending, &on_action, window, cx));
     let preferences = values.preferences;
     let labels = option_labels();
     let options: Vec<(&str, &str)> = labels
@@ -136,5 +227,12 @@ pub fn app_privacy_settings(props: PrivacyProps, cx: &App) -> AnyElement {
             cx,
         ),
     ];
-    settings_section("", privacy_rows, cx).into_any_element()
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme_spacing(7.5))
+        .child(nsfw)
+        .child(settings_section("", privacy_rows, cx))
+        .children(confirm)
+        .into_any_element()
 }

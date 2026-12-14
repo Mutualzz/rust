@@ -186,6 +186,7 @@ pub fn scheduled_post_card(
                     favorite_gifs: &preferences.favorite_gifs,
                     on_toggle_favorite: handlers.on_toggle_favorite.clone(),
                     compact: false,
+                    nsfw_blur: false,
                 },
                 window,
                 cx,
@@ -199,6 +200,7 @@ pub fn scheduled_post_card(
             message_attachment(
                 attachment,
                 preferences.reveal_all_spoilers || handlers.revealed.contains(&attachment.id),
+                post.nsfw,
                 handlers.attachments.clone(),
                 window,
                 cx,

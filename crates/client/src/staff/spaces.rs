@@ -1,6 +1,7 @@
 use mutualzz_protocol::{
-    BitfieldValue, SPACE_FLAG_ARCHIVED, SPACE_FLAG_LOCKDOWN, SPACE_FLAG_LOCKED, SPACE_FLAG_NSFW,
-    SPACE_FLAG_OFFICIAL, SPACE_FLAG_PARTNERED, SPACE_FLAG_VERIFIED, Space,
+    BitfieldValue, SPACE_FLAG_ARCHIVED, SPACE_FLAG_DISCOVERABLE, SPACE_FLAG_LOCKDOWN,
+    SPACE_FLAG_LOCKED, SPACE_FLAG_NSFW, SPACE_FLAG_NSFW_LOCKED, SPACE_FLAG_OFFICIAL,
+    SPACE_FLAG_PARTNERED, SPACE_FLAG_VERIFIED, Space,
 };
 use serde::Deserialize;
 
@@ -8,7 +9,7 @@ use super::{ANY_FLAG, StaffPerson};
 
 pub const VANITY_MAX_LENGTH: usize = 32;
 
-pub const SPACE_FLAGS: [(&str, u64); 7] = [
+pub const SPACE_FLAGS: [(&str, u64); 9] = [
     ("Verified", SPACE_FLAG_VERIFIED),
     ("Official", SPACE_FLAG_OFFICIAL),
     ("Archived", SPACE_FLAG_ARCHIVED),
@@ -16,12 +17,15 @@ pub const SPACE_FLAGS: [(&str, u64); 7] = [
     ("Nsfw", SPACE_FLAG_NSFW),
     ("Lockdown", SPACE_FLAG_LOCKDOWN),
     ("Partnered", SPACE_FLAG_PARTNERED),
+    ("Discoverable", SPACE_FLAG_DISCOVERABLE),
+    ("NsfwLocked", SPACE_FLAG_NSFW_LOCKED),
 ];
 
-pub const STAFF_TOGGLEABLE_SPACE_FLAGS: [(&str, u64); 3] = [
+pub const STAFF_TOGGLEABLE_SPACE_FLAGS: [(&str, u64); 4] = [
     ("Verified", SPACE_FLAG_VERIFIED),
     ("Official", SPACE_FLAG_OFFICIAL),
     ("Partnered", SPACE_FLAG_PARTNERED),
+    ("Discoverable", SPACE_FLAG_DISCOVERABLE),
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -86,6 +90,14 @@ impl StaffSpacesPage {
 #[serde(rename_all = "camelCase")]
 pub struct StaffSpaceFlags {
     pub space_id: String,
+    pub flags: BitfieldValue,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffSpaceNsfw {
+    pub space_id: String,
+    pub nsfw: bool,
     pub flags: BitfieldValue,
 }
 

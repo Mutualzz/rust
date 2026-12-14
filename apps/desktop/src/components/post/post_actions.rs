@@ -15,6 +15,8 @@ pub struct PostActions {
     pub content: Option<String>,
     pub can_delete: bool,
     pub can_report: bool,
+    pub can_toggle_nsfw: bool,
+    pub is_nsfw: bool,
     pub rest: RestClient,
     pub report: PostAction,
 }
@@ -23,6 +25,7 @@ impl PostActions {
     pub fn new(
         post: &Post,
         account_id: Option<&str>,
+        nsfw_enabled: bool,
         rest: &RestClient,
         report: PostAction,
     ) -> Self {
@@ -32,6 +35,8 @@ impl PostActions {
             content: post.content.clone().filter(|content| !content.is_empty()),
             can_delete: is_own_post,
             can_report: !is_own_post,
+            can_toggle_nsfw: is_own_post && !post.nsfw_detected && (post.nsfw || nsfw_enabled),
+            is_nsfw: post.nsfw,
             rest: rest.clone(),
             report,
         }
@@ -65,6 +70,10 @@ impl PostActions {
             window,
             cx,
         );
+    }
+
+    pub fn toggle_nsfw(&self, cx: &mut App) {
+        post_store::set_nsfw(&self.post_id, !self.is_nsfw, &self.rest, cx);
     }
 
     pub fn report(&self, window: &mut Window, cx: &mut App) {

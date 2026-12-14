@@ -521,12 +521,14 @@ mod tests {
             flags: None,
             vanity_code: None,
             vanity_channel_id: None,
+            nsfw: None,
             roles: Some(vec![
                 role("1", 99),
                 role("10", 2),
                 role("20", 5),
                 role("30", 5),
             ]),
+            ..Default::default()
         };
         let highest = highest_role(&space, ["1", "10", "20", "30"]).unwrap();
         assert_eq!(highest.id, "30");
@@ -548,12 +550,14 @@ mod tests {
             flags: None,
             vanity_code: None,
             vanity_channel_id: None,
+            nsfw: None,
             roles: Some(vec![
                 role("1", 0),
                 role("10", 1),
                 role("20", 5),
                 role("30", 5),
             ]),
+            ..Default::default()
         }
     }
 

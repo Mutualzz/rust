@@ -7,3 +7,4 @@ pub mod message_quick_reactions;
 pub mod message_reaction_emoji;
 pub mod message_reactions;
 pub mod message_sticker;
+pub mod nsfw_media_blur;

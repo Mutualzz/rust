@@ -34,7 +34,7 @@ use crate::components::skeletons::post_skeleton::post_list_skeleton;
 use crate::stores::post_store;
 
 pub const FEED_COLUMN_MAX_WIDTH: f32 = 600.0;
-const CARD_GAP: f32 = 12.0;
+const CARD_GAP: f32 = 3.0;
 const DEFAULT_VOLUME: f32 = 0.0;
 const VOLUME_REOPEN_GUARD: Duration = Duration::from_millis(200);
 const END_REACHED_THRESHOLD: f32 = 1200.0;
@@ -166,7 +166,14 @@ impl PostList {
                     list.open_report("post", post_id, &t("chat:feed.report.thisPost"), cx)
                 });
             });
-        let actions = PostActions::new(&post, account_id.as_deref(), &self.rest, report);
+        let nsfw_enabled = self.client_state.read(cx).nsfw_enabled;
+        let actions = PostActions::new(
+            &post,
+            account_id.as_deref(),
+            nsfw_enabled,
+            &self.rest,
+            report,
+        );
         let entries = post_context_menu(actions);
         self.context_menu.update(cx, |menu, cx| {
             menu.show(position, message_menu_elevation(), entries, window, cx);
@@ -379,7 +386,7 @@ fn column_item(child: AnyElement, bottom_padding: f32) -> AnyElement {
             div()
                 .w_full()
                 .max_w(px(FEED_COLUMN_MAX_WIDTH))
-                .pb(px(bottom_padding))
+                .pb(theme_spacing(bottom_padding))
                 .child(child),
         )
         .into_any_element()

@@ -694,6 +694,7 @@ impl PostComments {
                         favorite_gifs: &preferences.favorite_gifs,
                         on_toggle_favorite: on_toggle_favorite.clone(),
                         compact: true,
+                        nsfw_blur: false,
                     },
                     window,
                     cx,
