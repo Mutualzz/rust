@@ -1702,7 +1702,10 @@ impl ChatView {
                     "space_flag_granted"
                     | "space_flag_revoked"
                     | "space_vanity_changed"
-                    | "space_partner_rejected" => {
+                    | "space_partner_rejected"
+                    | "space_discovery_approved"
+                    | "space_discovery_rejected"
+                    | "space_discovery_delisted" => {
                         let space_id = notification
                             .data
                             .get("spaceId")
@@ -1730,6 +1733,19 @@ impl ChatView {
                             }),
                         )
                     }
+                    "space_discovery_application" => (
+                        NotificationLeading::Icon(IconName::Compass),
+                        mutualzz_client::inbox::space_notification_text(&notification),
+                        Some(self.inbox_action(cx, |chat, window, cx| {
+                            chat.navigate(
+                                mutualzz_client::navigation::AppRoute::Staff(
+                                    mutualzz_client::staff::StaffPage::Discovery,
+                                ),
+                                window,
+                                cx,
+                            )
+                        })),
+                    ),
                     "theme_font_removed" => (
                         NotificationLeading::Icon(IconName::TextAa),
                         mutualzz_client::inbox::theme_font_removed_text(&notification),
@@ -1740,6 +1756,42 @@ impl ChatView {
                         mutualzz_client::inbox::cosmetic_removed_text(&notification),
                         None,
                     ),
+                    notification_type
+                        if mutualzz_client::inbox::is_safety_notification(notification_type) =>
+                    {
+                        let on_open = if notification_type == "safety_staff_alert" {
+                            Some(self.inbox_action(cx, move |chat, window, cx| {
+                                chat.navigate(
+                                    mutualzz_client::navigation::AppRoute::Staff(
+                                        mutualzz_client::staff::StaffPage::SafetyReview,
+                                    ),
+                                    window,
+                                    cx,
+                                )
+                            }))
+                        } else {
+                            jump(self, cx)
+                        };
+                        (
+                            NotificationLeading::Icon(IconName::ShieldWarning),
+                            mutualzz_client::inbox::safety_notification_text(&notification),
+                            on_open,
+                        )
+                    }
+                    "child_safety_alert" => {
+                        let page = mutualzz_client::inbox::child_safety_alert_page(&notification);
+                        (
+                            NotificationLeading::Icon(IconName::ShieldWarning),
+                            mutualzz_client::inbox::child_safety_alert_text(&notification),
+                            Some(self.inbox_action(cx, move |chat, window, cx| {
+                                chat.navigate(
+                                    mutualzz_client::navigation::AppRoute::Staff(page.clone()),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                        )
+                    }
                     _ => return None,
                 };
                 Some(NotificationRow {
@@ -1753,6 +1805,97 @@ impl ChatView {
                 })
             })
             .collect()
+    }
+
+    pub(super) fn inbox_desktop_notification(
+        &self,
+        notification: &mutualzz_protocol::InboxNotification,
+        cx: &gpui::App,
+    ) -> Option<crate::stores::desktop_notification_store::DesktopNotification> {
+        if self.state.read(cx).is_do_not_disturb() {
+            return None;
+        }
+        let location = notification
+            .channel_id
+            .as_deref()
+            .map(|channel_id| self.channel_location_label(channel_id, cx))
+            .unwrap_or_default();
+        let for_you = || t("common:notifications.forYou");
+        let (title, body) = match notification.notification_type.as_str() {
+            "reminder" => (
+                t("common:notifications.reminders"),
+                t_args(
+                    "common:notifications.reminderEntry",
+                    &[("location", &location)],
+                ),
+            ),
+            "scheduled_failed" => (
+                t("common:notifications.scheduled"),
+                t_args(
+                    "common:notifications.scheduledFailedEntry",
+                    &[
+                        ("location", &location),
+                        (
+                            "reason",
+                            &notification.data.get("reason").cloned().unwrap_or_default(),
+                        ),
+                    ],
+                ),
+            ),
+            "friend_accepted" => {
+                let actor = notification
+                    .actor_id
+                    .as_deref()
+                    .and_then(|actor_id| self.state.read(cx).users.get(actor_id).cloned())?;
+                (
+                    for_you(),
+                    t_args(
+                        "common:notifications.acceptedFriend",
+                        &[("name", &actor.display_name())],
+                    ),
+                )
+            }
+            "space_flag_granted"
+            | "space_flag_revoked"
+            | "space_vanity_changed"
+            | "space_partner_rejected"
+            | "space_discovery_approved"
+            | "space_discovery_rejected"
+            | "space_discovery_delisted"
+            | "space_discovery_application" => (
+                for_you(),
+                mutualzz_client::inbox::space_notification_text(notification),
+            ),
+            "theme_font_removed" => (
+                for_you(),
+                mutualzz_client::inbox::theme_font_removed_text(notification),
+            ),
+            "cosmetic_removed" => (
+                for_you(),
+                mutualzz_client::inbox::cosmetic_removed_text(notification),
+            ),
+            "child_safety_alert" => (
+                for_you(),
+                mutualzz_client::inbox::child_safety_alert_text(notification),
+            ),
+            notification_type
+                if mutualzz_client::inbox::is_safety_notification(notification_type) =>
+            {
+                (
+                    for_you(),
+                    mutualzz_client::inbox::safety_notification_text(notification),
+                )
+            }
+            _ => return None,
+        };
+        Some(
+            crate::stores::desktop_notification_store::DesktopNotification {
+                title,
+                body,
+                channel_id: notification.channel_id.clone(),
+                message_id: notification.message_id.clone(),
+            },
+        )
     }
 
     fn channel_location_label(&self, channel_id: &str, cx: &gpui::App) -> String {

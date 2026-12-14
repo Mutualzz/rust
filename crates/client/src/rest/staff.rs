@@ -5,10 +5,12 @@ use serde::de::DeserializeOwned;
 
 use super::{Changelog, RestClient, ensure_success, read_json, rest_failure};
 use crate::staff::{
-    Appeal, CHANGELOG_PAGE_LIMIT, ChangelogDraft, DeleteMode, DeleteOutcome, Report, ReportDetail,
-    ReportFilters, STAFF_PAGE_LIMIT, StaffAction, StaffNote, StaffSession, StaffTicketFilter,
-    StaffTicketUpdate, StaffUser, SupportTicket, SupportTicketDetail, TakedownOutcome,
-    USER_SEARCH_PAGE_LIMIT, UserSearchKey, WarnOutcome,
+    Appeal, CHANGELOG_PAGE_LIMIT, CHILD_SAFETY_PAGE_LIMIT, ChangelogDraft, ChildSafetyIncident,
+    ChildSafetyIncidentDetail, DeleteMode, DeleteOutcome, LINK_SIGNAL_PAGE_LIMIT, LinkSignal,
+    Report, ReportDetail, ReportFilters, ReportMediaRemoval, SAFETY_REVIEW_PAGE_LIMIT,
+    STAFF_PAGE_LIMIT, SafetyReviewDecision, SafetyReviewItem, StaffAction, StaffNote, StaffSession,
+    StaffSpaceNsfw, StaffTicketFilter, StaffTicketUpdate, StaffUser, SupportTicket,
+    SupportTicketDetail, TakedownOutcome, USER_SEARCH_PAGE_LIMIT, UserSearchKey, WarnOutcome,
 };
 use crate::support::SUPPORT_PAGE_LIMIT;
 
@@ -425,6 +427,174 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn staff_child_safety_incidents(
+        &self,
+        status: Option<&str>,
+        before: Option<&str>,
+    ) -> Result<Vec<ChildSafetyIncident>> {
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if let Some(status) = status {
+            params.push(("status", status.to_owned()));
+        }
+        if let Some(before) = before {
+            params.push(("before", before.to_owned()));
+        }
+        params.push(("limit", CHILD_SAFETY_PAGE_LIMIT.to_string()));
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/staff/child-safety", self.base_url),
+            params,
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_safety_review(
+        &self,
+        status: &str,
+        before: Option<&str>,
+    ) -> Result<Vec<SafetyReviewItem>> {
+        let mut params: Vec<(&str, String)> = vec![("status", status.to_owned())];
+        if let Some(before) = before {
+            params.push(("before", before.to_owned()));
+        }
+        params.push(("limit", SAFETY_REVIEW_PAGE_LIMIT.to_string()));
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/staff/safety-review", self.base_url),
+            params,
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_safety_review_media(&self, scan_id: &str) -> Result<Vec<u8>> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/staff/safety-review/{scan_id}/media",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(rest_failure(response).await);
+        }
+        Ok(response.bytes().await?.to_vec())
+    }
+
+    pub async fn staff_safety_review_decide(
+        &self,
+        scan_id: &str,
+        decision: SafetyReviewDecision,
+    ) -> Result<SafetyReviewItem> {
+        let response = self
+            .http
+            .post(format!(
+                "{}/staff/safety-review/{scan_id}/{}",
+                self.base_url,
+                decision.path()
+            ))
+            .json(&serde_json::json!({}))
+            .send()
+            .await?;
+        read_json_with_fields(response).await
+    }
+
+    pub async fn staff_child_safety_incident(
+        &self,
+        incident_id: &str,
+    ) -> Result<ChildSafetyIncidentDetail> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/staff/child-safety/{incident_id}",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_child_safety_legal_hold(
+        &self,
+        incident_id: &str,
+        legal_hold: bool,
+        reason: &str,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .put(format!(
+                "{}/staff/child-safety/{incident_id}/legal-hold",
+                self.base_url
+            ))
+            .json(&serde_json::json!({ "legalHold": legal_hold, "reason": reason }))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_link_signals(
+        &self,
+        subject_type: &str,
+        offset: usize,
+    ) -> Result<Vec<LinkSignal>> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/staff/child-safety/link-signals", self.base_url),
+            [
+                ("type", subject_type.to_owned()),
+                ("offset", offset.to_string()),
+                ("limit", LINK_SIGNAL_PAGE_LIMIT.to_string()),
+            ],
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_link_signal(
+        &self,
+        subject_type: &str,
+        subject_id: &str,
+    ) -> Result<Option<LinkSignal>> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/staff/child-safety/link-signals/{subject_type}/{subject_id}",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_link_signal_review(
+        &self,
+        subject_type: &str,
+        subject_id: &str,
+    ) -> Result<LinkSignal> {
+        let response = self
+            .http
+            .put(format!(
+                "{}/staff/child-safety/link-signals/{subject_type}/{subject_id}/review",
+                self.base_url
+            ))
+            .json(&serde_json::json!({}))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn staff_child_safety_retry(&self, incident_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .post(format!(
+                "{}/staff/child-safety/{incident_id}/retry",
+                self.base_url
+            ))
+            .json(&serde_json::json!({}))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
     pub async fn staff_report(&self, report_id: &str) -> Result<ReportDetail> {
         let response = self
             .http
@@ -468,6 +638,53 @@ impl RestClient {
             .send()
             .await?;
         ensure_success(response).await
+    }
+
+    pub async fn staff_report_set_nsfw(
+        &self,
+        report_id: &str,
+        nsfw: bool,
+        locked: bool,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/staff/reports/{report_id}/nsfw", self.base_url))
+            .json(&serde_json::json!({ "nsfw": nsfw, "locked": locked }))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_report_remove_media(
+        &self,
+        report_id: &str,
+        removal: &ReportMediaRemoval,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!(
+                "{}/staff/reports/{report_id}/remove-media",
+                self.base_url
+            ))
+            .json(&removal.body())
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_set_space_nsfw(
+        &self,
+        space_id: &str,
+        nsfw: bool,
+        locked: bool,
+    ) -> Result<StaffSpaceNsfw> {
+        let response = self
+            .http
+            .put(format!("{}/staff/spaces/{space_id}/nsfw", self.base_url))
+            .json(&serde_json::json!({ "nsfw": nsfw, "locked": locked }))
+            .send()
+            .await?;
+        read_json(response).await
     }
 
     pub fn staff_space_icon_url(&self, space_id: &str, icon: Option<&str>) -> Option<String> {

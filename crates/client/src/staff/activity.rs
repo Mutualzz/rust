@@ -1,6 +1,6 @@
 use mutualzz_i18n::{t, t_args};
 
-use super::{StaffAction, StaffPage};
+use super::{StaffAction, StaffPage, describe_action};
 
 pub const ANY_ACTIVITY_FILTER: &str = "any";
 
@@ -133,6 +133,16 @@ pub fn global_action_target(entry: &StaffAction) -> String {
 pub fn describe_global_action(entry: &StaffAction) -> String {
     let actor = entry.actor.display_name().to_owned();
     let target = global_action_target(entry);
+    if (entry.action.starts_with("nsfw.") || entry.action.starts_with("content.remove_media."))
+        && let Ok(description) = describe_action(&entry.action)
+    {
+        let args: Vec<(&str, &dyn std::fmt::Display)> = description
+            .args
+            .iter()
+            .map(|(name, value)| (*name, value as &dyn std::fmt::Display))
+            .collect();
+        return format!("{actor} {}", t_args(description.key, &args));
+    }
     match global_action_kind(&entry.action) {
         Some(GlobalActionKind::Fixed(key)) => {
             t_args(key, &[("actor", &actor), ("target", &target)])

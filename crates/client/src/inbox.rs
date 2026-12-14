@@ -315,6 +315,99 @@ pub fn cosmetic_removed_text(notification: &InboxNotification) -> String {
     t_args("common:notifications.cosmeticRemoved", &[("name", &name)])
 }
 
+pub fn child_safety_alert_text(notification: &InboxNotification) -> String {
+    let kind = notification.data.get("kind").map(String::as_str);
+    let key = match kind {
+        Some("link_signal") if notification.data.contains_key("userId") => {
+            "common:notifications.childSafetyLinkSignalUser"
+        }
+        Some("link_signal") => "common:notifications.childSafetyLinkSignalSpace",
+        Some("match") if notification.data.contains_key("spaceId") => {
+            "common:notifications.childSafetyMatchSpace"
+        }
+        Some("record_failed") => "common:notifications.childSafetyRecordFailed",
+        Some("ncmec_failed") => "common:notifications.childSafetyNcmecFailed",
+        Some("scanner_down") => "common:notifications.childSafetyScannerDown",
+        Some("report") => "common:notifications.childSafetyReport",
+        _ => "common:notifications.childSafetyMatch",
+    };
+    mutualzz_i18n::t(key)
+}
+
+pub fn child_safety_alert_page(notification: &InboxNotification) -> crate::staff::StaffPage {
+    use crate::staff::StaffPage;
+
+    let value = |key: &str| notification.data.get(key).cloned();
+    if notification.data.get("kind").map(String::as_str) == Some("link_signal") {
+        return match (value("spaceId"), value("userId")) {
+            (Some(space_id), _) => StaffPage::Space(space_id),
+            (None, Some(user_id)) => StaffPage::User(user_id),
+            (None, None) => StaffPage::Home,
+        };
+    }
+    match value("incidentId") {
+        Some(incident_id) => StaffPage::ChildSafetyIncident(incident_id),
+        None => StaffPage::ChildSafety,
+    }
+}
+
+pub const SAFETY_NOTIFICATION_TYPES: [&str; 5] = [
+    "safety_media_removed",
+    "safety_post_marked_nsfw",
+    "safety_media_review",
+    "safety_media_cleared",
+    "safety_staff_alert",
+];
+
+pub fn is_safety_notification(notification_type: &str) -> bool {
+    SAFETY_NOTIFICATION_TYPES.contains(&notification_type)
+}
+
+pub fn safety_notification_text(notification: &InboxNotification) -> String {
+    let data = &notification.data;
+    let name = data
+        .get("filename")
+        .filter(|filename| !filename.is_empty())
+        .cloned()
+        .unwrap_or_else(|| mutualzz_i18n::t("common:notifications.safetyUnnamedUpload"));
+    let after_review = data.get("afterReview").map(String::as_str) == Some("true");
+    match notification.notification_type.as_str() {
+        "safety_media_removed" => t_args(
+            if after_review {
+                "common:notifications.safetyMediaRemovedReview"
+            } else {
+                "common:notifications.safetyMediaRemoved"
+            },
+            &[("name", &name)],
+        ),
+        "safety_post_marked_nsfw" => mutualzz_i18n::t(if after_review {
+            "common:notifications.safetyPostMarkedNsfwReview"
+        } else {
+            "common:notifications.safetyPostMarkedNsfw"
+        }),
+        "safety_media_review" => {
+            t_args("common:notifications.safetyMediaReview", &[("name", &name)])
+        }
+        "safety_media_cleared" => {
+            let target_type = data.get("targetType").map(String::as_str);
+            if matches!(target_type, Some("message_attachment" | "post_attachment")) {
+                t_args(
+                    "common:notifications.safetyMediaClearedAttachment",
+                    &[("name", &name)],
+                )
+            } else {
+                mutualzz_i18n::t("common:notifications.safetyMediaClearedUpload")
+            }
+        }
+        "safety_staff_alert" => mutualzz_i18n::t(match data.get("kind").map(String::as_str) {
+            Some("failed") => "common:notifications.safetyStaffFailed",
+            Some("scanner_down") => "common:notifications.safetyStaffScannerDown",
+            _ => "common:notifications.safetyStaffRemoved",
+        }),
+        _ => String::new(),
+    }
+}
+
 pub fn space_notification_text(notification: &InboxNotification) -> String {
     let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
     let space = field("spaceName");
@@ -331,6 +424,32 @@ pub fn space_notification_text(notification: &InboxNotification) -> String {
         ),
         "space_partner_rejected" => t_args(
             "common:notifications.spacePartnerRejected",
+            &[("space", &space)],
+        ),
+        "space_discovery_approved" => t_args(
+            "common:notifications.spaceDiscoveryApproved",
+            &[("space", &space)],
+        ),
+        "space_discovery_rejected" => {
+            let reason = field("reason");
+            if reason.is_empty() {
+                t_args(
+                    "common:notifications.spaceDiscoveryRejected",
+                    &[("space", &space)],
+                )
+            } else {
+                t_args(
+                    "common:notifications.spaceDiscoveryRejectedReason",
+                    &[("space", &space), ("reason", &reason)],
+                )
+            }
+        }
+        "space_discovery_delisted" => t_args(
+            "common:notifications.spaceDiscoveryDelisted",
+            &[("space", &space), ("reason", &field("reason"))],
+        ),
+        "space_discovery_application" => t_args(
+            "common:notifications.spaceDiscoveryApplication",
             &[("space", &space)],
         ),
         _ if code.is_empty() => t_args(
@@ -392,6 +511,119 @@ mod tests {
     }
 
     use super::*;
+
+    fn child_safety_alert(data: serde_json::Value) -> InboxNotification {
+        serde_json::from_value(serde_json::json!({
+            "id": "1",
+            "type": "child_safety_alert",
+            "data": data,
+            "createdAt": "2026-12-11T10:00:00.000Z",
+        }))
+        .expect("notification")
+    }
+
+    #[test]
+    fn child_safety_alerts_pick_the_text_for_their_kind() {
+        let in_space = child_safety_alert(
+            serde_json::json!({ "kind": "match", "incidentId": "9", "spaceId": "5" }),
+        );
+        assert_eq!(
+            child_safety_alert_text(&in_space),
+            mutualzz_i18n::t("common:notifications.childSafetyMatchSpace")
+        );
+        assert_eq!(
+            child_safety_alert_page(&in_space),
+            crate::staff::StaffPage::ChildSafetyIncident("9".to_owned())
+        );
+        let scanner_down = child_safety_alert(serde_json::json!({ "kind": "scanner_down" }));
+        assert_eq!(
+            child_safety_alert_text(&scanner_down),
+            mutualzz_i18n::t("common:notifications.childSafetyScannerDown")
+        );
+        assert_eq!(
+            child_safety_alert_page(&scanner_down),
+            crate::staff::StaffPage::ChildSafety
+        );
+        let space_links =
+            child_safety_alert(serde_json::json!({ "kind": "link_signal", "spaceId": "5" }));
+        assert_eq!(
+            child_safety_alert_text(&space_links),
+            mutualzz_i18n::t("common:notifications.childSafetyLinkSignalSpace")
+        );
+        assert_eq!(
+            child_safety_alert_page(&space_links),
+            crate::staff::StaffPage::Space("5".to_owned())
+        );
+        let user_links =
+            child_safety_alert(serde_json::json!({ "kind": "link_signal", "userId": "7" }));
+        assert_eq!(
+            child_safety_alert_text(&user_links),
+            mutualzz_i18n::t("common:notifications.childSafetyLinkSignalUser")
+        );
+        assert_eq!(
+            child_safety_alert_page(&user_links),
+            crate::staff::StaffPage::User("7".to_owned())
+        );
+        let unknown = child_safety_alert(serde_json::json!({ "kind": "new_kind" }));
+        assert_eq!(
+            child_safety_alert_text(&unknown),
+            mutualzz_i18n::t("common:notifications.childSafetyMatch")
+        );
+    }
+
+    fn safety_notification(notification_type: &str, data: serde_json::Value) -> InboxNotification {
+        serde_json::from_value(serde_json::json!({
+            "id": "1",
+            "type": notification_type,
+            "data": data,
+            "createdAt": "2026-12-12T10:00:00.000Z",
+        }))
+        .expect("notification")
+    }
+
+    #[test]
+    fn safety_notifications_pick_the_text_for_their_type() {
+        let removed = safety_notification(
+            "safety_media_removed",
+            serde_json::json!({ "filename": "cat.png", "afterReview": "true" }),
+        );
+        assert_eq!(
+            safety_notification_text(&removed),
+            t_args(
+                "common:notifications.safetyMediaRemovedReview",
+                &[("name", &"cat.png")]
+            )
+        );
+        let unnamed = safety_notification("safety_media_review", serde_json::json!({}));
+        assert_eq!(
+            safety_notification_text(&unnamed),
+            t_args(
+                "common:notifications.safetyMediaReview",
+                &[(
+                    "name",
+                    &mutualzz_i18n::t("common:notifications.safetyUnnamedUpload")
+                )]
+            )
+        );
+        let cleared_upload = safety_notification(
+            "safety_media_cleared",
+            serde_json::json!({ "targetType": "avatar" }),
+        );
+        assert_eq!(
+            safety_notification_text(&cleared_upload),
+            mutualzz_i18n::t("common:notifications.safetyMediaClearedUpload")
+        );
+        let staff = safety_notification(
+            "safety_staff_alert",
+            serde_json::json!({ "kind": "scanner_down" }),
+        );
+        assert_eq!(
+            safety_notification_text(&staff),
+            mutualzz_i18n::t("common:notifications.safetyStaffScannerDown")
+        );
+        assert!(is_safety_notification("safety_post_marked_nsfw"));
+        assert!(!is_safety_notification("child_safety_alert"));
+    }
 
     fn reminder(message_id: &str, remind_at: &str, fired_at: Option<&str>) -> MessageReminder {
         MessageReminder {

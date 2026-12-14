@@ -3,6 +3,11 @@ pub enum StaffPage {
     Home,
     Reports,
     Report(String),
+    ChildSafety,
+    ChildSafetyIncident(String),
+    SafetyReview,
+    LinkSignals,
+    Discovery,
     SpaceLookup,
     Space(String),
     Applications,
@@ -21,6 +26,13 @@ impl StaffPage {
             Self::Home => "/staff".to_owned(),
             Self::Reports => "/staff/reports".to_owned(),
             Self::Report(report_id) => format!("/staff/reports/{report_id}"),
+            Self::ChildSafety => "/staff/child-safety".to_owned(),
+            Self::ChildSafetyIncident(incident_id) => {
+                format!("/staff/child-safety/{incident_id}")
+            }
+            Self::SafetyReview => "/staff/safety-review".to_owned(),
+            Self::LinkSignals => "/staff/link-signals".to_owned(),
+            Self::Discovery => "/staff/discovery".to_owned(),
             Self::SpaceLookup => "/staff?type=spaces".to_owned(),
             Self::Space(space_id) => format!("/staff/spaces/{space_id}"),
             Self::Applications => "/staff/applications".to_owned(),
@@ -47,6 +59,13 @@ impl StaffPage {
             [] => Some(Self::Home),
             ["reports"] => Some(Self::Reports),
             ["reports", report_id] => Some(Self::Report((*report_id).to_owned())),
+            ["child-safety"] => Some(Self::ChildSafety),
+            ["child-safety", incident_id] => {
+                Some(Self::ChildSafetyIncident((*incident_id).to_owned()))
+            }
+            ["safety-review"] => Some(Self::SafetyReview),
+            ["link-signals"] => Some(Self::LinkSignals),
+            ["discovery"] => Some(Self::Discovery),
             ["spaces", space_id] => Some(Self::Space((*space_id).to_owned())),
             ["applications"] => Some(Self::Applications),
             ["activity"] => Some(Self::Activity),
@@ -71,6 +90,11 @@ mod tests {
             StaffPage::Home,
             StaffPage::Reports,
             StaffPage::Report("42".to_owned()),
+            StaffPage::ChildSafety,
+            StaffPage::ChildSafetyIncident("11".to_owned()),
+            StaffPage::SafetyReview,
+            StaffPage::LinkSignals,
+            StaffPage::Discovery,
             StaffPage::SpaceLookup,
             StaffPage::Space("5".to_owned()),
             StaffPage::Applications,

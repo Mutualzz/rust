@@ -8,6 +8,10 @@ pub enum StaffQueue {
     Appeals,
     Support,
     Applications,
+    ChildSafety,
+    SafetyReview,
+    LinkSignals,
+    Discovery,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -17,6 +21,10 @@ pub struct StaffQueueCounts {
     pub appeals: u64,
     pub support: u64,
     pub applications: u64,
+    pub child_safety: u64,
+    pub safety_review: u64,
+    pub link_signals: u64,
+    pub discovery: u64,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -31,6 +39,10 @@ impl StaffQueueCounts {
             StaffQueue::Appeals => self.appeals,
             StaffQueue::Support => self.support,
             StaffQueue::Applications => self.applications,
+            StaffQueue::ChildSafety => self.child_safety,
+            StaffQueue::SafetyReview => self.safety_review,
+            StaffQueue::LinkSignals => self.link_signals,
+            StaffQueue::Discovery => self.discovery,
         }
     }
 }

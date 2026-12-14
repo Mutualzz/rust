@@ -2,9 +2,13 @@ mod activity;
 mod appeals;
 mod applications;
 mod changelogs;
+mod child_safety;
+mod discovery;
 mod index;
+mod link_signals;
 mod playground;
 mod reports;
+mod safety_review;
 mod space;
 pub(crate) mod support;
 mod user;
@@ -34,9 +38,13 @@ use activity::StaffActivity;
 use appeals::StaffAppeals;
 use applications::StaffApplications;
 use changelogs::StaffChangelogs;
+use child_safety::{StaffChildSafety, StaffChildSafetyIncident};
+use discovery::StaffDiscovery;
 use index::{StaffHome, StaffLookupType};
+use link_signals::StaffLinkSignals;
 use playground::StaffPlayground;
 use reports::{StaffReportDetail, StaffReports};
+use safety_review::StaffSafetyReview;
 use space::StaffSpacePage;
 use support::StaffSupport;
 use user::StaffUserPage;
@@ -112,6 +120,11 @@ pub struct StaffPanel {
     user_page: Option<Entity<StaffUserPage>>,
     reports: Option<Entity<StaffReports>>,
     report_detail: Option<Entity<StaffReportDetail>>,
+    child_safety: Option<Entity<StaffChildSafety>>,
+    child_safety_incident: Option<Entity<StaffChildSafetyIncident>>,
+    safety_review: Option<Entity<StaffSafetyReview>>,
+    link_signals: Option<Entity<StaffLinkSignals>>,
+    discovery: Option<Entity<StaffDiscovery>>,
     space_page: Option<Entity<StaffSpacePage>>,
     applications: Option<Entity<StaffApplications>>,
     activity: Option<Entity<StaffActivity>>,
@@ -144,6 +157,11 @@ impl StaffPanel {
             user_page: None,
             reports: None,
             report_detail: None,
+            child_safety: None,
+            child_safety_incident: None,
+            safety_review: None,
+            link_signals: None,
+            discovery: None,
             space_page: None,
             applications: None,
             activity: None,
@@ -206,6 +224,22 @@ impl StaffPanel {
         {
             self.report_detail = None;
         }
+        if page != StaffPage::ChildSafety {
+            self.child_safety = None;
+        }
+        if !matches!(&page, StaffPage::ChildSafetyIncident(incident_id) if self.child_safety_incident.as_ref().is_some_and(|incident| incident.read(cx).incident_id() == incident_id))
+        {
+            self.child_safety_incident = None;
+        }
+        if page != StaffPage::SafetyReview {
+            self.safety_review = None;
+        }
+        if page != StaffPage::LinkSignals {
+            self.link_signals = None;
+        }
+        if page != StaffPage::Discovery {
+            self.discovery = None;
+        }
         self.page = page;
         cx.notify();
     }
@@ -237,6 +271,48 @@ impl StaffPanel {
                     .get_or_insert_with(|| {
                         cx.new(|cx| StaffReportDetail::new(chat, rest, report_id, cx))
                     })
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::ChildSafety => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.child_safety
+                    .get_or_insert_with(|| cx.new(|cx| StaffChildSafety::new(chat, rest, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::ChildSafetyIncident(incident_id) => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.child_safety_incident
+                    .get_or_insert_with(|| {
+                        cx.new(|cx| StaffChildSafetyIncident::new(chat, rest, incident_id, cx))
+                    })
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::SafetyReview => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.safety_review
+                    .get_or_insert_with(|| cx.new(|cx| StaffSafetyReview::new(chat, rest, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::LinkSignals => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.link_signals
+                    .get_or_insert_with(|| cx.new(|cx| StaffLinkSignals::new(chat, rest, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::Discovery => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.discovery
+                    .get_or_insert_with(|| cx.new(|cx| StaffDiscovery::new(chat, rest, cx)))
                     .clone()
                     .into_any_element()
             }

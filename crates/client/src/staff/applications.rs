@@ -100,6 +100,8 @@ impl StaffApplicationSpace {
             flags: self.flags.clone(),
             vanity_code: None,
             vanity_channel_id: None,
+            nsfw: None,
+            ..Default::default()
         }
     }
 }

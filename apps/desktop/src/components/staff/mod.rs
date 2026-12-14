@@ -1,3 +1,5 @@
+pub mod child_safety;
+pub mod link_signals;
 pub mod lookup;
 pub mod playground;
 pub mod sections;
@@ -5,6 +7,7 @@ pub mod staff_action_card;
 pub mod staff_panel_header;
 pub mod staff_report_content;
 pub mod staff_report_labels;
+pub mod staff_report_safety_actions;
 pub mod staff_requests;
 pub mod staff_section_tabs;
 pub mod staff_sidebar;

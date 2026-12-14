@@ -24,6 +24,7 @@ use crate::components::modals::staff_user_restrict_confirm::StaffUserRestrictCon
 use crate::components::modals::staff_user_set_password_confirm::StaffUserSetPasswordConfirm;
 use crate::components::modals::staff_user_warn_confirm::StaffUserWarnConfirm;
 use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
+use crate::components::staff::link_signals::{StaffLinkSignalSection, link_signal_shown};
 use crate::components::staff::sections::actions::StaffUserActionsSection;
 use crate::components::staff::sections::audit::StaffAuditSection;
 use crate::components::staff::sections::flags::StaffUserFlagsSection;
@@ -91,6 +92,7 @@ pub struct StaffUserPage {
     section: StaffSection,
     section_view: Option<SectionView>,
     modal: Option<AnyView>,
+    link_signal: Entity<StaffLinkSignalSection>,
 }
 
 impl StaffUserPage {
@@ -113,6 +115,11 @@ impl StaffUserPage {
             },
             cx,
         );
+        let link_signal = {
+            let rest = rest.clone();
+            let user_id = user_id.clone();
+            cx.new(|cx| StaffLinkSignalSection::new(rest, "user", &user_id, cx))
+        };
         Self {
             chat,
             rest,
@@ -121,6 +128,7 @@ impl StaffUserPage {
             section: StaffSection::Info,
             section_view: None,
             modal: None,
+            link_signal,
         }
     }
 
@@ -452,11 +460,16 @@ impl Render for StaffUserPage {
                         let _ = section_page.update(cx, |page, cx| page.set_section(section, cx));
                     }),
                 );
+                let show_link_signal = matches!(self.section, StaffSection::Info)
+                    && link_signal_shown("user", &self.user_id, cx);
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme_spacing(3.0))
                     .child(tabs)
+                    .when(show_link_signal, |column| {
+                        column.child(self.link_signal.clone())
+                    })
                     .children(self.section_view.as_ref().map(SectionView::element))
                     .into_any_element()
             }

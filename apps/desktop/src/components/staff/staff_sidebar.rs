@@ -7,7 +7,6 @@ use mutualzz_i18n::t;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, DividerColor, DividerProps, HorizontalAlign, PaperProps,
     PaperVariant, StyledTypography, Tooltip, TooltipPlacement, TooltipProps, divider,
-    resolve_paper_styles,
 };
 use mutualzz_ui_core::{
     Breakpoint, Color, TypographyColor, TypographyLevel, Variant, breakpoint_for_width,
@@ -92,6 +91,24 @@ fn nav_groups() -> [StaffNavGroup; 4] {
                     StaffQueue::Reports,
                 ),
                 queue_item(
+                    StaffPage::ChildSafety,
+                    "staff:nav.childSafety",
+                    IconName::ShieldWarning,
+                    StaffQueue::ChildSafety,
+                ),
+                queue_item(
+                    StaffPage::SafetyReview,
+                    "staff:nav.safetyReview",
+                    IconName::ShieldCheck,
+                    StaffQueue::SafetyReview,
+                ),
+                queue_item(
+                    StaffPage::LinkSignals,
+                    "staff:nav.linkSignals",
+                    IconName::LinkBreak,
+                    StaffQueue::LinkSignals,
+                ),
+                queue_item(
                     StaffPage::Appeals,
                     "staff:nav.appeals",
                     IconName::Gavel,
@@ -108,6 +125,12 @@ fn nav_groups() -> [StaffNavGroup; 4] {
                     "staff:nav.applications",
                     IconName::Handshake,
                     StaffQueue::Applications,
+                ),
+                queue_item(
+                    StaffPage::Discovery,
+                    "staff:nav.discovery",
+                    IconName::Compass,
+                    StaffQueue::Discovery,
                 ),
             ],
         },
@@ -144,6 +167,10 @@ fn is_active(item: &StaffPage, current: &StaffPage) -> bool {
     match item {
         StaffPage::Home => current.is_lookup(),
         StaffPage::Reports => matches!(current, StaffPage::Reports | StaffPage::Report(_)),
+        StaffPage::ChildSafety => matches!(
+            current,
+            StaffPage::ChildSafety | StaffPage::ChildSafetyIncident(_)
+        ),
         StaffPage::Support => {
             matches!(current, StaffPage::Support | StaffPage::SupportTicket(_))
         }
@@ -157,7 +184,6 @@ fn count_badge(count: u64, cx: &App) -> AnyElement {
         color: Color::Danger.into(),
         ..PaperProps::default()
     };
-    let text_color = resolve_paper_styles(cx.theme(), &props).text_color;
     shadowless_paper(props, cx)
         .flex_none()
         .rounded_full()
@@ -170,7 +196,6 @@ fn count_badge(count: u64, cx: &App) -> AnyElement {
             div()
                 .typography(TypographyLevel::BodyXs)
                 .font_weight(FontWeight::BOLD)
-                .when_some(text_color, |text, color| text.text_color(color))
                 .child(format_queue_count(count)),
         )
         .into_any_element()
@@ -226,6 +251,7 @@ fn nav_button(props: NavButtonProps, cx: &App) -> AnyElement {
             row.child(
                 div()
                     .min_w_0()
+                    .text_color(cx.theme().typography.colors.primary)
                     .text_size(px(level.font_size))
                     .line_height(relative(level.line_height))
                     .font_weight(if active {

@@ -22,6 +22,7 @@ use crate::components::modals::staff_space_vanity_modal::StaffSpaceVanityModal;
 use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
 use crate::components::space::space_badge::space_badge;
 use crate::components::space::space_icon::space_icon;
+use crate::components::staff::link_signals::{StaffLinkSignalSection, link_signal_shown};
 use crate::components::staff::muted_text;
 use crate::components::staff::sections::audit::StaffAuditSection;
 use crate::components::staff::sections::notes::StaffNotes;
@@ -58,6 +59,7 @@ pub struct StaffSpacePage {
     reports: Option<Entity<StaffReportsSection>>,
     audit: Option<Entity<StaffAuditSection>>,
     modal: Option<AnyView>,
+    link_signal: Entity<StaffLinkSignalSection>,
 }
 
 impl StaffSpacePage {
@@ -76,7 +78,13 @@ impl StaffSpacePage {
             |response| response.space,
             cx,
         );
+        let link_signal = {
+            let rest = rest.clone();
+            let space_id = space_id.clone();
+            cx.new(|cx| StaffLinkSignalSection::new(rest, "space", &space_id, cx))
+        };
         Self {
+            link_signal,
             chat,
             rest,
             space_id,
@@ -216,11 +224,13 @@ impl StaffSpacePage {
             }
             StaffSection::Flags => {
                 let on_updated = self.on_updated(cx);
+                let rest = self.rest.clone();
                 let flags = self
                     .flags
                     .get_or_insert_with(|| {
                         cx.new(|_cx| {
                             StaffSpaceFlagsSection::new(
+                                rest,
                                 space.clone(),
                                 viewer_is_founder,
                                 on_updated,
@@ -340,11 +350,16 @@ impl Render for StaffSpacePage {
                     }),
                 );
                 let section = self.section_element(&space, viewer_is_founder, cx);
+                let show_link_signal = matches!(self.section, StaffSection::Info)
+                    && link_signal_shown("space", &self.space_id, cx);
                 div()
                     .flex()
                     .flex_col()
                     .gap(theme_spacing(3.0))
                     .child(tabs)
+                    .when(show_link_signal, |column| {
+                        column.child(self.link_signal.clone())
+                    })
                     .child(section)
                     .into_any_element()
             }
