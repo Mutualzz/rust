@@ -68,6 +68,18 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 description: "Allow members to invite new people to this space",
             },
             PermissionItem {
+                flag: "ChangeNickname",
+                bit: 70368744177664,
+                label: "Change Nickname",
+                description: "Allow members to change their own nickname",
+            },
+            PermissionItem {
+                flag: "ManageNicknames",
+                bit: 32768,
+                label: "Manage Nicknames",
+                description: "Allow members to change other members' nicknames",
+            },
+            PermissionItem {
                 flag: "KickMembers",
                 bit: 512,
                 label: "Kick Members",
@@ -91,6 +103,24 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 262144,
                 label: "Send Messages",
                 description: "Allow members to send messages in text channels",
+            },
+            PermissionItem {
+                flag: "SendMessagesInThreads",
+                bit: 8589934592,
+                label: "Send Messages in Threads",
+                description: "Allow members to send messages in threads and forum topics",
+            },
+            PermissionItem {
+                flag: "CreatePublicThreads",
+                bit: 2147483648,
+                label: "Create Public Threads",
+                description: "Allow members to create threads everyone in the channel can see",
+            },
+            PermissionItem {
+                flag: "CreatePrivateThreads",
+                bit: 4294967296,
+                label: "Create Private Threads",
+                description: "Allow members to create invite-only threads",
             },
             PermissionItem {
                 flag: "EmbedLinks",
@@ -133,6 +163,18 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 1048576,
                 label: "Manage Messages",
                 description: "Allow members to delete other members messages",
+            },
+            PermissionItem {
+                flag: "PinMessages",
+                bit: 2097152,
+                label: "Pin Messages",
+                description: "Allow members to pin and unpin messages",
+            },
+            PermissionItem {
+                flag: "ManageThreads",
+                bit: 1073741824,
+                label: "Manage Threads",
+                description: "Allow members to rename, lock, archive, pin and delete threads and forum topics, and see every private thread",
             },
             PermissionItem {
                 flag: "BypassSlowmode",
@@ -242,6 +284,24 @@ pub const CHANNEL_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 description: "Allow members to send messages in this channel",
             },
             PermissionItem {
+                flag: "SendMessagesInThreads",
+                bit: 8589934592,
+                label: "Send Messages in Threads",
+                description: "Allow members to send messages in threads and forum topics",
+            },
+            PermissionItem {
+                flag: "CreatePublicThreads",
+                bit: 2147483648,
+                label: "Create Public Threads",
+                description: "Allow members to create threads everyone in the channel can see",
+            },
+            PermissionItem {
+                flag: "CreatePrivateThreads",
+                bit: 4294967296,
+                label: "Create Private Threads",
+                description: "Allow members to create invite-only threads",
+            },
+            PermissionItem {
                 flag: "EmbedLinks",
                 bit: 4194304,
                 label: "Embed Links",
@@ -282,6 +342,18 @@ pub const CHANNEL_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 1048576,
                 label: "Manage Messages",
                 description: "Allow members to delete others' messages",
+            },
+            PermissionItem {
+                flag: "PinMessages",
+                bit: 2097152,
+                label: "Pin Messages",
+                description: "Allow members to pin and unpin messages",
+            },
+            PermissionItem {
+                flag: "ManageThreads",
+                bit: 1073741824,
+                label: "Manage Threads",
+                description: "Allow members to rename, lock, archive, pin and delete threads and forum topics, and see every private thread",
             },
             PermissionItem {
                 flag: "BypassSlowmode",
