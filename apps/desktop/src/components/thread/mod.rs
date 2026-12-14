@@ -1,6 +1,8 @@
 pub mod channel_thread_rows;
 pub mod create_thread_modal;
+pub mod thread_add_members_modal;
 pub mod thread_chip;
+pub mod thread_members_modal;
 pub mod thread_settings_modal;
 
 use gpui::{

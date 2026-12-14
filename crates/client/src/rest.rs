@@ -3029,6 +3029,45 @@ impl RestClient {
         ensure_success(response).await
     }
 
+    pub async fn add_thread_member(&self, thread_id: &str, user_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .put(format!(
+                "{}/channels/{thread_id}/thread-members/{user_id}",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn remove_thread_member(&self, thread_id: &str, user_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!(
+                "{}/channels/{thread_id}/thread-members/{user_id}",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn thread_members(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<mutualzz_protocol::ThreadMember>> {
+        let response = self
+            .http
+            .get(format!(
+                "{}/channels/{thread_id}/thread-members",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
     pub async fn leave_thread(&self, thread_id: &str) -> Result<()> {
         let response = self
             .http

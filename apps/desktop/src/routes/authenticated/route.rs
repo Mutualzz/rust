@@ -345,6 +345,14 @@ pub struct ChatView {
         Entity<crate::components::thread::thread_settings_modal::ThreadSettingsModal>,
         gpui::Subscription,
     )>,
+    thread_add_members: Option<(
+        Entity<crate::components::thread::thread_add_members_modal::ThreadAddMembersModal>,
+        gpui::Subscription,
+    )>,
+    thread_members: Option<(
+        Entity<crate::components::thread::thread_members_modal::ThreadMembersModal>,
+        gpui::Subscription,
+    )>,
     pub(crate) voice_chat_open: bool,
     toast_host: Entity<ToastHost>,
     pub(crate) nsfw_confirm: Option<bool>,
@@ -751,6 +759,18 @@ impl ChatView {
                                 )
                             });
                         }
+                        if name == "THREAD_MEMBERS_UPDATE"
+                            && let Some(thread_id) =
+                                data.get("threadId").and_then(|value| value.as_str())
+                        {
+                            let thread_id = thread_id.to_owned();
+                            cx.update(|cx| {
+                                crate::stores::query_client::invalidate(
+                                    &["thread-members", &thread_id],
+                                    cx,
+                                )
+                            });
+                        }
                         if name == "FORUM_UPDATE" {
                             cx.update(|cx| {
                                 if let Err(error) =
@@ -984,6 +1004,8 @@ impl ChatView {
             thread_actions_pending: HashSet::new(),
             thread_create: None,
             thread_settings: None,
+            thread_add_members: None,
+            thread_members: None,
             voice_chat_open: false,
             toast_host,
             nsfw_confirm: None,

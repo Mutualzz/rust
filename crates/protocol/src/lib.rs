@@ -44,7 +44,7 @@ pub use models::{
 pub use models::{
     CHANNEL_FLAG_PINNED, CHANNEL_FLAG_REQUIRE_TAG, FORUM_MAX_TAGS, FORUM_POST_MAX_TAGS,
     FORUM_TAG_NAME_MAX_LENGTH, Forum, ForumLayout, ForumSortOrder, ForumTag, MessageThreadSummary,
-    ThreadMembersUpdatePayload, ThreadMetadata,
+    ThreadMember, ThreadMembersUpdatePayload, ThreadMetadata,
 };
 pub use models::{
     DisplayNameStyle, MAX_TYPING_TEXT_LENGTH, ProfileConnection, ProfileConnections,

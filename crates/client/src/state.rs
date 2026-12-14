@@ -1821,6 +1821,75 @@ impl ClientState {
         )
     }
 
+    pub fn can_add_thread_members(&self, thread_id: &str) -> bool {
+        let Some(thread) = self.channels.get(thread_id) else {
+            return false;
+        };
+        if !thread.is_private_thread() {
+            return false;
+        }
+        let Some(bits) = self.own_channel_permissions(thread_id) else {
+            return false;
+        };
+        let has = |flag| crate::permissions::has_permission(bits, flag);
+        if !has(crate::permissions::PERMISSION_VIEW_CHANNEL)
+            || !has(crate::permissions::PERMISSION_SEND_MESSAGES)
+        {
+            return false;
+        }
+        if has(crate::permissions::PERMISSION_MANAGE_THREADS) {
+            return true;
+        }
+        thread.thread_joined()
+            && !thread.thread_locked()
+            && thread
+                .thread
+                .as_ref()
+                .is_some_and(|metadata| metadata.invitable)
+    }
+
+    pub fn member_can_view_channel(
+        &self,
+        channel_id: &str,
+        user_id: &str,
+        member_role_ids: &[String],
+    ) -> bool {
+        let Some(channel) = self.channels.get(channel_id) else {
+            return false;
+        };
+        let Some(space_id) = channel.space_id.as_deref() else {
+            return false;
+        };
+        let Some(space) = self.spaces.iter().find(|space| space.id == space_id) else {
+            return false;
+        };
+        let base_bits =
+            crate::permissions::member_base_permissions(space, user_id, member_role_ids);
+        if crate::permissions::has_permission(
+            base_bits,
+            crate::permissions::PERMISSION_ADMINISTRATOR,
+        ) {
+            return true;
+        }
+        let parent_overwrites = channel
+            .parent_id
+            .as_ref()
+            .and_then(|parent_id| self.channels.get(parent_id))
+            .and_then(|parent| parent.overwrites.as_deref())
+            .unwrap_or_default();
+        let bits = crate::permissions::resolve_effective_channel_bits(
+            base_bits,
+            &crate::permissions::OverwriteTarget {
+                everyone_role_id: space_id,
+                member_role_ids,
+                user_id,
+            },
+            parent_overwrites,
+            channel.overwrites.as_deref().unwrap_or_default(),
+        );
+        crate::permissions::has_permission(bits, crate::permissions::PERMISSION_VIEW_CHANNEL)
+    }
+
     pub fn can_view_channel(&self, channel_id: &str) -> bool {
         self.own_channel_permissions(channel_id).is_none_or(|bits| {
             crate::permissions::has_permission(bits, crate::permissions::PERMISSION_VIEW_CHANNEL)

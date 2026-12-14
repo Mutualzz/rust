@@ -10,7 +10,11 @@ use super::*;
 use crate::components::context_item::ContextItem;
 use crate::components::context_menu::{ContextMenuEntry, group_entries};
 use crate::components::thread::create_thread_modal::{CreateThreadEvent, CreateThreadModal};
+use crate::components::thread::thread_add_members_modal::{
+    ThreadAddMembersEvent, ThreadAddMembersModal,
+};
 use crate::components::thread::thread_error_message;
+use crate::components::thread::thread_members_modal::{ThreadMembersEvent, ThreadMembersModal};
 use crate::components::thread::thread_settings_modal::{ThreadSettingsEvent, ThreadSettingsModal};
 
 const MENU_ELEVATION: i8 = 1;
@@ -232,6 +236,7 @@ impl ChatView {
                 |thread| crate::components::thread::channel_thread_rows::ChannelThreadEntry {
                     id: thread.id.clone(),
                     name: thread.name.clone().unwrap_or_default(),
+                    is_forum_post: state.is_forum_post(&thread.id),
                     is_unread: state.channel_is_unread(thread),
                     mention_count: state.channel_unread(thread).display_mention_count,
                     active: self.selected_channel_id.as_deref() == Some(thread.id.as_str()),
@@ -294,6 +299,41 @@ impl ChatView {
             cx.notify();
         });
         self.thread_settings = Some((modal, subscription));
+        cx.notify();
+    }
+
+    fn show_thread_members(&mut self, thread_id: String, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let client_state = self.state.clone();
+        let modal_thread_id = thread_id.clone();
+        let modal = cx.new(|cx| ThreadMembersModal::new(rest, client_state, modal_thread_id, cx));
+        let subscription = cx.subscribe(
+            &modal,
+            move |chat, _modal, event: &ThreadMembersEvent, cx| match event {
+                ThreadMembersEvent::Close => {
+                    chat.thread_members = None;
+                    cx.notify();
+                }
+                ThreadMembersEvent::AddMembers => {
+                    chat.show_thread_add_members(thread_id.clone(), cx)
+                }
+            },
+        );
+        self.thread_members = Some((modal, subscription));
+        cx.notify();
+    }
+
+    fn show_thread_add_members(&mut self, thread_id: String, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let client_state = self.state.clone();
+        let modal = cx.new(|cx| ThreadAddMembersModal::new(rest, client_state, thread_id, cx));
+        let subscription =
+            cx.subscribe(&modal, |chat, _modal, event: &ThreadAddMembersEvent, cx| {
+                let ThreadAddMembersEvent::Close = event;
+                chat.thread_add_members = None;
+                cx.notify();
+            });
+        self.thread_add_members = Some((modal, subscription));
         cx.notify();
     }
 
@@ -407,6 +447,8 @@ impl ChatView {
             return;
         };
         let can_manage = state.can_manage_threads(&thread_id);
+        let can_add_members = state.can_add_thread_members(&thread_id);
+        let can_see_members = thread.is_private_thread() && state.can_view_channel(&thread_id);
         let is_owner = state.is_thread_owner(&thread_id);
         let can_edit_basics = can_manage || is_owner;
         let archived = thread.thread_archived();
@@ -452,6 +494,32 @@ impl ChatView {
         }
 
         let mut manage_group = Vec::new();
+        if can_see_members {
+            let chat = cx.weak_entity();
+            let members_thread_id = thread_id.clone();
+            manage_group.push(ContextMenuEntry::Item(
+                ContextItem::new(t("chat:threads.members"), move |_window, cx| {
+                    let members_thread_id = members_thread_id.clone();
+                    let _ = chat.update(cx, |chat, cx| {
+                        chat.show_thread_members(members_thread_id, cx)
+                    });
+                })
+                .end_icon(IconName::Users, Weight::Fill),
+            ));
+        }
+        if can_add_members {
+            let chat = cx.weak_entity();
+            let add_members_thread_id = thread_id.clone();
+            manage_group.push(ContextMenuEntry::Item(
+                ContextItem::new(t("chat:threads.addMembers"), move |_window, cx| {
+                    let add_members_thread_id = add_members_thread_id.clone();
+                    let _ = chat.update(cx, |chat, cx| {
+                        chat.show_thread_add_members(add_members_thread_id, cx)
+                    });
+                })
+                .end_icon(IconName::UserPlus, Weight::Fill),
+            ));
+        }
         if can_edit_basics {
             let chat = cx.weak_entity();
             let settings_thread_id = thread_id.clone();
@@ -650,6 +718,40 @@ impl ChatView {
                     Rc::new(move |_window, cx| {
                         let _ = close.update(cx, |chat, cx| {
                             chat.thread_settings = None;
+                            cx.notify();
+                        });
+                    }),
+                    modal.clone(),
+                )
+                .show_close_button(false)
+                .into_any_element(),
+            );
+        }
+        if let Some((modal, _subscription)) = self.thread_members.as_ref() {
+            let close = cx.weak_entity();
+            elements.push(
+                mutualzz_ui::Modal::new(
+                    SharedString::from("thread-members-modal"),
+                    Rc::new(move |_window, cx| {
+                        let _ = close.update(cx, |chat, cx| {
+                            chat.thread_members = None;
+                            cx.notify();
+                        });
+                    }),
+                    modal.clone(),
+                )
+                .show_close_button(false)
+                .into_any_element(),
+            );
+        }
+        if let Some((modal, _subscription)) = self.thread_add_members.as_ref() {
+            let close = cx.weak_entity();
+            elements.push(
+                mutualzz_ui::Modal::new(
+                    SharedString::from("thread-add-members-modal"),
+                    Rc::new(move |_window, cx| {
+                        let _ = close.update(cx, |chat, cx| {
+                            chat.thread_add_members = None;
                             cx.notify();
                         });
                     }),

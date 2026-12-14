@@ -1365,6 +1365,15 @@ impl Channel {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ThreadMember {
+    pub channel_id: String,
+    pub user_id: String,
+    #[serde(default)]
+    pub user: Option<User>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ThreadMetadata {
     #[serde(default)]
     pub owner_id: Option<String>,

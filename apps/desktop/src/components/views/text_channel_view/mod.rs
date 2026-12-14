@@ -1556,6 +1556,7 @@ impl Render for MessagePane {
             .get(&self.channel_id)
             .filter(|channel| channel.is_thread())
             .map(|channel| (channel.is_private_thread(), channel.parent_id.clone()));
+        let is_forum_post_header = self.client_state.read(cx).is_forum_post(&self.channel_id);
         let thread_parent_link = thread_kind
             .as_ref()
             .and_then(|(_is_private, parent_id)| parent_id.clone())
@@ -1905,6 +1906,10 @@ impl Render for MessagePane {
                                         match thread_kind {
                                             Some((true, _)) => {
                                                 Icon::new(IconName::LockKey).weight(Weight::Fill)
+                                            }
+                                            Some((false, _)) if is_forum_post_header => {
+                                                Icon::new(IconName::ChatTeardropText)
+                                                    .weight(Weight::Fill)
                                             }
                                             Some((false, _)) => Icon::new(IconName::ChatsCircle)
                                                 .weight(Weight::Fill),
