@@ -1,6 +1,3 @@
-use std::rc::Rc;
-use std::time::Duration;
-
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
 use mutualzz_client::keyboard_shortcuts::{current_platform, format_for_display};
 use mutualzz_i18n::t;
@@ -11,8 +8,7 @@ use crate::components::global_keyboard_shortcuts::{
     KeybindRecorder, cancel_recording, start_overlay_recording,
 };
 use crate::components::user_settings::settings_field::{
-    SliderFieldProps, settings_action_row, settings_section, settings_select_field_owned,
-    settings_slider_field, settings_toggle_row,
+    settings_action_row, settings_section, settings_select_field_owned, settings_toggle_row,
 };
 use crate::main_process::overlay;
 use crate::overlay::types::{
@@ -21,10 +17,6 @@ use crate::overlay::types::{
 use crate::stores::app_store::AppStore;
 
 const VALUE_MIN_WIDTH: f32 = 96.0;
-const SLIDER_COMMIT_DEBOUNCE: Duration = Duration::from_millis(300);
-const MIN_OPACITY_PERCENT: f32 = 20.0;
-const MAX_OPACITY_PERCENT: f32 = 100.0;
-const OPACITY_STEP_PERCENT: f32 = 5.0;
 const SECTION_GAP: f32 = 7.5;
 
 fn update_overlay_settings(
@@ -35,10 +27,6 @@ fn update_overlay_settings(
     cx.update_global::<AppStore, _>(|store, _cx| store.update_overlay_settings(change));
     overlay::sync_settings(cx);
     window.refresh();
-}
-
-fn format_percent(value: f32) -> String {
-    format!("{}%", value.round() as i32)
 }
 
 fn overlay_hotkey_row(settings: &OverlaySettings, cx: &App) -> AnyElement {
@@ -143,7 +131,7 @@ fn overlay_hotkey_row(settings: &OverlaySettings, cx: &App) -> AnyElement {
                                     ButtonProps {
                                         size: SizeValue::Size(Size::Sm),
                                         variant: Variant::Plain,
-                                        ..ButtonProps::default()
+                                        ..crate::components::button::default_props()
                                     },
                                 )
                                 .on_click(|_event, window, cx| {
@@ -196,34 +184,11 @@ fn overlay_choice_field<Choice: OverlayChoice>(
     .into_any_element()
 }
 
-pub fn app_overlay_settings(window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn app_overlay_settings(cx: &mut App) -> AnyElement {
     if !overlay::is_supported() {
         return div().into_any_element();
     }
     let settings = cx.global::<AppStore>().overlay_settings.clone();
-    let opacity_slider = settings_slider_field(
-        "overlay-opacity",
-        SliderFieldProps {
-            title: t("settings:overlay.opacity").into(),
-            description: None,
-            value: (settings.clamped_opacity() * 100.0).round(),
-            min: MIN_OPACITY_PERCENT,
-            max: MAX_OPACITY_PERCENT,
-            step: OPACITY_STEP_PERCENT,
-            format_value: format_percent,
-            commit_debounce: SLIDER_COMMIT_DEBOUNCE,
-            on_change: Rc::new(|value, cx| {
-                cx.update_global::<AppStore, _>(|store, _cx| {
-                    store.update_overlay_settings(|settings| settings.opacity = value / 100.0)
-                });
-                overlay::sync_settings(cx);
-                cx.refresh_windows();
-            }),
-        },
-        window,
-        cx,
-    )
-    .into_any_element();
     let toast_options = OverlayToastFilter::ALL
         .into_iter()
         .map(|filter| {
@@ -259,7 +224,6 @@ pub fn app_overlay_settings(window: &mut Window, cx: &mut App) -> AnyElement {
             "",
             vec![
                 overlay_hotkey_row(&settings, cx),
-                opacity_slider,
                 settings_select_field_owned(
                     "overlay-toasts",
                     &t("settings:overlay.toasts"),

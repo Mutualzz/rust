@@ -1,3 +1,4 @@
+pub mod overlay_action_bar;
 pub mod overlay_chat_panel;
 pub mod overlay_draggable;
 pub mod overlay_status_badge;
@@ -17,6 +18,7 @@ use crate::contexts::app_theme::app_font_family;
 use crate::main_process::overlay;
 use crate::stores::app_store::AppStore;
 
+use overlay_action_bar::overlay_action_bar;
 use overlay_chat_panel::{OverlayChatPanelProps, overlay_chat_panel};
 use overlay_draggable::{
     DraggableState, OverlayDraggableProps, SharedDraggableState, overlay_draggable,
@@ -31,7 +33,7 @@ const STATUS_WIDGET_ID: &str = "status";
 const CHAT_WIDGET_ID: &str = "chat";
 const TOASTS_WIDGET_ID: &str = "toasts";
 const MAX_MESSAGE_LENGTH: usize = 2000;
-const INTERACTIVE_BACKDROP: u32 = 0x00000059;
+const INTERACTIVE_BACKDROP: u32 = 0x00000099;
 const TOAST_STACK_WIDTH_REMS: f32 = 20.0;
 
 pub struct OverlayView {
@@ -52,24 +54,28 @@ impl OverlayView {
             focus_handle: cx.focus_handle(),
             voice_drag: DraggableState::shared(
                 VOICE_WIDGET_ID,
+                "chat:overlay.widgets.voice",
                 OverlayPosition::new(0.0, 0.0),
                 true,
                 cx,
             ),
             status_drag: DraggableState::shared(
                 STATUS_WIDGET_ID,
-                OverlayPosition::new(0.5, 0.0),
+                "chat:overlay.widgets.status",
+                OverlayPosition::new(0.5, 0.12),
                 true,
                 cx,
             ),
             chat_drag: DraggableState::shared(
                 CHAT_WIDGET_ID,
+                "chat:overlay.widgets.chat",
                 OverlayPosition::new(0.0, 0.6),
                 false,
                 cx,
             ),
             toasts_drag: DraggableState::shared(
                 TOASTS_WIDGET_ID,
+                "chat:overlay.widgets.notifications",
                 OverlayPosition::new(1.0, 0.0),
                 true,
                 cx,
@@ -156,7 +162,6 @@ impl Render for OverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let interactive = overlay::is_interactive(cx);
         let settings = cx.global::<AppStore>().overlay_settings.clone();
-        let opacity = settings.clamped_opacity();
         let voice = overlay::voice(cx);
         let toasts = overlay::toasts(cx);
         let chat = overlay::chat_snapshot(cx);
@@ -185,17 +190,9 @@ impl Render for OverlayView {
                 OverlayDraggableProps {
                     interactive,
                     is_empty: visible_members.is_empty(),
-                    opacity,
                     placeholder_icon: IconName::SpeakerHigh,
                 },
-                overlay_voice_widget(
-                    &voice,
-                    &visible_members,
-                    voice_display,
-                    interactive,
-                    rest,
-                    cx,
-                ),
+                overlay_voice_widget(&visible_members, voice_display, interactive, rest, cx),
                 cx,
             )
         });
@@ -204,7 +201,6 @@ impl Render for OverlayView {
             OverlayDraggableProps {
                 interactive,
                 is_empty: !show_status,
-                opacity,
                 placeholder_icon: IconName::MicrophoneSlash,
             },
             overlay_status_badge(voice.controls, cx),
@@ -228,7 +224,6 @@ impl Render for OverlayView {
                     OverlayDraggableProps {
                         interactive,
                         is_empty: false,
-                        opacity,
                         placeholder_icon: IconName::ChatCircle,
                     },
                     content,
@@ -240,7 +235,6 @@ impl Render for OverlayView {
                 OverlayDraggableProps {
                     interactive,
                     is_empty: true,
-                    opacity,
                     placeholder_icon: IconName::ChatCircle,
                 },
                 div().into_any_element(),
@@ -253,7 +247,6 @@ impl Render for OverlayView {
                 OverlayDraggableProps {
                     interactive,
                     is_empty: toasts.is_empty(),
-                    opacity,
                     placeholder_icon: IconName::Bell,
                 },
                 div()
@@ -317,6 +310,9 @@ impl Render for OverlayView {
             )
             .when(interactive, |root| {
                 root.child(div().absolute().inset_0().bg(rgba(INTERACTIVE_BACKDROP)))
+            })
+            .when(interactive, |root| {
+                root.child(overlay_action_bar(voice.controls, in_call, cx))
             })
             .children(voice_widget)
             .children(status_widget)

@@ -45,6 +45,7 @@ struct VoiceRosterMember {
 #[derive(Clone, Default)]
 struct VoiceRoster {
     channel_id: Option<String>,
+    channel_name: Option<String>,
     members: Vec<VoiceRosterMember>,
 }
 
@@ -126,6 +127,7 @@ pub(super) fn apply_overlay_message_event(
 fn voice_roster(state: &ClientState, voice: &OverlayVoiceSnapshot) -> VoiceRoster {
     VoiceRoster {
         channel_id: state.voice.current_channel_id().map(str::to_owned),
+        channel_name: voice.channel_name.clone(),
         members: voice
             .members
             .iter()
@@ -187,9 +189,11 @@ fn announce_voice_activity(
                 author: member.user.clone(),
                 member_avatar: member.member_avatar.clone(),
                 author_name: member.name.clone(),
+                location: roster.channel_name.clone(),
                 body: t(key),
                 channel_id: channel_id.clone(),
                 message_id: None,
+                leaving: false,
             },
             cx,
         );

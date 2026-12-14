@@ -2,7 +2,9 @@ use mutualzz_protocol::User;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_OVERLAY_HOTKEY: &str = "Shift+\\";
-pub const MIN_OVERLAY_OPACITY: f32 = 0.2;
+pub const MIN_OVERLAY_OPACITY_PERCENT: f32 = 20.0;
+pub const MAX_OVERLAY_OPACITY_PERCENT: f32 = 100.0;
+pub const OVERLAY_OPACITY_STEP_PERCENT: f32 = 5.0;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,7 +154,6 @@ impl OverlayVoiceAvatarSize {
 pub struct OverlaySettings {
     pub enabled: bool,
     pub hotkey: String,
-    pub opacity: f32,
     pub toasts: OverlayToastFilter,
     pub voice_activity_toasts: bool,
     pub chat_channel_id: Option<String>,
@@ -166,23 +167,12 @@ impl Default for OverlaySettings {
         Self {
             enabled: false,
             hotkey: DEFAULT_OVERLAY_HOTKEY.to_owned(),
-            opacity: 1.0,
             toasts: OverlayToastFilter::All,
             voice_activity_toasts: true,
             chat_channel_id: None,
             voice_members: OverlayVoiceMembersFilter::Everyone,
             voice_names: OverlayVoiceNameDisplay::Always,
             voice_avatar_size: OverlayVoiceAvatarSize::Small,
-        }
-    }
-}
-
-impl OverlaySettings {
-    pub fn clamped_opacity(&self) -> f32 {
-        if self.opacity.is_finite() {
-            self.opacity.clamp(MIN_OVERLAY_OPACITY, 1.0)
-        } else {
-            1.0
         }
     }
 }
@@ -285,9 +275,11 @@ pub struct OverlayToast {
     pub author: Option<User>,
     pub member_avatar: Option<String>,
     pub author_name: String,
+    pub location: Option<String>,
     pub body: String,
     pub channel_id: String,
     pub message_id: Option<String>,
+    pub leaving: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -351,6 +343,8 @@ pub enum OverlayAction {
     ToggleMute,
     ToggleDeafen,
     Disconnect,
+    OpenApp,
+    Close,
     OpenMessage {
         channel_id: String,
         message_id: String,
@@ -372,16 +366,6 @@ mod tests {
         assert!(!settings.enabled);
         assert_eq!(settings.hotkey, DEFAULT_OVERLAY_HOTKEY);
         assert_eq!(settings.toasts, OverlayToastFilter::Mentions);
-        assert!((settings.opacity - 0.45).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn opacity_is_clamped_like_electron() {
-        let settings = OverlaySettings {
-            opacity: 0.05,
-            ..OverlaySettings::default()
-        };
-        assert!((settings.clamped_opacity() - MIN_OVERLAY_OPACITY).abs() < f32::EPSILON);
     }
 
     #[test]

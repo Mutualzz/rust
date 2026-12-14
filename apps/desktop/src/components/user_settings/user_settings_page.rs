@@ -215,6 +215,7 @@ pub fn user_settings_page(
                 on_action: data.on_privacy_action.clone(),
                 on_appearance_action: data.on_appearance_action.clone(),
             },
+            window,
             cx,
         ),
         "privacy/activity" => app_activity_settings(
@@ -290,7 +291,7 @@ pub fn user_settings_page(
         ),
         "desktop/keybinds" => app_keybinds_settings(cx),
         "games" => app_registered_games_settings(&data.rest, window, cx).into_any_element(),
-        "overlay" => crate::components::user_settings::pages::app::app_overlay_settings::app_overlay_settings(window, cx),
+        "overlay" => crate::components::user_settings::pages::app::app_overlay_settings::app_overlay_settings(cx),
         "whats-new" => crate::components::user_settings::pages::app::app_whats_new_settings::app_whats_new_settings(
             &data.rest,
             &data.client_state,

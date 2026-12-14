@@ -19,6 +19,7 @@ use crate::stores::app_store::AppStore;
 
 const FOREGROUND_POLL_INTERVAL: Duration = Duration::from_millis(1000);
 const TOAST_DURATION: Duration = Duration::from_millis(5000);
+pub const TOAST_EXIT_DURATION: Duration = Duration::from_millis(250);
 const MAX_TOASTS: usize = 3;
 const MAX_MESSAGE_LENGTH: usize = 2000;
 const TEST_ENVIRONMENT_VARIABLE: &str = "MZ_OVERLAY_TEST";
@@ -32,6 +33,7 @@ pub struct GameOverlay {
     test_mode: bool,
     game_process_ids: HashSet<u32>,
     game_window: Option<isize>,
+    overlay_window: Option<isize>,
     foreground_task: Option<Task<()>>,
     voice: OverlayVoiceSnapshot,
     toasts: Vec<OverlayToast>,
@@ -128,7 +130,19 @@ pub fn push_toast(toast: OverlayToast, cx: &mut App) {
     overlay.toasts.drain(..excess);
     notify_view(cx);
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(TOAST_DURATION).await;
+        cx.background_executor()
+            .timer(TOAST_DURATION - TOAST_EXIT_DURATION)
+            .await;
+        cx.update(|cx| {
+            let overlay = cx.default_global::<GameOverlay>();
+            for existing in &mut overlay.toasts {
+                if existing.id == toast_id {
+                    existing.leaving = true;
+                }
+            }
+            notify_view(cx);
+        });
+        cx.background_executor().timer(TOAST_EXIT_DURATION).await;
         cx.update(|cx| {
             cx.default_global::<GameOverlay>()
                 .toasts
@@ -203,14 +217,18 @@ fn open_window(display_id: Option<DisplayId>, cx: &mut App) -> bool {
         window_background: WindowBackgroundAppearance::Transparent,
         ..WindowOptions::default()
     };
+    let mut overlay_window = None;
     let opened = cx.open_window(options, |window, cx| {
         window.set_input_region(Some(&[]));
+        native::set_focusable(window, false);
+        overlay_window = native::window_id(window);
         cx.new(OverlayView::new)
     });
     match opened {
         Ok(handle) => {
             let overlay = cx.default_global::<GameOverlay>();
             overlay.window = Some(handle);
+            overlay.overlay_window = overlay_window;
             overlay.display_id = Some(display.id());
             true
         }
@@ -227,6 +245,7 @@ fn close_window(cx: &mut App) {
     overlay.visible = false;
     overlay.interactive = false;
     overlay.display_id = None;
+    overlay.overlay_window = None;
     if let Some(window) = overlay.window.take() {
         let _ = window.update(cx, |_view, window, _cx| window.remove_window());
     }
@@ -286,10 +305,12 @@ fn apply_interactive(value: bool, return_focus_to_game: bool, cx: &mut App) {
     let _ = window.update(cx, |view, window, cx| {
         if value {
             window.set_input_region(None);
+            native::set_focusable(window, true);
             native::bring_forward(window);
             view.focus(window, cx);
         } else {
             window.set_input_region(Some(&[]));
+            native::set_focusable(window, false);
         }
         cx.notify();
     });
@@ -345,6 +366,12 @@ fn check_foreground_window(cx: &mut App) {
         return;
     };
     let overlay = cx.default_global::<GameOverlay>();
+    if overlay.overlay_window == Some(foreground.window) {
+        if let Some(game_window) = overlay.game_window {
+            native::focus_window(game_window);
+        }
+        return;
+    }
     if !overlay.game_process_ids.contains(&foreground.process_id) {
         hide(cx);
         return;
@@ -385,6 +412,15 @@ pub fn run_action(action: OverlayAction, cx: &mut App) {
             });
             return;
         }
+        OverlayAction::Close => {
+            apply_interactive(false, true, cx);
+            return;
+        }
+        OverlayAction::OpenApp => {
+            apply_interactive(false, false, cx);
+            windows::with_main_window(cx, |window, _cx| windows::show_window(window));
+            return;
+        }
         OverlayAction::SendMessage { .. } => return,
     };
     let _ = chat.update(cx, |chat, cx| chat.run_voice_shortcut(shortcut, cx));
@@ -412,9 +448,10 @@ mod native {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE, SW_SHOWNOACTIVATE,
-        SetForegroundWindow, ShowWindow,
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SW_HIDE,
+        SW_SHOWNOACTIVATE, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WS_EX_NOACTIVATE,
     };
 
     pub struct ForegroundWindow {
@@ -465,11 +502,33 @@ mod native {
         }
     }
 
+    pub fn window_id(window: &Window) -> Option<isize> {
+        native_window(window).map(|handle| handle.0 as isize)
+    }
+
+    pub fn set_focusable(window: &Window, focusable: bool) {
+        let Some(handle) = native_window(window) else {
+            return;
+        };
+        unsafe {
+            let current_style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+            let no_activate = WS_EX_NOACTIVATE.0 as isize;
+            let next_style = if focusable {
+                current_style & !no_activate
+            } else {
+                current_style | no_activate
+            };
+            if next_style != current_style {
+                SetWindowLongPtrW(handle, GWL_EXSTYLE, next_style);
+            }
+        }
+    }
+
     pub fn bring_forward(window: &Window) {
-        window.activate_window();
         if let Some(handle) = native_window(window) {
             unsafe {
                 let _ = SetForegroundWindow(handle);
+                let _ = SetFocus(Some(handle));
             }
         }
     }
@@ -498,6 +557,12 @@ mod native {
     pub fn show_without_focus(_window: &Window) {}
 
     pub fn hide(_window: &Window) {}
+
+    pub fn window_id(_window: &Window) -> Option<isize> {
+        None
+    }
+
+    pub fn set_focusable(_window: &Window, _focusable: bool) {}
 
     pub fn bring_forward(_window: &Window) {}
 
