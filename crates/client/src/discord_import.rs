@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
-pub const CHANNEL_TYPE_VOICE: u8 = 2;
-pub const CHANNEL_TYPE_CATEGORY: u8 = 4;
+pub const CHANNEL_TYPE_VOICE: u8 = 1;
+pub const CHANNEL_TYPE_CATEGORY: u8 = 2;
+pub const CHANNEL_TYPE_FORUM: u8 = 7;
 pub const DEFAULT_MAX_EXPRESSIONS: usize = 100;
 pub const SPACE_NAME_MAX_LENGTH: usize = 100;
 

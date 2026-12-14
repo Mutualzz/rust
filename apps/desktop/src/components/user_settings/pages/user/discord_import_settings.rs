@@ -9,10 +9,10 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
 use mutualzz_client::discord_import::{
-    CHANNEL_TYPE_VOICE, IMPORT_STAGES, ImportPreview, ImportProgress, ImportProgressPayload,
-    ImportResult, ImportSelection, PreviewChannel, PreviewImage, SPACE_NAME_MAX_LENGTH,
-    SelectionKind, StageProgress, active_stage, category_partial, default_space_name,
-    overall_percent, selected_channel_count, stage_done, total_channel_count,
+    CHANNEL_TYPE_FORUM, CHANNEL_TYPE_VOICE, IMPORT_STAGES, ImportPreview, ImportProgress,
+    ImportProgressPayload, ImportResult, ImportSelection, PreviewChannel, PreviewImage,
+    SPACE_NAME_MAX_LENGTH, SelectionKind, StageProgress, active_stage, category_partial,
+    default_space_name, overall_percent, selected_channel_count, stage_done, total_channel_count,
 };
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_ui::{
@@ -54,7 +54,7 @@ const ROLE_FALLBACK_COLOR: u32 = 0x99aab5;
 const ROLE_BORDER: u32 = 0x7f7f7f59;
 const ROLE_UNCHECKED_OPACITY: f32 = 0.4;
 const IMAGE_GRID_MAX_HEIGHT: f32 = 160.0;
-const IMAGE_PADDING: f32 = 4.0;
+const IMAGE_PADDING: f32 = 1.0;
 const IMAGE_RADIUS: f32 = 8.0;
 const IMAGE_HOVER: u32 = 0x7f7f7f26;
 const IMAGE_UNCHECKED_OPACITY: f32 = 0.25;
@@ -631,10 +631,10 @@ fn channel_tree(
                 )
                 .when(!category, |row| {
                     row.child(
-                        Icon::new(if channel.channel_type == Some(CHANNEL_TYPE_VOICE) {
-                            IconName::SpeakerHigh
-                        } else {
-                            IconName::Hash
+                        Icon::new(match channel.channel_type {
+                            Some(CHANNEL_TYPE_VOICE) => IconName::SpeakerHigh,
+                            Some(CHANNEL_TYPE_FORUM) => IconName::ChatsTeardrop,
+                            _ => IconName::Hash,
                         })
                         .size(px(CHANNEL_ICON_SIZE)),
                     )
@@ -705,7 +705,7 @@ fn image_grid(
                         image.id
                     )))
                     .flex()
-                    .p(px(IMAGE_PADDING))
+                    .p(theme_spacing(IMAGE_PADDING))
                     .rounded(px(IMAGE_RADIUS))
                     .cursor_pointer()
                     .transition_properties(
@@ -777,9 +777,9 @@ fn role_chips(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(6.0))
+                .gap(theme_spacing(1.5))
                 .py(px(2.0))
-                .px(px(10.0))
+                .px(theme_spacing(2.5))
                 .rounded_full()
                 .border_1()
                 .border_color(rgba(ROLE_BORDER))
