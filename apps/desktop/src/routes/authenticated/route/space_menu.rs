@@ -194,6 +194,8 @@ impl ChatView {
         };
         let vanity_code =
             mutualzz_client::space_flags::active_vanity_code(space).map(str::to_owned);
+        let link_displays =
+            mutualzz_client::space_profile::space_link_displays(space.visible_links());
         let is_owner = state.owns_space(&space_id);
         let can_invite = has_permission(
             state.own_space_permissions(&space_id),
@@ -252,6 +254,24 @@ impl ChatView {
                     });
                 },
             )));
+        }
+        let mut links_group = Vec::new();
+        if !link_displays.is_empty() {
+            let mut links_submenu = ContextSubmenu::new(t("space:menu.links"));
+            links_submenu.items = link_displays
+                .into_iter()
+                .map(|display| {
+                    let url = display.url.clone();
+                    ContextItem::new(display.label, move |window, cx| {
+                        crate::components::open_link::open_link(&url, window, cx)
+                    })
+                    .end_icon(
+                        crate::components::profile::blocks::links::kind_icon(display.kind),
+                        Weight::Regular,
+                    )
+                })
+                .collect();
+            links_group.push(ContextMenuEntry::Submenu(links_submenu));
         }
         let mut settings_group = self.space_notification_entries(&space_id, cx);
         if let Some(settings_submenu) = self.space_settings_submenu(&space_id, cx) {
@@ -314,6 +334,7 @@ impl ChatView {
         let entries = group_entries(vec![
             read_group,
             member_group,
+            links_group,
             settings_group,
             copy_group,
             danger_group,
@@ -337,8 +358,14 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<ContextSubmenu> {
         use crate::components::space_settings::space_settings_categories::space_settings_categories;
-        let permissions = self.state.read(cx).own_space_permissions(space_id);
-        let categories = space_settings_categories(permissions);
+        let (permissions, is_owner) = {
+            let state = self.state.read(cx);
+            (
+                state.own_space_permissions(space_id),
+                state.owns_space(space_id),
+            )
+        };
+        let categories = space_settings_categories(permissions, is_owner);
         let first_page = categories.first()?.pages.first()?.id;
         let category_submenus = categories
             .into_iter()
@@ -656,17 +683,29 @@ impl ChatView {
             .current_user
             .as_ref()
             .map(|user| user.display_name().to_owned());
-        let modal = cx.new(|cx| SpaceInviteModal::new(rest, display_name, create_only, window, cx));
-        let subscription =
-            cx.subscribe(&modal, |chat, _modal, event: &SpaceInviteModalEvent, cx| {
+        let client_state = self.state.clone();
+        let modal = cx.new(|cx| {
+            SpaceInviteModal::new(rest, client_state, display_name, create_only, window, cx)
+        });
+        let subscription = cx.subscribe_in(
+            &modal,
+            window,
+            |chat, _modal, event: &SpaceInviteModalEvent, window, cx| {
                 match event {
+                    SpaceInviteModalEvent::GoToSpace(space_id) => {
+                        chat.navigate(
+                            mutualzz_client::navigation::AppRoute::SpaceHome(space_id.clone()),
+                            window,
+                            cx,
+                        );
+                    }
                     SpaceInviteModalEvent::Close => {}
                     SpaceInviteModalEvent::Joined {
                         space_id,
                         channel_id,
                     } => {
                         if let Some(channel_id) = channel_id {
-                            chat.pending_join = Some((space_id.clone(), channel_id.clone()));
+                            chat.pending_join = Some((space_id.clone(), Some(channel_id.clone())));
                         }
                     }
                     SpaceInviteModalEvent::FriendInvite(code) => chat.open_invite(code.clone(), cx),
@@ -677,7 +716,8 @@ impl ChatView {
                 }
                 chat.space_invite_create = None;
                 cx.notify();
-            });
+            },
+        );
         self.space_invite_create = Some((modal, subscription));
         cx.notify();
     }

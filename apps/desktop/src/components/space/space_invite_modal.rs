@@ -4,8 +4,9 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
-use mutualzz_client::{AvatarFile, RestClient, rest_error};
+use mutualzz_client::{AvatarFile, ClientState, RestClient, rest_error};
 use mutualzz_i18n::{t, t_args};
+use mutualzz_protocol::InviteDetails;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, PaperProps,
     StyledTypography,
@@ -19,6 +20,11 @@ use crate::components::image_cropper::{
     zoom_slider,
 };
 use crate::components::paper::{self, paper};
+use crate::components::space::space_banner::url_resource;
+use crate::components::space::space_invite_backdrop::space_invite_backdrop;
+use crate::components::space::space_profile_preview::{
+    SpaceProfilePreviewProps, space_profile_preview,
+};
 
 const CARD_RADIUS: f32 = 12.0;
 const CARD_ELEVATION: i8 = 2;
@@ -31,6 +37,9 @@ const UPLOAD_LABEL_SIZE: f32 = 10.0;
 const EXAMPLE_CODE: &str = "fJ2XlEuD";
 const EXAMPLE_LINK: &str = "https://mutualzz.com/invite/fJ2XlEuD";
 const SPACE_INVITE_TYPE: u8 = 0;
+const PREVIEW_WIDTH: f32 = 480.0;
+const PREVIEW_MIN_HEIGHT: f32 = 520.0;
+const NSFW_NOTE_RADIUS: f32 = 8.0;
 const MIN_WIDTH: Responsive<f32> = Responsive {
     xs: 0.0,
     sm: Some(340.0),
@@ -95,11 +104,14 @@ pub enum SpaceInviteModalEvent {
         channel_id: Option<String>,
     },
     FriendInvite(String),
+    GoToSpace(String),
     OpenDiscordImport,
 }
 
 pub struct SpaceInviteModal {
     rest: RestClient,
+    client_state: Entity<ClientState>,
+    preview_invite: Option<InviteDetails>,
     creating: bool,
     create_only: bool,
     invite_link: Entity<InputState>,
@@ -115,6 +127,7 @@ impl EventEmitter<SpaceInviteModalEvent> for SpaceInviteModal {}
 impl SpaceInviteModal {
     pub fn new(
         rest: RestClient,
+        client_state: Entity<ClientState>,
         display_name: Option<String>,
         create_only: bool,
         window: &mut Window,
@@ -147,6 +160,8 @@ impl SpaceInviteModal {
         ];
         Self {
             rest,
+            client_state,
+            preview_invite: None,
             creating: create_only,
             create_only,
             invite_link,
@@ -183,9 +198,33 @@ impl SpaceInviteModal {
             let Some(invite) = rest.invite(&code).await? else {
                 anyhow::bail!("Unknown Invite");
             };
-            if invite.invite_type != SPACE_INVITE_TYPE {
-                return Ok(SpaceInviteModalEvent::FriendInvite(invite.code));
-            }
+            Ok(invite)
+        });
+        cx.spawn(async move |modal, cx| {
+            let result = request.await;
+            let _ = modal.update(cx, |modal, cx| {
+                modal.pending = false;
+                match result {
+                    Ok(invite) if invite.invite_type != SPACE_INVITE_TYPE => {
+                        cx.emit(SpaceInviteModalEvent::FriendInvite(invite.code))
+                    }
+                    Ok(invite) => modal.preview_invite = Some(invite),
+                    Err(error) => crate::components::toast::show_error(error.to_string(), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn join_previewed(&mut self, cx: &mut Context<Self>) {
+        let Some(invite) = self.preview_invite.clone() else {
+            return;
+        };
+        self.pending = true;
+        cx.notify();
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move {
             let space_id = invite
                 .space
                 .as_ref()
@@ -211,6 +250,151 @@ impl SpaceInviteModal {
             });
         })
         .detach();
+    }
+
+    fn render_preview(
+        &self,
+        invite: &InviteDetails,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(space) = invite.space.clone() else {
+            return div().into_any_element();
+        };
+        let (is_in_space, nsfw_enabled) = {
+            let state = self.client_state.read(cx);
+            let current_user_id = state.current_user.as_ref().map(|user| user.id.clone());
+            let is_in_space = space.members.as_ref().is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|member| Some(&member.user_id) == current_user_id.as_ref())
+            });
+            (is_in_space, state.nsfw_enabled)
+        };
+        let is_nsfw_blocked = space.nsfw == Some(true) && !nsfw_enabled && !is_in_space;
+        let preview = space_profile_preview(
+            SpaceProfilePreviewProps {
+                id: "space-join-preview".into(),
+                name: space.name.clone(),
+                icon_url: self.rest.invite_space_icon_url(&space),
+                banner: self
+                    .rest
+                    .space_banner_url_for(&space.id, space.banner.as_deref())
+                    .map(|url| url_resource(&url)),
+                banner_color: space
+                    .banner_color
+                    .as_deref()
+                    .and_then(mutualzz_ui_core::parse_color),
+                traits: space.traits.clone(),
+                game_ids: space.game_ids.clone(),
+                links: space.visible_links().to_vec(),
+                width: None,
+            },
+            &self.rest,
+            window,
+            cx,
+        );
+        let nsfw_note = is_nsfw_blocked.then(|| {
+            paper(paper::default_props(), cx)
+                .px(theme_spacing(2.0))
+                .py(theme_spacing(1.0))
+                .rounded(px(NSFW_NOTE_RADIUS))
+                .child(
+                    div()
+                        .typography(TypographyLevel::BodySm)
+                        .text_center()
+                        .child(t("auth:invite.nsfwBlocked")),
+                )
+        });
+        let pending = self.pending;
+        let space_id = space.id.clone();
+        let content = div()
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .w_full()
+            .gap(theme_spacing(2.5))
+            .p(theme_spacing(4.0))
+            .child(preview)
+            .children(nsfw_note)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme_spacing(1.5))
+                    .child(
+                        Button::new(
+                            "space-join-preview-back",
+                            t("common:back"),
+                            ButtonProps {
+                                variant: Variant::Soft,
+                                color: Color::Neutral.into(),
+                                disabled: pending,
+                                ..crate::components::button::default_props()
+                            },
+                        )
+                        .on_click(cx.listener(
+                            |modal, _event, _window, cx| {
+                                modal.preview_invite = None;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        div().flex_1().child(
+                            Button::new(
+                                "space-join-preview-join",
+                                if is_in_space {
+                                    t("auth:invite.goToSpace")
+                                } else {
+                                    t("auth:onboarding.joinSpace.joinSpace")
+                                },
+                                ButtonProps {
+                                    variant: Variant::Solid,
+                                    color: Color::Success.into(),
+                                    disabled: pending || is_nsfw_blocked,
+                                    full_width: true,
+                                    ..crate::components::button::default_props()
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |modal, _event, _window, cx| {
+                                    if is_in_space {
+                                        cx.emit(SpaceInviteModalEvent::GoToSpace(space_id.clone()));
+                                    } else {
+                                        modal.join_previewed(cx);
+                                    }
+                                },
+                            )),
+                        ),
+                    ),
+            )
+            .into_any_element();
+        let viewport_width = f32::from(window.viewport_size().width);
+        let width = if breakpoint_for_width(viewport_width) == Breakpoint::Xs {
+            viewport_width * EXTRA_SMALL_WIDTH_FRACTION
+        } else {
+            PREVIEW_WIDTH
+        };
+        paper(
+            PaperProps {
+                elevation: CARD_ELEVATION,
+                ..paper::default_props()
+            },
+            cx,
+        )
+        .id("space-join-preview-card")
+        .flex_col()
+        .rounded(px(CARD_RADIUS))
+        .w(px(width))
+        .min_h(px(PREVIEW_MIN_HEIGHT))
+        .overflow_hidden()
+        .child(space_invite_backdrop(
+            self.rest
+                .space_invite_background_url_for(&space.id, space.invite_background.as_deref()),
+            content,
+        ))
+        .into_any_element()
     }
 
     fn create(&mut self, size: f32, cx: &mut Context<Self>) {
@@ -620,6 +804,11 @@ impl SpaceInviteModal {
 
 impl Render for SpaceInviteModal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(invite) = self.preview_invite.clone()
+            && invite.space.is_some()
+        {
+            return self.render_preview(&invite, window, cx);
+        }
         let viewport_width = f32::from(window.viewport_size().width);
         let breakpoint = breakpoint_for_width(viewport_width);
         let min_width = if breakpoint == Breakpoint::Xs {
@@ -667,5 +856,6 @@ impl Render for SpaceInviteModal {
             }),
         )
         .children(children)
+        .into_any_element()
     }
 }

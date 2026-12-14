@@ -1,11 +1,11 @@
 use mutualzz_i18n::{t, t_args, t_count};
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, img, prelude::*, px};
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::RestClient;
 use mutualzz_protocol::{
-    CodedLink, INVITE_TYPE_FRIEND, RELATIONSHIP_FRIEND, RELATIONSHIP_OUTGOING_REQUEST, Space,
+    CodedLink, INVITE_TYPE_FRIEND, RELATIONSHIP_FRIEND, RELATIONSHIP_OUTGOING_REQUEST,
 };
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, PaperProps, StyledTypography};
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
@@ -15,6 +15,8 @@ use crate::components::paper::{self, paper};
 use crate::components::space::space_icon::space_icon;
 use crate::components::user::user_avatar::user_avatar;
 
+const BANNER_HEIGHT: f32 = 72.0;
+const BANNER_CDN_SIZE: u32 = 512;
 const PREVIEW_WIDTH: f32 = 320.0;
 const PREVIEW_RADIUS: f32 = 8.0;
 const PREVIEW_ELEVATION_EMBOSSED: i8 = 3;
@@ -203,23 +205,25 @@ fn space_preview(
         .as_ref()
         .map(|space| space.name.clone())
         .unwrap_or_else(|| t("chat:unknownSpace").to_owned());
-    let icon_url = link.space.as_ref().and_then(|space| {
-        rest.space_icon_url(&Space {
-            id: space.id.clone(),
-            name: space.name.clone(),
-            description: None,
-            theme_id: None,
-            theme: None,
-            icon: space.icon.clone(),
-            owner_id: None,
-            channels: None,
-            roles: None,
-            members: None,
-            expressions: None,
-            flags: None,
-            vanity_code: None,
-            vanity_channel_id: None,
-        })
+    let icon_url = link
+        .space
+        .as_ref()
+        .and_then(|space| rest.space_icon_url_for(&space.id, space.icon.as_deref()));
+    let banner = link.space.as_ref().and_then(|space| {
+        let url =
+            rest.space_banner_url_sized(&space.id, space.banner.as_deref(), BANNER_CDN_SIZE)?;
+        let color = space
+            .banner_color
+            .as_deref()
+            .and_then(mutualzz_ui_core::parse_color);
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .h(px(BANNER_HEIGHT))
+                .when_some(color, |strip, color| strip.bg(color))
+                .child(img(url).size_full().object_fit(gpui::ObjectFit::Cover)),
+        )
     });
     let channel_suffix = link
         .channel
@@ -259,54 +263,61 @@ fn space_preview(
     .flex_col()
     .w(px(PREVIEW_WIDTH))
     .rounded(px(PREVIEW_RADIUS))
-    .p(theme_spacing(2.5))
-    .gap(theme_spacing(1.5))
+    .overflow_hidden()
     .cursor_pointer()
     .on_click(move |_event, window, cx| on_open(window, cx))
+    .children(banner)
     .child(
         div()
             .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(2.0))
-            .child(space_icon(
-                SharedString::from(format!("coded-link-icon-{}", link.code)),
-                &space_name,
-                icon_url,
-                false,
-                SPACE_ICON_SIZE,
-                cx,
-            ))
+            .flex_col()
+            .p(theme_spacing(2.5))
+            .gap(theme_spacing(1.5))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
-                    .gap(theme_spacing(0.25))
-                    .min_w_0()
-                    .child(ellipsized_bold(space_name))
-                    .children(counts.map(|counts| {
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(2.0))
+                    .child(space_icon(
+                        SharedString::from(format!("coded-link-icon-{}", link.code)),
+                        &space_name,
+                        icon_url,
+                        false,
+                        SPACE_ICON_SIZE,
+                        cx,
+                    ))
+                    .child(
                         div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(secondary)
-                            .child(counts)
-                    })),
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .gap(theme_spacing(0.25))
+                            .min_w_0()
+                            .child(ellipsized_bold(space_name))
+                            .children(counts.map(|counts| {
+                                div()
+                                    .typography(TypographyLevel::BodyXs)
+                                    .text_color(secondary)
+                                    .child(counts)
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .typography(TypographyLevel::BodyXs)
+                    .text_color(secondary)
+                    .child(div().flex_none().child(invite_text))
+                    .when_some(channel_suffix, |row, channel_suffix| {
+                        row.child(div().flex_none().child("\u{a0}"))
+                            .child(div().min_w_0().child(channel_suffix))
+                    }),
             ),
-    )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .min_w_0()
-            .overflow_hidden()
-            .typography(TypographyLevel::BodyXs)
-            .text_color(secondary)
-            .child(div().flex_none().child(invite_text))
-            .when_some(channel_suffix, |row, channel_suffix| {
-                row.child(div().flex_none().child("\u{a0}"))
-                    .child(div().min_w_0().child(channel_suffix))
-            }),
     )
     .into_any_element()
 }

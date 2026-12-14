@@ -17,6 +17,7 @@ use crate::components::channel::channel_list_item::{
 };
 use crate::components::dm_channel::bridge_channel_list::BridgeChannelList;
 use crate::components::paper::{self, paper};
+use crate::components::space::space_banner::{space_banner, url_resource};
 use crate::components::unread_indicator::unread_indicator;
 use crate::components::voice::member_drag::ChannelListVoiceDrag;
 use crate::components::voice::member_row::{
@@ -90,6 +91,8 @@ pub struct ChannelListSortable {
 pub struct ChannelList {
     pub space_id: String,
     pub space_name: SharedString,
+    pub banner_url: Option<String>,
+    pub banner_color: Option<gpui::Hsla>,
     pub space_flags: u64,
     pub menu_open: bool,
     pub can_invite: bool,
@@ -240,6 +243,10 @@ impl RenderOnce for ChannelList {
         )
         .into_any_element();
         let list_space_id = self.space_id.clone();
+        let banner = self
+            .banner_url
+            .as_deref()
+            .map(|url| space_banner(url_resource(url), self.banner_color, window, cx));
         let sidebar_tab = self
             .bridges
             .as_ref()
@@ -436,42 +443,53 @@ impl RenderOnce for ChannelList {
         .child(header)
         .child(
             div()
+                .id("channel-list-scroll")
+                .relative()
                 .flex()
                 .flex_col()
-                .pt(theme_spacing(1.25))
-                .pb(theme_spacing(0.5))
-                .gap(px(NAV_ROW_GAP))
-                .children(nav_rows),
+                .flex_1()
+                .min_h_0()
+                .overflow_x_hidden()
+                .overflow_y_scroll()
+                .children(banner)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .pt(theme_spacing(1.25))
+                        .pb(theme_spacing(0.5))
+                        .gap(px(NAV_ROW_GAP))
+                        .children(nav_rows),
+                )
+                .when_some(
+                    bridge_list.filter(|_list| sidebar_tab == SpaceSidebarTab::Bridges),
+                    |scroller, bridge_list| scroller.child(bridge_list),
+                )
+                .when(sidebar_tab == SpaceSidebarTab::Channels, |scroller| {
+                    scroller.child(
+                        div()
+                            .id("channel-list-channels")
+                            .on_mouse_down(gpui::MouseButton::Right, {
+                                let menu_space = list_space_id.clone();
+                                move |event, window, cx| {
+                                    crate::routes::authenticated::open_channel_list_menu(
+                                        menu_space.clone(),
+                                        event.position,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            })
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .flex_shrink_0()
+                            .pt(px(LIST_PADDING_BLOCK))
+                            .pb(px(LIST_PADDING_BLOCK))
+                            .children(items),
+                    )
+                }),
         )
-        .when_some(
-            bridge_list.filter(|_list| sidebar_tab == SpaceSidebarTab::Bridges),
-            |channel_list, bridge_list| channel_list.child(bridge_list),
-        )
-        .when(sidebar_tab == SpaceSidebarTab::Channels, |channel_list| {
-            channel_list.child(
-                div()
-                    .id("channel-list-scroll")
-                    .on_mouse_down(gpui::MouseButton::Right, {
-                        let menu_space = list_space_id.clone();
-                        move |event, window, cx| {
-                            crate::routes::authenticated::open_channel_list_menu(
-                                menu_space.clone(),
-                                event.position,
-                                window,
-                                cx,
-                            );
-                        }
-                    })
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .pt(px(LIST_PADDING_BLOCK))
-                    .pb(px(LIST_PADDING_BLOCK))
-                    .overflow_x_hidden()
-                    .overflow_y_scroll()
-                    .children(items),
-            )
-        })
     }
 }

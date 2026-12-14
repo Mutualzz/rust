@@ -19,6 +19,7 @@ use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 use crate::components::paper::{self, paper};
 use crate::components::space::space_badge::space_badge;
 use crate::components::space::space_icon::space_icon;
+use crate::components::space::space_invite_backdrop::space_invite_backdrop;
 use crate::components::user::user_avatar::user_avatar;
 use crate::routes::authenticated::ChatView;
 use crate::stores::query_client;
@@ -167,6 +168,24 @@ impl InvitePage {
         self.chat
             .upgrade()
             .is_some_and(|chat| chat.read(cx).needs_onboarding(cx))
+    }
+
+    fn is_nsfw_blocked(
+        &self,
+        invite: &InviteDetails,
+        current_user_id: Option<&str>,
+        cx: &gpui::App,
+    ) -> bool {
+        let nsfw_enabled = self
+            .chat
+            .upgrade()
+            .is_some_and(|chat| chat.read(cx).nsfw_enabled(cx));
+        invite
+            .space
+            .as_ref()
+            .is_some_and(|space| space.nsfw == Some(true))
+            && !nsfw_enabled
+            && !Self::is_in_space(invite, current_user_id)
     }
 
     fn join_automatically(
@@ -420,6 +439,7 @@ impl InvitePage {
             return div().into_any_element();
         };
         let is_in_space = Self::is_in_space(invite, current_user_id);
+        let nsfw_blocked = self.is_nsfw_blocked(invite, current_user_id, cx);
         let inviter_name = invite.inviter.as_ref().map(|inviter| {
             inviter
                 .global_name
@@ -474,6 +494,18 @@ impl InvitePage {
                         ),
                 ),
             )
+            .when(nsfw_blocked, |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .justify_center()
+                        .px(theme_spacing(10.0))
+                        .mb(theme_spacing(1.5))
+                        .text_center()
+                        .typography(TypographyLevel::BodyMd)
+                        .child(t("auth:invite.nsfwBlocked")),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -491,7 +523,7 @@ impl InvitePage {
                             },
                             ButtonProps {
                                 expand: true,
-                                disabled: self.joining,
+                                disabled: self.joining || nsfw_blocked,
                                 ..ButtonProps::default()
                             },
                         )
@@ -566,7 +598,11 @@ impl Render for InvitePage {
                 let invite = invite.clone();
                 self.render_friend(&invite, current_user_id.as_deref(), cx)
             }
-            Some(Some(invite)) if invite.space.is_some() && self.joins_automatically(cx) => {
+            Some(Some(invite))
+                if invite.space.is_some()
+                    && self.joins_automatically(cx)
+                    && !self.is_nsfw_blocked(invite, current_user_id.as_deref(), cx) =>
+            {
                 let invite = invite.clone();
                 self.join_automatically(invite.clone(), current_user_id.as_deref(), cx);
                 self.render_joining(&invite, cx)
@@ -578,27 +614,38 @@ impl Render for InvitePage {
             Some(Some(_)) => div().into_any_element(),
             Some(None) => self.render_invalid(cx),
         };
+        let background_url = match &load {
+            Some(Some(invite)) if invite.invite_type != INVITE_TYPE_FRIEND => {
+                invite.space.as_ref().and_then(|space| {
+                    self.rest.space_invite_background_url_for(
+                        &space.id,
+                        space.invite_background.as_deref(),
+                    )
+                })
+            }
+            _ => None,
+        };
+        let card = paper(
+            PaperProps {
+                elevation: CARD_ELEVATION,
+                ..paper::default_props()
+            },
+            cx,
+        )
+        .flex_col()
+        .justify_center()
+        .w(px(CARD_SIZE_WIDTH))
+        .h(px(CARD_SIZE_HEIGHT))
+        .p(theme_spacing(2.0))
+        .rounded(px(CARD_RADIUS))
+        .child(content);
         div()
             .id(SharedString::from(format!("invite-page-{}", self.code)))
             .size_full()
             .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                paper(
-                    PaperProps {
-                        elevation: CARD_ELEVATION,
-                        ..paper::default_props()
-                    },
-                    cx,
-                )
-                .flex_col()
-                .justify_center()
-                .w(px(CARD_SIZE_WIDTH))
-                .h(px(CARD_SIZE_HEIGHT))
-                .p(theme_spacing(2.0))
-                .rounded(px(CARD_RADIUS))
-                .child(content),
-            )
+            .child(space_invite_backdrop(
+                background_url,
+                card.into_any_element(),
+            ))
     }
 }
