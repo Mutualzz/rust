@@ -70,7 +70,7 @@ impl ChatView {
     }
 
     pub(super) fn list_column(&self) -> ListColumn {
-        if self.feed_route.is_some() {
+        if self.feed_route.is_some() || self.explore_active() {
             ListColumn::Feed
         } else if self.selected_section == Section::DirectMessages {
             ListColumn::DirectMessages

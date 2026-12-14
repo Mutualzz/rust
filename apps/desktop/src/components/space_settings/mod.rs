@@ -1,7 +1,9 @@
 mod bans;
+mod discovery;
 mod expressions;
 mod invites;
 pub mod minecraft_bridge;
+mod overview;
 mod partner;
 mod profile;
 pub mod role_add_members;
@@ -81,8 +83,11 @@ pub struct SpaceSettingsModal {
     description_toolbar: Entity<crate::components::markdown::hover_toolbar::HoverToolbar>,
     cropper: Entity<ImageCropperState>,
     remove_icon: bool,
+    locale_draft: Option<String>,
+    profile_settings: Entity<profile::SpaceProfileSettings>,
     profile_error: Option<String>,
     saving_profile: bool,
+    updating_nsfw: bool,
     copied_invite: Option<String>,
     hovered_invite: Option<String>,
     deleting_all_invites: bool,
@@ -93,6 +98,10 @@ pub struct SpaceSettingsModal {
     partner_pitch: Entity<InputState>,
     partner_error: Option<String>,
     submitting_application: bool,
+    discovery_pitch: Entity<InputState>,
+    discovery_error: Option<String>,
+    discovery_applying: bool,
+    discovery_withdrawing: bool,
     ban_search: Entity<InputState>,
     hovered_ban: Option<String>,
     bans_requested: bool,
@@ -147,7 +156,7 @@ impl SpaceSettingsModal {
             .find(|space| space.id == space_id)
             .cloned();
         let name = cx.new(InputState::new);
-        let description = profile::description_input(&rest, cx);
+        let description = overview::description_input(&rest, cx);
         let description_toolbar = {
             let input = description.clone();
             cx.new(|cx| crate::components::markdown::hover_toolbar::HoverToolbar::new(input, cx))
@@ -189,6 +198,7 @@ impl SpaceSettingsModal {
         });
         let vanity_input = cx.new(|cx| InputState::new(cx).with_max_length(VANITY_MAX_LENGTH));
         let partner_pitch = partner::pitch_input(cx);
+        let discovery_pitch = discovery::pitch_input(cx);
         let ban_search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:bans.searchPlaceholder")));
         let cropper = cx.new(|_cx| ImageCropperState::new());
@@ -205,6 +215,22 @@ impl SpaceSettingsModal {
                     rest,
                     client_state,
                     settings,
+                    window,
+                    cx,
+                )
+            })
+        };
+        let profile_settings = {
+            let settings = settings.clone();
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|cx| {
+                profile::SpaceProfileSettings::new(
+                    rest,
+                    client_state,
+                    settings,
+                    space_id,
                     window,
                     cx,
                 )
@@ -257,6 +283,13 @@ impl SpaceSettingsModal {
                 },
             ),
             cx.subscribe(
+                &discovery_pitch,
+                |modal, _input, _event: &InputStateEvent, cx| {
+                    modal.discovery_error = None;
+                    cx.notify();
+                },
+            ),
+            cx.subscribe(
                 &ban_search,
                 |_modal, _input, _event: &InputStateEvent, cx| cx.notify(),
             ),
@@ -290,6 +323,7 @@ impl SpaceSettingsModal {
                 |modal, _input, _event: &InputStateEvent, cx| modal.debounce_role_member_search(cx),
             ),
             cx.observe(&settings, |_modal, _settings, cx| cx.notify()),
+            cx.observe(&profile_settings, |_modal, _profile, cx| cx.notify()),
             cx.observe(&client_state, |_modal, _state, cx| cx.notify()),
         ];
         let invite_ticker = cx.spawn(async move |modal, cx| {
@@ -318,8 +352,11 @@ impl SpaceSettingsModal {
             description_toolbar,
             cropper,
             remove_icon: false,
+            locale_draft: space.as_ref().and_then(|space| space.locale.clone()),
+            profile_settings,
             profile_error: None,
             saving_profile: false,
+            updating_nsfw: false,
             copied_invite: None,
             hovered_invite: None,
             deleting_all_invites: false,
@@ -330,6 +367,10 @@ impl SpaceSettingsModal {
             partner_pitch,
             partner_error: None,
             submitting_application: false,
+            discovery_pitch,
+            discovery_error: None,
+            discovery_applying: false,
+            discovery_withdrawing: false,
             ban_search,
             hovered_ban: None,
             bans_requested: false,
@@ -383,12 +424,21 @@ impl SpaceSettingsModal {
         cx: &mut Context<Self>,
     ) {
         match location.page.id {
-            "profile" => {
-                self.reset_profile(window, cx);
+            "overview" => self.reset_overview(window, cx),
+            "profile" => self
+                .profile_settings
+                .update(cx, |profile, cx| profile.reset(window, cx)),
+            "partner" => {
                 self.partner_error = None;
                 self.partner_pitch
                     .update(cx, |input, cx| input.set_content(String::new(), window, cx));
                 self.ensure_vanity_info(cx);
+            }
+            "explore" => {
+                self.discovery_error = None;
+                self.discovery_pitch
+                    .update(cx, |input, cx| input.set_content(String::new(), window, cx));
+                self.ensure_discovery(cx);
             }
             "theme" => {
                 self.space_themes_requested = false;
@@ -435,11 +485,18 @@ impl SpaceSettingsModal {
             "minecraft-bridge/servers" | "minecraft-bridge/players" => {
                 self.minecraft_bridge.clone().into_any_element()
             }
-            _ => self.profile_page(is_owner, window, cx),
+            "profile" => self
+                .profile_settings
+                .update(cx, |profile, cx| profile.render_page(window, cx)),
+            "partner" if is_owner => self
+                .partner_card(cx)
+                .unwrap_or_else(|| div().into_any_element()),
+            "explore" if is_owner => self.discovery_page(cx),
+            _ => self.overview_page(window, cx),
         }
     }
 
-    fn identity(&self, space: &Space, can_open_profile: bool, cx: &mut App) -> AnyElement {
+    fn identity(&self, space: &Space, can_open_overview: bool, cx: &mut App) -> AnyElement {
         let icon = space_icon(
             "space-settings-identity-icon",
             &space.name,
@@ -449,10 +506,10 @@ impl SpaceSettingsModal {
             cx,
         )
         .into_any_element();
-        let on_click: Option<SettingsAction> = can_open_profile.then(|| {
+        let on_click: Option<SettingsAction> = can_open_overview.then(|| {
             let settings = self.settings.clone();
             Rc::new(move |window: &mut Window, cx: &mut App| {
-                navigate(&settings, "profile", window, cx)
+                navigate(&settings, "overview", window, cx)
             }) as SettingsAction
         });
         settings_identity_card(
@@ -481,9 +538,9 @@ impl Render for SpaceSettingsModal {
                 state.owns_space(&self.space_id),
             )
         };
-        let categories = space_settings_categories(permissions);
-        let can_open_profile = resolve_settings_location(&categories, "profile", &[])
-            .is_some_and(|location| location.page.id == "profile");
+        let categories = space_settings_categories(permissions, is_owner);
+        let can_open_overview = resolve_settings_location(&categories, "overview", &[])
+            .is_some_and(|location| location.page.id == "overview");
         let location = begin_frame(&self.settings, categories, window, cx);
         let address = location
             .as_ref()
@@ -495,7 +552,7 @@ impl Render for SpaceSettingsModal {
                 self.open_page(location, window, cx);
             }
         }
-        let identity = self.identity(&space, can_open_profile, cx);
+        let identity = self.identity(&space, can_open_overview, cx);
         let footer = if is_owner {
             vec![
                 Button::new(

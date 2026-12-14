@@ -10,7 +10,7 @@ use crate::components::settings::types::{
 
 const ROLES_ICON_TURNS: f32 = 0.25;
 
-pub fn space_settings_categories(permissions: u64) -> Vec<SettingsCategory> {
+pub fn space_settings_categories(permissions: u64, is_owner: bool) -> Vec<SettingsCategory> {
     let visible = |page: SettingsPage, needed: &[u64]| {
         has_any_permission(permissions, needed).then_some(page)
     };
@@ -20,6 +20,10 @@ pub fn space_settings_categories(permissions: u64) -> Vec<SettingsCategory> {
             Some("space:nav.categories.space"),
             [
                 visible(
+                    SettingsPage::new("overview", "space:nav.pages.overview", IconName::Info),
+                    &[PERMISSION_MANAGE_SPACE],
+                ),
+                visible(
                     SettingsPage::new("profile", "space:nav.pages.profile", IconName::PaintBrush),
                     &[PERMISSION_MANAGE_SPACE],
                 ),
@@ -28,6 +32,12 @@ pub fn space_settings_categories(permissions: u64) -> Vec<SettingsCategory> {
                         .description("space:theme.description"),
                     &[PERMISSION_MANAGE_SPACE],
                 ),
+                is_owner.then(|| {
+                    SettingsPage::new("partner", "space:nav.pages.partner", IconName::Handshake)
+                }),
+                is_owner.then(|| {
+                    SettingsPage::new("explore", "space:nav.pages.explore", IconName::Compass)
+                }),
             ]
             .into_iter()
             .flatten()
@@ -112,15 +122,37 @@ mod tests {
 
     #[test]
     fn pages_follow_permissions_and_empty_categories_disappear() {
-        assert!(space_settings_categories(0).is_empty());
-        let ban_only = space_settings_categories(PERMISSION_BAN_MEMBERS);
+        assert!(space_settings_categories(0, false).is_empty());
+        let ban_only = space_settings_categories(PERMISSION_BAN_MEMBERS, false);
         assert_eq!(ban_only.len(), 1);
         assert_eq!(ban_only[0].pages[0].id, "bans");
-        let manage = space_settings_categories(PERMISSION_MANAGE_SPACE);
-        let ids: Vec<&str> = manage
-            .iter()
-            .flat_map(|category| category.pages.iter().map(|page| page.id))
-            .collect();
-        assert_eq!(ids, vec!["profile", "theme", "invites", "minecraft-bridge"]);
+        let page_ids = |categories: Vec<SettingsCategory>| -> Vec<&'static str> {
+            categories
+                .iter()
+                .flat_map(|category| category.pages.iter().map(|page| page.id))
+                .collect()
+        };
+        assert_eq!(
+            page_ids(space_settings_categories(PERMISSION_MANAGE_SPACE, false)),
+            vec![
+                "overview",
+                "profile",
+                "theme",
+                "invites",
+                "minecraft-bridge"
+            ]
+        );
+        assert_eq!(
+            page_ids(space_settings_categories(PERMISSION_MANAGE_SPACE, true)),
+            vec![
+                "overview",
+                "profile",
+                "theme",
+                "partner",
+                "explore",
+                "invites",
+                "minecraft-bridge"
+            ]
+        );
     }
 }

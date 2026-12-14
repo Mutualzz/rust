@@ -47,6 +47,8 @@ pub struct SpacesSidebar {
     pub spaces: Vec<SpaceRailItem>,
     pub on_select_dms: RailClickHandler,
     pub on_select_space: SpaceClickHandler,
+    pub explore_active: bool,
+    pub on_select_explore: RailClickHandler,
     pub sortable: Option<ChannelListSortable>,
     pub on_sort_key: Option<SpaceKeyHandler>,
 }
@@ -84,6 +86,9 @@ impl RenderOnce for SpacesSidebar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_dms = self.on_dms;
         let on_select_dms = self.on_select_dms.clone();
+        let explore_active = self.explore_active;
+        let on_select_explore = self.on_select_explore.clone();
+        let explore_group = SharedString::from("explore-spaces-slot");
         let dm_badge = (self.dm_mention_count > 0)
             .then(|| mention_badge(self.dm_mention_count, cx).into_any_element());
         let neutral_border = with_alpha(cx.theme().colors.neutral, SPACE_TOOLTIP_BORDER_ALPHA);
@@ -266,6 +271,44 @@ impl RenderOnce for SpacesSidebar {
                             crate::routes::authenticated::open_space_create(window, cx)
                         }),
                     ),
+                ),
+            )
+            .child(
+                sidebar_rail_tooltip("explore-spaces", t("space:sidebar.explore")).child(
+                    sidebar_rail_slot(explore_group.clone())
+                        .child(sidebar_pill(
+                            "explore-spaces-pill",
+                            if explore_active {
+                                PillType::Active
+                            } else {
+                                PillType::None
+                            },
+                            SIDEBAR_RAIL_ITEM_SIZE,
+                            (!explore_active).then_some(explore_group),
+                            cx,
+                        ))
+                        .child(
+                            IconButton::new(
+                                "explore-spaces",
+                                Icon::new(IconName::Compass).weight(Weight::Fill),
+                                IconButtonProps {
+                                    size: SizeValue::Pixels(CREATE_BUTTON_SIZE),
+                                    variant: if explore_active {
+                                        Variant::Solid
+                                    } else {
+                                        Variant::Soft
+                                    },
+                                    ..icon_button::default_props(cx)
+                                },
+                            )
+                            .aria_label(t("space:sidebar.explore"))
+                            .on_click(move |_event, window, cx| {
+                                if explore_active {
+                                    return;
+                                }
+                                on_select_explore(window, cx);
+                            }),
+                        ),
                 ),
             )
     }

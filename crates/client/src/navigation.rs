@@ -16,9 +16,16 @@ pub enum FeedTab {
     Saved,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExploreTab {
+    All,
+    Featured,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppRoute {
     Feed(FeedTab),
+    Explore(ExploreTab),
     FeedPost(String),
     Changelog(String),
     DirectMessagesHome,
@@ -80,6 +87,8 @@ impl AppRoute {
             Self::Feed(FeedTab::Friends) => "/feed/friends".to_owned(),
             Self::Feed(FeedTab::Saved) => "/feed/saved".to_owned(),
             Self::FeedPost(post_id) => format!("/feed/posts/{post_id}"),
+            Self::Explore(ExploreTab::All) => "/explore".to_owned(),
+            Self::Explore(ExploreTab::Featured) => "/explore/featured".to_owned(),
             Self::Changelog(changelog_id) => format!("/changelogs/{changelog_id}"),
             Self::DirectMessagesHome => "/@me".to_owned(),
             Self::Friends => "/@me/friends".to_owned(),
@@ -135,6 +144,8 @@ impl AppRoute {
             ["feed", "saved", ..] => Some(Self::Feed(FeedTab::Saved)),
             ["feed", "posts", post_id] => Some(Self::FeedPost((*post_id).to_owned())),
             ["feed", ..] => Some(Self::Feed(FeedTab::Explore)),
+            ["explore"] => Some(Self::Explore(ExploreTab::All)),
+            ["explore", "featured"] => Some(Self::Explore(ExploreTab::Featured)),
             ["changelogs", changelog_id] => Some(Self::Changelog((*changelog_id).to_owned())),
             ["@me"] => Some(Self::DirectMessagesHome),
             ["@me", "friends"] => Some(Self::Friends),
@@ -236,7 +247,10 @@ pub struct RouteMemory<'memory> {
 }
 
 fn is_navigable(channel_type: ChannelType) -> bool {
-    channel_type != ChannelType::Category
+    !matches!(
+        channel_type,
+        ChannelType::Category | ChannelType::PublicThread | ChannelType::PrivateThread
+    )
 }
 
 pub fn vanity_landing_channel(state: &ClientState, space_id: &str) -> Option<String> {
@@ -600,6 +614,8 @@ mod tests {
             AppRoute::Feed(FeedTab::Friends),
             AppRoute::Feed(FeedTab::Saved),
             AppRoute::FeedPost("9".to_owned()),
+            AppRoute::Explore(ExploreTab::All),
+            AppRoute::Explore(ExploreTab::Featured),
             AppRoute::Changelog("12".to_owned()),
             AppRoute::DirectMessagesHome,
             AppRoute::Friends,
