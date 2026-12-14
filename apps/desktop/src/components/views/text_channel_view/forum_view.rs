@@ -66,6 +66,7 @@ pub(super) struct ForumViewState {
     pub sort_order: Option<ForumSortOrder>,
     pub layout: Option<ForumLayout>,
     pub archived_has_more: bool,
+    pub archived_cursor: Option<String>,
     pub loading_archived: bool,
     pub sort_menu_open: bool,
     pub composer: Option<ForumComposerState>,
@@ -83,6 +84,7 @@ impl ForumViewState {
             sort_order: None,
             layout: None,
             archived_has_more: true,
+            archived_cursor: None,
             loading_archived: false,
             sort_menu_open: false,
             composer: None,
@@ -217,6 +219,10 @@ impl MessagePane {
         };
         forum.selected_tag_ids =
             mutualzz_client::forums::toggle_tag(&forum.selected_tag_ids, tag_id);
+        forum.archived_cursor = None;
+        forum.archived_has_more = true;
+        forum.loading_archived = false;
+        forum.archived_task = Task::ready(());
         cx.notify();
     }
 
@@ -229,10 +235,7 @@ impl MessagePane {
         }
         forum.loading_archived = true;
         let selected_tag_ids = forum.selected_tag_ids.clone();
-        let before = {
-            let state = self.client_state.read(cx);
-            oldest_archived_at(&state.threads_for_parent(&self.channel_id))
-        };
+        let before = forum.archived_cursor.clone();
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let request = Tokio::spawn_result(cx, async move {
@@ -242,8 +245,12 @@ impl MessagePane {
         let task = cx.spawn(async move |pane, cx| {
             let result = request.await;
             let _ = pane.update(cx, |pane, cx| {
-                let has_more = match result {
-                    Ok(response) => Some(forum_queries::store_thread_list(response, cx).has_more),
+                let page = match result {
+                    Ok(response) => {
+                        let cursor = oldest_archived_at(&response.threads);
+                        let has_more = forum_queries::store_thread_list(response, cx).has_more;
+                        Some((cursor, has_more))
+                    }
                     Err(error) => {
                         crate::components::toast::show_error(
                             forum_error_message(&error, "chat:forum.loadFailed"),
@@ -254,8 +261,11 @@ impl MessagePane {
                 };
                 if let Some(forum) = pane.forum.as_mut() {
                     forum.loading_archived = false;
-                    if let Some(has_more) = has_more {
-                        forum.archived_has_more = has_more;
+                    if let Some((cursor, has_more)) = page {
+                        forum.archived_has_more = has_more && cursor.is_some();
+                        if cursor.is_some() {
+                            forum.archived_cursor = cursor;
+                        }
                     }
                 }
                 cx.notify();

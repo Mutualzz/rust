@@ -145,9 +145,8 @@ pub fn visible_forum_posts<'state>(
     visible
 }
 
-pub fn oldest_archived_at(posts: &[&Channel]) -> Option<String> {
-    posts
-        .iter()
+pub fn oldest_archived_at(page: &[Channel]) -> Option<String> {
+    page.iter()
         .filter(|post| post.thread_archived())
         .filter_map(|post| post.thread.as_ref()?.archived_at.clone())
         .min()
