@@ -3,8 +3,30 @@ use super::*;
 impl ChatView {
     pub(super) fn apply_message_event(&mut self, event: MessageEvent, cx: &mut Context<Self>) {
         super::game_overlay::apply_overlay_message_event(&event, &self.state, cx);
-        if let Some(pane) = &self.message_pane
-            && pane.read(cx).channel_id() == event.channel_id()
+        if let MessageEvent::Deleted(payload) = &event {
+            let loaded = match self
+                .message_pane
+                .iter()
+                .chain(self.thread_pane.iter())
+                .find(|pane| pane.read(cx).channel_id() == payload.channel_id)
+            {
+                Some(pane) => pane.read(cx).has_message(&payload.id),
+                None => {
+                    crate::stores::message_store::has_message(&payload.channel_id, &payload.id, cx)
+                }
+            };
+            if loaded {
+                let channel_id = payload.channel_id.clone();
+                self.state.update(cx, |state, _cx| {
+                    state.note_thread_message_deleted(&channel_id)
+                });
+            }
+        }
+        if let Some(pane) = self
+            .message_pane
+            .iter()
+            .chain(self.thread_pane.iter())
+            .find(|pane| pane.read(cx).channel_id() == event.channel_id())
         {
             pane.update(cx, |pane, cx| pane.apply_event(event, cx));
             return;
@@ -25,10 +47,9 @@ impl ChatView {
     }
 
     pub(super) fn reload_open_channel(&mut self, cx: &mut Context<Self>) {
-        let Some(pane) = &self.message_pane else {
-            return;
-        };
-        pane.update(cx, |pane, cx| pane.reload(cx));
+        for pane in self.message_pane.iter().chain(self.thread_pane.iter()) {
+            pane.update(cx, |pane, cx| pane.reload(cx));
+        }
     }
 
     pub(super) fn open_channel(
@@ -68,6 +89,7 @@ impl ChatView {
                 cx,
             )
         }));
+        self.sync_thread_panel(cx);
         self.mark_open_channel_read(cx);
         self.subscribe_member_list(cx);
         cx.notify();
@@ -90,6 +112,36 @@ impl ChatView {
             None => AppRoute::DirectMessage(channel_id.to_owned()),
         };
         self.navigate(route, window, cx);
+    }
+
+    pub(crate) fn open_thread(
+        &mut self,
+        thread_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.read(cx).channels.contains_key(thread_id) {
+            self.open_channel_by_id(thread_id, window, cx);
+            return;
+        }
+        let rest = self.rest.clone();
+        let request_thread_id = thread_id.to_owned();
+        let request = Tokio::spawn_result(
+            cx,
+            async move { rest.get_channel(&request_thread_id).await },
+        );
+        cx.spawn_in(window, async move |chat, cx| {
+            let Ok(thread) = request.await else {
+                return;
+            };
+            let _ = chat.update_in(cx, |chat, window, cx| {
+                let thread_id = thread.id.clone();
+                chat.state
+                    .update(cx, |state, _cx| state.upsert_channel(thread));
+                chat.open_channel_by_id(&thread_id, window, cx);
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn open_channel_message(
@@ -186,6 +238,7 @@ impl ChatView {
         self.friends_open = false;
         self.selected_channel_id = None;
         self.stash_open_channel(cx);
+        self.close_thread_panel(cx);
     }
 
     pub(super) fn route_memory_space(&self, cx: &App) -> Option<String> {
@@ -215,6 +268,7 @@ impl ChatView {
         };
         match route {
             AppRoute::Feed(tab) => Some(AppRoute::Feed(tab)),
+            AppRoute::Explore(tab) => Some(AppRoute::Explore(tab)),
             AppRoute::FeedPost(post_id) => Some(AppRoute::FeedPost(post_id)),
             AppRoute::SpacesList => Some(resolve_mode_route(state, &memory, ModeKey::Spaces)),
             AppRoute::Changelog(_)
@@ -325,6 +379,7 @@ impl ChatView {
             });
         }
         self.apply_feed_route(route, cx);
+        self.apply_explore_route(route, cx);
         self.profile_username = match route {
             AppRoute::UserProfile(username, _space_id) => Some(username.clone()),
             _ => None,
@@ -456,6 +511,7 @@ impl ChatView {
         match route {
             AppRoute::Feed(_)
             | AppRoute::FeedPost(_)
+            | AppRoute::Explore(_)
             | AppRoute::Changelog(_)
             | AppRoute::DirectMessageJump { .. }
             | AppRoute::SpaceChannelJump { .. }
@@ -504,8 +560,16 @@ impl ChatView {
                 cx.update_global::<SpaceStore, _>(|store, _cx| {
                     store.set_most_recent_space(space_id)
                 });
+                let remembered_channel_id = self
+                    .state
+                    .read(cx)
+                    .channels
+                    .get(channel_id)
+                    .filter(|channel| channel.is_thread())
+                    .and_then(|channel| channel.parent_id.clone())
+                    .unwrap_or_else(|| channel_id.clone());
                 self.most_recent_by_space
-                    .insert(space_id.clone(), channel_id.clone());
+                    .insert(space_id.clone(), remembered_channel_id);
                 self.show_channel(channel_id, window, cx);
             }
             AppRoute::SpaceBridge { space_id, .. } => {
@@ -675,13 +739,13 @@ impl ChatView {
             return;
         }
         self.pending_join = None;
-        self.navigate(
-            AppRoute::SpaceChannel {
+        let route = match channel_id {
+            Some(channel_id) => AppRoute::SpaceChannel {
                 space_id,
                 channel_id,
             },
-            window,
-            cx,
-        );
+            None => AppRoute::SpaceHome(space_id),
+        };
+        self.navigate(route, window, cx);
     }
 }

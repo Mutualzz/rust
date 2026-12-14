@@ -12,6 +12,7 @@ pub mod desktop_notification_store;
 pub mod draft_store;
 pub mod expression_store;
 pub mod font_store;
+pub mod forum_queries;
 pub mod game_icon_store;
 pub mod game_store;
 pub mod gateway_requests;

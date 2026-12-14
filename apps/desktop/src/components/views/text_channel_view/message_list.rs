@@ -142,7 +142,17 @@ impl MessagePane {
         )
     }
 
+    pub(super) fn is_nsfw_locked(&self, cx: &App) -> bool {
+        self.client_state
+            .read(cx)
+            .channel_is_nsfw_locked(&self.channel_id)
+    }
+
     pub(super) fn start_loading(&mut self, cx: &mut Context<Self>) {
+        if self.is_nsfw_locked(cx) {
+            self.waiting_for_nsfw = true;
+            return;
+        }
         if !self.can_read_history(cx) {
             self.messages.load_history(Vec::new());
             self.list_state.reset(self.messages.messages().len());
@@ -178,7 +188,7 @@ impl MessagePane {
     }
 
     pub(super) fn start_refreshing(&mut self, cx: &mut Context<Self>) {
-        if !self.can_read_history(cx) {
+        if !self.can_read_history(cx) || self.is_nsfw_locked(cx) {
             return;
         }
         let rest = self.rest.clone();
@@ -249,24 +259,38 @@ impl MessagePane {
 pub(super) fn space_end_message(
     channel_name: &str,
     can_read_history: bool,
+    is_thread: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let secondary = cx.theme().typography.colors.secondary;
     let primary = cx.theme().typography.colors.primary;
-    let welcome = channel_name_in_text(
-        "space-end-welcome",
-        |name| t_args("chat:empty.channel.welcome", &[("channel", &name)]),
-        channel_name,
-        ChannelNameInTextLook {
-            level: Some(TypographyLevel::H1),
-            text_color: primary,
-            bold: true,
-        },
-        window,
-        cx,
-    );
-    let start = if can_read_history {
+    let welcome = if is_thread {
+        div()
+            .typography(TypographyLevel::H1)
+            .font_weight(gpui::FontWeight::BOLD)
+            .child(channel_name.to_owned())
+            .into_any_element()
+    } else {
+        channel_name_in_text(
+            "space-end-welcome",
+            |name| t_args("chat:empty.channel.welcome", &[("channel", &name)]),
+            channel_name,
+            ChannelNameInTextLook {
+                level: Some(TypographyLevel::H1),
+                text_color: primary,
+                bold: true,
+            },
+            window,
+            cx,
+        )
+    };
+    let start = if can_read_history && is_thread {
+        div()
+            .text_color(secondary)
+            .child(t("chat:empty.thread.start").to_owned())
+            .into_any_element()
+    } else if can_read_history {
         channel_name_in_text(
             "space-end-start",
             |name| t_args("chat:empty.channel.start", &[("channel", &name)]),
@@ -305,7 +329,14 @@ pub(super) fn space_end_message(
             .rounded_full()
             .items_center()
             .justify_center()
-            .child(Icon::new(IconName::Hash).size(px(WELCOME_ICON_SIZE))),
+            .child(
+                if is_thread {
+                    Icon::new(IconName::ChatsCircle).weight(Weight::Fill)
+                } else {
+                    Icon::new(IconName::Hash)
+                }
+                .size(px(WELCOME_ICON_SIZE)),
+            ),
         )
         .child(div().my(theme_spacing(2.0)).child(welcome))
         .child(start)
@@ -515,6 +546,7 @@ impl MessagePane {
                     is_pinned_notice: message.message_type
                         == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED,
                     link: None,
+                    thread_action: None,
                 },
                 position,
                 window,

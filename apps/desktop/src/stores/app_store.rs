@@ -6,7 +6,9 @@ use mutualzz_client::voice::CallPlayerCorner;
 use serde::{Deserialize, Serialize};
 
 use super::persisted;
-use crate::overlay::types::{OverlayPosition, OverlaySettings};
+use crate::overlay::types::{
+    MAX_OVERLAY_OPACITY_PERCENT, MIN_OVERLAY_OPACITY_PERCENT, OverlayPosition, OverlaySettings,
+};
 
 pub const STORE_FILE: &str = "app_store.json";
 const DEFAULT_CHANNEL_LIST_WIDTH: f32 = 320.0;
@@ -22,6 +24,9 @@ const MAX_DM_CALL_VIDEO_HEIGHT: f32 = 1200.0;
 pub const DEFAULT_VOICE_CHAT_WIDTH: f32 = 500.0;
 const MIN_VOICE_CHAT_WIDTH: f32 = 380.0;
 const MAX_VOICE_CHAT_WIDTH: f32 = 1000.0;
+const DEFAULT_THREAD_PANEL_WIDTH: f32 = 440.0;
+const MIN_THREAD_PANEL_WIDTH: f32 = 340.0;
+const MAX_THREAD_PANEL_WIDTH: f32 = 900.0;
 pub const DEFAULT_SCREEN_SHARE_QUALITY: &str = "720p30";
 pub const SCREEN_SHARE_QUALITY_OPTIONS: [(&str, &str); 5] = [
     ("720p15", "settings:desktop.screenShareQuality720p15"),
@@ -84,10 +89,12 @@ pub struct AppStore {
     pub overlay_settings: OverlaySettings,
     pub overlay_positions: BTreeMap<String, OverlayPosition>,
     pub overlay_pins: BTreeMap<String, bool>,
+    pub overlay_opacities: BTreeMap<String, f32>,
     pub dm_call_view_height: f32,
     pub dm_call_video_height: f32,
     pub call_player_corner: CallPlayerCorner,
     pub voice_chat_width: f32,
+    pub thread_panel_width: f32,
     pub onboarding_space_id: Option<String>,
     pub locale: Option<String>,
 }
@@ -117,10 +124,12 @@ impl Default for AppStore {
             overlay_settings: OverlaySettings::default(),
             overlay_positions: BTreeMap::new(),
             overlay_pins: BTreeMap::new(),
+            overlay_opacities: BTreeMap::new(),
             dm_call_view_height: DEFAULT_DM_CALL_VIEW_HEIGHT,
             dm_call_video_height: DEFAULT_DM_CALL_VIDEO_HEIGHT,
             call_player_corner: CallPlayerCorner::default(),
             voice_chat_width: DEFAULT_VOICE_CHAT_WIDTH,
+            thread_panel_width: DEFAULT_THREAD_PANEL_WIDTH,
             onboarding_space_id: None,
             locale: None,
         }
@@ -252,6 +261,18 @@ impl AppStore {
         self.voice_chat_width = width.clamp(MIN_VOICE_CHAT_WIDTH, MAX_VOICE_CHAT_WIDTH);
     }
 
+    pub fn reset_voice_chat_width(&mut self) {
+        self.voice_chat_width = DEFAULT_VOICE_CHAT_WIDTH;
+    }
+
+    pub fn set_thread_panel_width(&mut self, width: f32) {
+        self.thread_panel_width = width.clamp(MIN_THREAD_PANEL_WIDTH, MAX_THREAD_PANEL_WIDTH);
+    }
+
+    pub fn reset_thread_panel_width(&mut self) {
+        self.thread_panel_width = DEFAULT_THREAD_PANEL_WIDTH;
+    }
+
     pub fn dm_call_height(&self, has_video: bool) -> f32 {
         if has_video {
             self.dm_call_video_height
@@ -294,7 +315,10 @@ impl AppStore {
     }
 
     pub fn overlay_pinned(&self, widget_id: &str, fallback: bool) -> bool {
-        self.overlay_pins.get(widget_id).copied().unwrap_or(fallback)
+        self.overlay_pins
+            .get(widget_id)
+            .copied()
+            .unwrap_or(fallback)
     }
 
     pub fn set_overlay_pinned(&mut self, widget_id: &str, pinned: bool) {
@@ -302,9 +326,28 @@ impl AppStore {
         self.save();
     }
 
+    pub fn overlay_opacity_percent(&self, widget_id: &str) -> f32 {
+        self.overlay_opacities
+            .get(widget_id)
+            .copied()
+            .filter(|percent| percent.is_finite() && *percent > 0.0)
+            .map_or(MAX_OVERLAY_OPACITY_PERCENT, |percent| {
+                percent.clamp(MIN_OVERLAY_OPACITY_PERCENT, MAX_OVERLAY_OPACITY_PERCENT)
+            })
+    }
+
+    pub fn set_overlay_opacity_percent(&mut self, widget_id: &str, percent: f32) {
+        self.overlay_opacities.insert(
+            widget_id.to_owned(),
+            percent.clamp(MIN_OVERLAY_OPACITY_PERCENT, MAX_OVERLAY_OPACITY_PERCENT),
+        );
+        self.save();
+    }
+
     pub fn reset_overlay_widgets(&mut self) {
         self.overlay_positions.clear();
         self.overlay_pins.clear();
+        self.overlay_opacities.clear();
         self.save();
     }
 
@@ -337,6 +380,7 @@ pub fn init(cx: &mut App) {
     store.channel_list_width = clamp_channel_list_width(store.channel_list_width);
     store.dm_channel_list_width = clamp_channel_list_width(store.dm_channel_list_width);
     store.feed_sidebar_width = clamp_channel_list_width(store.feed_sidebar_width);
+    store.set_thread_panel_width(store.thread_panel_width);
     store.keyboard_shortcuts =
         mutualzz_client::keyboard_shortcuts::prune_keyboard_shortcut_overrides(
             &store.keyboard_shortcuts,

@@ -10,6 +10,7 @@ pub fn channel_icon(channel_type: ChannelType) -> Option<Icon> {
 pub fn voice_aware_channel_icon(channel_type: ChannelType, voice_active: bool) -> Option<Icon> {
     match channel_type {
         ChannelType::Text => Some(Icon::new(IconName::Hash)),
+        ChannelType::Forum => Some(Icon::new(IconName::ChatsTeardrop).weight(Weight::Fill)),
         ChannelType::Voice if voice_active => Some(Icon::new(IconName::Waveform)),
         ChannelType::Voice => Some(Icon::new(IconName::SpeakerSimpleHigh).weight(Weight::Fill)),
         _ => None,

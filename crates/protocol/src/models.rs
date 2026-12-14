@@ -41,6 +41,8 @@ pub struct ReadyPayload {
     pub voice_states: Option<Vec<crate::VoiceState>>,
     #[serde(default)]
     pub calls: Option<Vec<crate::ApiCall>>,
+    #[serde(default)]
+    pub threads: Option<Vec<Channel>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -398,6 +400,8 @@ pub struct UserSettings {
     pub preferred_self_mute: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_self_deaf: Option<bool>,
+    #[serde(default)]
+    pub nsfw_enabled: Option<bool>,
     #[serde(flatten)]
     pub message_preferences: MessagePreferencesPatch,
     #[serde(flatten)]
@@ -803,7 +807,7 @@ impl User {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Space {
     pub id: String,
@@ -829,11 +833,65 @@ pub struct Space {
     pub vanity_code: Option<String>,
     #[serde(default)]
     pub vanity_channel_id: Option<String>,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub banner_color: Option<String>,
+    #[serde(default)]
+    pub invite_background: Option<String>,
+    #[serde(default)]
+    pub locale: Option<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub traits: Vec<SpaceTrait>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub links: Vec<SpaceLink>,
+    #[serde(default)]
+    pub show_links: Option<bool>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub game_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SpaceTrait {
+    pub text: String,
+    #[serde(default)]
+    pub emoji: Option<TypingEmoji>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SpaceLink {
+    pub url: String,
+}
+
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 impl Space {
+    pub fn shows_links(&self) -> bool {
+        self.show_links != Some(false)
+    }
+
+    pub fn visible_links(&self) -> &[SpaceLink] {
+        if self.shows_links() { &self.links } else { &[] }
+    }
+
+    pub fn is_nsfw(&self) -> bool {
+        self.nsfw == Some(true)
+    }
+
     pub fn flag_bits(&self) -> u64 {
         self.flags.as_ref().map_or(0, BitfieldValue::bits)
+    }
+
+    pub fn nsfw_locked_by_staff(&self) -> bool {
+        self.is_nsfw() && self.flag_bits() & SPACE_FLAG_NSFW_LOCKED != 0
     }
 }
 
@@ -844,6 +902,8 @@ pub const SPACE_FLAG_LOCKED: u64 = 1 << 3;
 pub const SPACE_FLAG_NSFW: u64 = 1 << 4;
 pub const SPACE_FLAG_LOCKDOWN: u64 = 1 << 5;
 pub const SPACE_FLAG_PARTNERED: u64 = 1 << 6;
+pub const SPACE_FLAG_DISCOVERABLE: u64 = 1 << 7;
+pub const SPACE_FLAG_NSFW_LOCKED: u64 = 1 << 8;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -957,6 +1017,8 @@ pub struct MessageEmbed {
     pub thumbnail: Option<String>,
     #[serde(default)]
     pub spoiler: bool,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
     pub post: Option<EmbedPost>,
 }
 
@@ -1009,6 +1071,10 @@ pub struct Post {
     pub created_at: String,
     #[serde(default)]
     pub updated_at: Option<String>,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
+    #[serde(default)]
+    pub nsfw_detected: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1068,6 +1134,32 @@ pub struct InviteSpace {
     pub members: Option<Vec<InviteSpaceMember>>,
     #[serde(default)]
     pub flags: Option<BitfieldValue>,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub banner_color: Option<String>,
+    #[serde(default)]
+    pub invite_background: Option<String>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub traits: Vec<SpaceTrait>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub links: Vec<SpaceLink>,
+    #[serde(default)]
+    pub show_links: Option<bool>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub game_ids: Vec<String>,
+}
+
+impl InviteSpace {
+    pub fn visible_links(&self) -> &[SpaceLink] {
+        if self.show_links != Some(false) {
+            &self.links
+        } else {
+            &[]
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1099,6 +1191,10 @@ pub struct CodedLinkSpace {
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
+    #[serde(default)]
+    pub banner: Option<String>,
+    #[serde(default)]
+    pub banner_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1200,6 +1296,210 @@ pub struct Channel {
     pub flags: Option<BitfieldValue>,
     #[serde(default)]
     pub overwrites: Option<Vec<PermissionOverwrite>>,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
+    #[serde(default)]
+    pub rate_limit_per_user: Option<u32>,
+    #[serde(default)]
+    pub thread: Option<ThreadMetadata>,
+}
+
+impl Channel {
+    pub fn rate_limit_seconds(&self) -> u32 {
+        self.rate_limit_per_user.unwrap_or(0)
+    }
+
+    pub fn is_thread(&self) -> bool {
+        matches!(
+            self.channel_type,
+            ChannelType::PublicThread | ChannelType::PrivateThread
+        )
+    }
+
+    pub fn is_private_thread(&self) -> bool {
+        self.channel_type == ChannelType::PrivateThread
+    }
+
+    pub fn thread_archived(&self) -> bool {
+        self.thread.as_ref().is_some_and(|thread| thread.archived)
+    }
+
+    pub fn thread_locked(&self) -> bool {
+        self.thread.as_ref().is_some_and(|thread| thread.locked)
+    }
+
+    pub fn thread_joined(&self) -> bool {
+        self.thread
+            .as_ref()
+            .is_some_and(|thread| thread.joined == Some(true))
+    }
+
+    pub fn is_forum(&self) -> bool {
+        self.channel_type == ChannelType::Forum
+    }
+
+    pub fn applied_tag_ids(&self) -> &[String] {
+        self.thread
+            .as_ref()
+            .map_or(&[], |thread| thread.applied_tag_ids.as_slice())
+    }
+
+    pub fn requires_tag(&self) -> bool {
+        self.flags
+            .as_ref()
+            .is_some_and(|flags| flags.bits() & CHANNEL_FLAG_REQUIRE_TAG != 0)
+    }
+
+    pub fn is_pinned_post(&self) -> bool {
+        self.flags
+            .as_ref()
+            .is_some_and(|flags| flags.bits() & CHANNEL_FLAG_PINNED != 0)
+    }
+
+    pub fn thread_message_count(&self) -> u32 {
+        self.thread
+            .as_ref()
+            .map_or(0, |thread| thread.message_count)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadMetadata {
+    #[serde(default)]
+    pub owner_id: Option<String>,
+    #[serde(default)]
+    pub starter_message_id: Option<String>,
+    pub archived: bool,
+    #[serde(default)]
+    pub archived_at: Option<String>,
+    pub auto_archive_minutes: u32,
+    pub locked: bool,
+    pub invitable: bool,
+    pub message_count: u32,
+    pub member_count: u32,
+    pub last_activity_at: String,
+    #[serde(default)]
+    pub joined: Option<bool>,
+    #[serde(default)]
+    pub applied_tag_ids: Vec<String>,
+}
+
+pub const FORUM_MAX_TAGS: usize = 20;
+pub const FORUM_POST_MAX_TAGS: usize = 5;
+pub const FORUM_TAG_NAME_MAX_LENGTH: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, serde::Serialize)]
+#[serde(from = "u8", into = "u8")]
+pub enum ForumSortOrder {
+    #[default]
+    LatestActivity,
+    CreationDate,
+}
+
+impl From<u8> for ForumSortOrder {
+    fn from(value: u8) -> Self {
+        match value {
+            1 => Self::CreationDate,
+            _ => Self::LatestActivity,
+        }
+    }
+}
+
+impl From<ForumSortOrder> for u8 {
+    fn from(value: ForumSortOrder) -> Self {
+        match value {
+            ForumSortOrder::LatestActivity => 0,
+            ForumSortOrder::CreationDate => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, serde::Serialize)]
+#[serde(from = "u8", into = "u8")]
+pub enum ForumLayout {
+    #[default]
+    List,
+    Gallery,
+}
+
+impl From<u8> for ForumLayout {
+    fn from(value: u8) -> Self {
+        match value {
+            1 => Self::Gallery,
+            _ => Self::List,
+        }
+    }
+}
+
+impl From<ForumLayout> for u8 {
+    fn from(value: ForumLayout) -> Self {
+        match value {
+            ForumLayout::List => 0,
+            ForumLayout::Gallery => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForumTag {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub emoji_id: Option<String>,
+    #[serde(default)]
+    pub emoji_name: Option<String>,
+    #[serde(default)]
+    pub moderated: bool,
+    #[serde(default)]
+    pub position: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Forum {
+    pub channel_id: String,
+    #[serde(default)]
+    pub default_reaction_emoji_id: Option<String>,
+    #[serde(default)]
+    pub default_reaction_emoji_name: Option<String>,
+    #[serde(default)]
+    pub default_sort_order: ForumSortOrder,
+    #[serde(default)]
+    pub default_layout: ForumLayout,
+    #[serde(default)]
+    pub default_thread_rate_limit_per_user: u32,
+    #[serde(default)]
+    pub tags: Vec<ForumTag>,
+}
+
+impl Forum {
+    pub fn sorted_tags(&self) -> Vec<ForumTag> {
+        let mut tags = self.tags.clone();
+        tags.sort_by_key(|tag| tag.position);
+        tags
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageThreadSummary {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub message_count: u32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadMembersUpdatePayload {
+    pub thread_id: String,
+    pub member_count: u32,
+    #[serde(default)]
+    pub added_user_ids: Vec<String>,
+    #[serde(default)]
+    pub removed_user_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1232,6 +1532,9 @@ pub struct PermissionOverwrite {
 }
 
 pub const CHANNEL_FLAG_ROUNDED_ICON: u64 = 1;
+pub const CHANNEL_FLAG_NSFW_LOCKED: u64 = 1 << 1;
+pub const CHANNEL_FLAG_REQUIRE_TAG: u64 = 1 << 2;
+pub const CHANNEL_FLAG_PINNED: u64 = 1 << 3;
 
 impl Channel {
     pub fn is_direct_message(&self) -> bool {
@@ -1242,6 +1545,14 @@ impl Channel {
         self.flags
             .as_ref()
             .is_some_and(|flags| flags.bits() & CHANNEL_FLAG_ROUNDED_ICON != 0)
+    }
+
+    pub fn nsfw_locked_by_staff(&self) -> bool {
+        self.nsfw == Some(true)
+            && self
+                .flags
+                .as_ref()
+                .is_some_and(|flags| flags.bits() & CHANNEL_FLAG_NSFW_LOCKED != 0)
     }
 }
 
@@ -1259,6 +1570,9 @@ pub enum ChannelType {
     Category,
     Dm,
     GroupDm,
+    PublicThread,
+    PrivateThread,
+    Forum,
     Unknown(u8),
 }
 
@@ -1270,6 +1584,9 @@ impl From<u8> for ChannelType {
             2 => Self::Category,
             3 => Self::Dm,
             4 => Self::GroupDm,
+            5 => Self::PublicThread,
+            6 => Self::PrivateThread,
+            7 => Self::Forum,
             other => Self::Unknown(other),
         }
     }
@@ -1314,6 +1631,8 @@ pub struct Message {
     pub nonce: Option<String>,
     #[serde(default)]
     pub channel: Option<MessageChannel>,
+    #[serde(default)]
+    pub thread: Option<MessageThreadSummary>,
 }
 
 impl Message {
@@ -1343,6 +1662,20 @@ pub struct Attachment {
     pub height: Option<u32>,
     #[serde(default)]
     pub spoiler: bool,
+    #[serde(default)]
+    pub nsfw: Option<bool>,
+    #[serde(default)]
+    pub nsfw_status: Option<String>,
+}
+
+impl Attachment {
+    pub fn is_nsfw(&self) -> bool {
+        self.nsfw == Some(true)
+    }
+
+    pub fn nsfw_status(&self) -> Option<&str> {
+        self.nsfw_status.as_deref()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

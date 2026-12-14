@@ -1,4 +1,5 @@
 mod channel_settings_categories;
+mod forum;
 mod invites;
 mod overview;
 mod permissions;
@@ -54,7 +55,10 @@ pub struct ChannelSettingsModal {
     topic_addons: ChannelTextAddons,
     base_name: String,
     base_topic: String,
+    base_rate_limit: u32,
+    rate_limit_draft: u32,
     saving_overview: bool,
+    updating_nsfw: bool,
     drafts: OverwriteDraftMap,
     bases: OverwriteDraftMap,
     overwrite_fingerprint: String,
@@ -67,6 +71,7 @@ pub struct ChannelSettingsModal {
     add_picker_search: Option<Entity<InputState>>,
     copied_invite: Option<String>,
     hovered_invite: Option<String>,
+    forum_settings: forum::ForumSettingsState,
     _invite_ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -111,6 +116,10 @@ impl ChannelSettingsModal {
             .as_ref()
             .and_then(|channel| channel.topic.clone())
             .unwrap_or_default();
+        let base_rate_limit = channel
+            .as_ref()
+            .map(|channel| channel.rate_limit_seconds())
+            .unwrap_or(0);
         let name = channel_name_input(&rest, "", cx);
         let topic = overview::topic_input(&rest, cx);
         name.update(cx, |input, cx| {
@@ -196,7 +205,10 @@ impl ChannelSettingsModal {
             topic_addons,
             base_name,
             base_topic,
+            base_rate_limit,
+            rate_limit_draft: base_rate_limit,
             saving_overview: false,
+            updating_nsfw: false,
             bases: drafts.clone(),
             overwrite_fingerprint: overwrite_fingerprint(channel.as_ref()),
             drafts,
@@ -209,6 +221,7 @@ impl ChannelSettingsModal {
             add_picker_search: None,
             copied_invite: None,
             hovered_invite: None,
+            forum_settings: forum::ForumSettingsState::new(),
             _invite_ticker: Some(invite_ticker),
             _subscriptions: subscriptions,
         }
@@ -231,12 +244,14 @@ impl ChannelSettingsModal {
         match location.page.id {
             "overview" => {
                 if let Some(channel) = self.channel(cx).cloned() {
+                    self.base_rate_limit = channel.rate_limit_seconds();
                     self.base_name = channel.name.unwrap_or_default();
                     self.base_topic = channel.topic.unwrap_or_default();
                 }
                 self.reset_overview(window, cx);
             }
             "permissions" => self.open_permissions(window, cx),
+            "forum" => self.open_forum_settings(window, cx),
             _ => crate::components::invite_table::ensure_space_invites(
                 &self.rest,
                 &self.client_state,
@@ -370,6 +385,7 @@ impl Render for ChannelSettingsModal {
             .map(|location| match location.page.id {
                 "overview" => self.overview_page(window, cx),
                 "permissions" => self.permissions_page(window, cx),
+                "forum" => self.forum_page(window, cx),
                 _ => self.invites_page(window, cx),
             })
             .collect();

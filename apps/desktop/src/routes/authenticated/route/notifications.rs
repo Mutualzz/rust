@@ -136,18 +136,33 @@ impl ChatView {
         } else {
             plain_content
         };
+        let location = space_id.and_then(|space_id| {
+            let channel_name = channel_name_plain(channel?.name.as_deref().unwrap_or_default());
+            let space_name = state
+                .spaces
+                .iter()
+                .find(|space| space.id == space_id)
+                .map(|space| space.name.clone());
+            Some(match space_name {
+                Some(space_name) => format!("#{channel_name}, {space_name}"),
+                None => format!("#{channel_name}"),
+            })
+        });
         Some(OverlayToast {
             id: notification.message_id.clone(),
             author: notification.author.clone(),
             member_avatar,
             author_name,
+            location,
             body,
             channel_id: notification.channel_id.clone(),
             message_id: Some(notification.message_id.clone()),
+            leaving: false,
         })
     }
 
     pub(super) fn mark_open_channel_read(&mut self, cx: &mut Context<Self>) {
+        self.mark_open_thread_read(cx);
         let Some(channel_id) = self.selected_channel_id.clone() else {
             return;
         };

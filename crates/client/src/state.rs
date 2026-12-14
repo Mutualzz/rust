@@ -213,6 +213,8 @@ pub struct ClientState {
     pub current_user: Option<User>,
     pub spaces: Vec<Space>,
     pub channels: HashMap<String, Channel>,
+    forum_first_messages: HashMap<String, crate::messages::ChannelMessages>,
+    slowmode_ends_at: HashMap<String, Instant>,
     pub read_states: HashMap<String, ReadState>,
     pub presences: HashMap<String, PresencePayload>,
     pub current_theme_id: Option<String>,
@@ -229,6 +231,9 @@ pub struct ClientState {
     pub message_preferences: MessagePreferences,
     pub notification_preferences: NotificationPreferences,
     pub privacy_preferences: PrivacyPreferences,
+    pub nsfw_enabled: bool,
+    pub age_verification_pending: bool,
+    pub age_verification_checking: bool,
     pub space_positions: Vec<String>,
     pub member_list_windows: HashMap<String, SpaceMemberWindow>,
     pub searched_members: HashMap<String, HashMap<String, mutualzz_protocol::SpaceMemberPayload>>,
@@ -278,6 +283,13 @@ impl ClientState {
         let GatewayEvent::Dispatch { name, data, .. } = event else {
             return Ok(());
         };
+        if name.starts_with("MESSAGE_") && self.is_forum_first_message_event(&name, &data) {
+            match crate::messages::MessageEvent::parse(&name, &data) {
+                Ok(Some(message_event)) => self.apply_forum_first_message_event(message_event),
+                Ok(None) => {}
+                Err(error) => eprintln!("failed to parse {name} for a forum topic: {error:#}"),
+            }
+        }
         match name.as_str() {
             "READY" => {
                 self.apply_ready(serde_json::from_value(data)?);
@@ -396,8 +408,25 @@ impl ClientState {
             "CHANNEL_DELETE_BULK" => {
                 let payloads: Vec<ChannelDeletePayload> = serde_json::from_value(data)?;
                 for payload in payloads {
+                    self.remove_threads_of_parent(&payload.id);
                     self.channels.remove(&payload.id);
                 }
+            }
+            "THREAD_CREATE" | "THREAD_UPDATE" => {
+                let thread: Channel = serde_json::from_value(data)?;
+                if !self.channels.contains_key(&thread.id) && thread.thread_archived() {
+                    return Ok(());
+                }
+                self.upsert_channel(thread);
+            }
+            "THREAD_DELETE" => {
+                let payload: ChannelDeletePayload = serde_json::from_value(data)?;
+                self.remove_thread(&payload.id);
+            }
+            "THREAD_MEMBERS_UPDATE" => {
+                let payload: mutualzz_protocol::ThreadMembersUpdatePayload =
+                    serde_json::from_value(data)?;
+                self.apply_thread_members_update(payload);
             }
             "MESSAGE_ACK_BULK" => {
                 let acks: Vec<Option<BulkAckPayload>> = serde_json::from_value(data)?;
@@ -428,6 +457,7 @@ impl ClientState {
             }
             "CHANNEL_DELETE" => {
                 let payload: ChannelDeletePayload = serde_json::from_value(data)?;
+                self.remove_threads_of_parent(&payload.id);
                 self.channels.remove(&payload.id);
             }
             "MESSAGE_CREATE" => {
@@ -441,6 +471,7 @@ impl ClientState {
                     if !is_blocked {
                         self.insert_inbox_mention(&message);
                     }
+                    self.note_thread_message(&message);
                     self.update_last_message(message);
                 }
                 if self.note_new_message(serde_json::from_value(data)?)
@@ -653,6 +684,9 @@ impl ClientState {
         for channel in ready.channels {
             self.channels.insert(channel.id.clone(), channel);
         }
+        for thread in ready.threads.unwrap_or_default() {
+            self.channels.insert(thread.id.clone(), thread);
+        }
         for expression in ready.expressions {
             self.add_expression(expression);
         }
@@ -736,6 +770,7 @@ impl ClientState {
             self.privacy_preferences = PrivacyPreferences::default();
             self.privacy_preferences
                 .apply(&settings.privacy_preferences);
+            self.nsfw_enabled = settings.nsfw_enabled.unwrap_or(false);
         } else {
             self.space_positions.clear();
             self.current_theme_id = None;
@@ -1185,6 +1220,36 @@ impl ClientState {
             .apply(&settings.notification_preferences);
         self.privacy_preferences
             .apply(&settings.privacy_preferences);
+        if let Some(nsfw_enabled) = settings.nsfw_enabled {
+            self.nsfw_enabled = nsfw_enabled;
+            if nsfw_enabled {
+                self.age_verification_pending = false;
+            }
+        }
+    }
+
+    pub fn space_is_nsfw_locked(&self, space_id: &str) -> bool {
+        !self.nsfw_enabled
+            && self
+                .spaces
+                .iter()
+                .any(|space| space.id == space_id && space.is_nsfw())
+    }
+
+    pub fn channel_is_nsfw(&self, channel_id: &str) -> bool {
+        let Some(channel) = self.channels.get(channel_id) else {
+            return false;
+        };
+        channel.nsfw == Some(true)
+            || channel.space_id.as_deref().is_some_and(|space_id| {
+                self.spaces
+                    .iter()
+                    .any(|space| space.id == space_id && space.is_nsfw())
+            })
+    }
+
+    pub fn channel_is_nsfw_locked(&self, channel_id: &str) -> bool {
+        !self.nsfw_enabled && self.channel_is_nsfw(channel_id)
     }
 
     fn apply_member_list(&mut self, payload: MemberListWindowPayload) {
@@ -1283,8 +1348,248 @@ impl ClientState {
             if channel.overwrites.is_none() {
                 channel.overwrites = existing.overwrites.take();
             }
+            if channel.nsfw.is_none() {
+                channel.nsfw = existing.nsfw;
+            }
+            match (&mut channel.thread, existing.thread.take()) {
+                (Some(thread), Some(previous)) if thread.joined.is_none() => {
+                    thread.joined = previous.joined;
+                }
+                (None, previous) => channel.thread = previous,
+                _ => {}
+            }
         }
         self.channels.insert(channel.id.clone(), channel);
+    }
+
+    pub fn threads_for_parent(&self, parent_id: &str) -> Vec<&Channel> {
+        let mut threads: Vec<&Channel> = self
+            .channels
+            .values()
+            .filter(|channel| {
+                channel.is_thread() && channel.parent_id.as_deref() == Some(parent_id)
+            })
+            .collect();
+        threads.sort_by(|first, second| {
+            let activity = |channel: &Channel| {
+                channel
+                    .thread
+                    .as_ref()
+                    .map(|thread| thread.last_activity_at.clone())
+                    .unwrap_or_default()
+            };
+            activity(second).cmp(&activity(first))
+        });
+        threads
+    }
+
+    pub fn active_threads_for_parent(&self, parent_id: &str) -> Vec<&Channel> {
+        self.threads_for_parent(parent_id)
+            .into_iter()
+            .filter(|thread| !thread.thread_archived())
+            .collect()
+    }
+
+    pub fn joined_active_threads_for_parent(&self, parent_id: &str) -> Vec<&Channel> {
+        self.active_threads_for_parent(parent_id)
+            .into_iter()
+            .filter(|thread| thread.thread_joined() && self.can_view_channel(&thread.id))
+            .collect()
+    }
+
+    pub fn thread_for_starter_message(&self, message_id: &str) -> Option<&Channel> {
+        self.channels.values().find(|channel| {
+            channel.is_thread()
+                && channel
+                    .thread
+                    .as_ref()
+                    .and_then(|thread| thread.starter_message_id.as_deref())
+                    == Some(message_id)
+        })
+    }
+
+    pub fn is_thread_owner(&self, thread_id: &str) -> bool {
+        let current_user_id = self.current_user.as_ref().map(|user| user.id.as_str());
+        self.channels
+            .get(thread_id)
+            .and_then(|channel| channel.thread.as_ref())
+            .and_then(|thread| thread.owner_id.as_deref())
+            .is_some_and(|owner_id| Some(owner_id) == current_user_id)
+    }
+
+    pub fn set_thread_joined(&mut self, thread_id: &str, joined: bool) {
+        if let Some(thread) = self
+            .channels
+            .get_mut(thread_id)
+            .and_then(|channel| channel.thread.as_mut())
+        {
+            thread.joined = Some(joined);
+        }
+    }
+
+    pub fn remove_thread(&mut self, thread_id: &str) {
+        if self
+            .channels
+            .get(thread_id)
+            .is_some_and(|channel| channel.is_thread())
+        {
+            self.channels.remove(thread_id);
+        }
+        self.forum_first_messages.remove(thread_id);
+    }
+
+    pub fn remove_threads_of_parent(&mut self, parent_id: &str) {
+        let removed: Vec<String> = self
+            .channels
+            .values()
+            .filter(|channel| {
+                channel.is_thread() && channel.parent_id.as_deref() == Some(parent_id)
+            })
+            .map(|channel| channel.id.clone())
+            .collect();
+        for thread_id in removed {
+            self.channels.remove(&thread_id);
+            self.forum_first_messages.remove(&thread_id);
+        }
+    }
+
+    pub fn is_forum_post(&self, channel_id: &str) -> bool {
+        self.channels
+            .get(channel_id)
+            .filter(|channel| channel.is_thread())
+            .and_then(|channel| channel.parent_id.as_deref())
+            .and_then(|parent_id| self.channels.get(parent_id))
+            .is_some_and(Channel::is_forum)
+    }
+
+    pub fn forum_first_message(&self, post_id: &str) -> Option<&mutualzz_protocol::Message> {
+        self.forum_first_messages
+            .get(post_id)
+            .and_then(|messages| messages.messages().first())
+    }
+
+    pub fn set_forum_first_message(&mut self, message: mutualzz_protocol::Message) {
+        if message.id != message.channel_id {
+            return;
+        }
+        let mut messages = crate::messages::ChannelMessages::new(message.channel_id.clone());
+        messages.load_history(vec![message]);
+        self.forum_first_messages
+            .insert(messages.channel_id().to_owned(), messages);
+    }
+
+    pub fn toggle_forum_first_message_reaction(
+        &mut self,
+        post_id: &str,
+        emoji: &mutualzz_protocol::ReactionEmoji,
+    ) -> Option<bool> {
+        self.forum_first_messages
+            .get_mut(post_id)?
+            .toggle_reaction(post_id, emoji)
+    }
+
+    pub fn prune_forum_post_tags(&mut self, forum_id: &str, valid_tag_ids: &[String]) {
+        for channel in self.channels.values_mut() {
+            if !channel.is_thread() || channel.parent_id.as_deref() != Some(forum_id) {
+                continue;
+            }
+            if let Some(thread) = channel.thread.as_mut() {
+                thread
+                    .applied_tag_ids
+                    .retain(|tag_id| valid_tag_ids.contains(tag_id));
+            }
+        }
+    }
+
+    fn is_forum_first_message_event(&self, name: &str, data: &serde_json::Value) -> bool {
+        let Some(channel_id) = data.get("channelId").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        if self.forum_first_messages.contains_key(channel_id) {
+            return true;
+        }
+        name == "MESSAGE_CREATE"
+            && data.get("id").and_then(serde_json::Value::as_str) == Some(channel_id)
+            && self.is_forum_post(channel_id)
+    }
+
+    fn apply_forum_first_message_event(&mut self, message_event: crate::messages::MessageEvent) {
+        let current_user_id = self.current_user.as_ref().map(|user| user.id.clone());
+        match message_event {
+            crate::messages::MessageEvent::Created(message) => {
+                self.set_forum_first_message(message);
+            }
+            crate::messages::MessageEvent::Deleted(payload) if payload.id == payload.channel_id => {
+                self.forum_first_messages.remove(&payload.channel_id);
+            }
+            other => {
+                let channel_id = other.channel_id().to_owned();
+                if let Some(messages) = self.forum_first_messages.get_mut(&channel_id) {
+                    messages.apply(other, current_user_id.as_deref());
+                }
+            }
+        }
+    }
+
+    fn note_thread_message(&mut self, message: &mutualzz_protocol::Message) {
+        let is_mine =
+            self.current_user.as_ref().map(|user| user.id.as_str()) == message.author_id.as_deref();
+        let Some(thread) = self
+            .channels
+            .get_mut(&message.channel_id)
+            .filter(|channel| channel.is_thread())
+            .and_then(|channel| channel.thread.as_mut())
+        else {
+            return;
+        };
+        thread.message_count += 1;
+        thread.last_activity_at = message.created_at.clone();
+        thread.archived = false;
+        if is_mine {
+            thread.joined = Some(true);
+        }
+    }
+
+    pub fn note_thread_message_deleted(&mut self, channel_id: &str) {
+        if let Some(thread) = self
+            .channels
+            .get_mut(channel_id)
+            .filter(|channel| channel.is_thread())
+            .and_then(|channel| channel.thread.as_mut())
+        {
+            thread.message_count = thread.message_count.saturating_sub(1);
+        }
+    }
+
+    fn apply_thread_members_update(
+        &mut self,
+        payload: mutualzz_protocol::ThreadMembersUpdatePayload,
+    ) {
+        let current_user_id = self.current_user.as_ref().map(|user| user.id.clone());
+        let Some(thread) = self
+            .channels
+            .get_mut(&payload.thread_id)
+            .and_then(|channel| channel.thread.as_mut())
+        else {
+            return;
+        };
+        thread.member_count = payload.member_count;
+        let Some(current_user_id) = current_user_id else {
+            return;
+        };
+        if payload.added_user_ids.contains(&current_user_id) {
+            thread.joined = Some(true);
+        }
+        if payload.removed_user_ids.contains(&current_user_id) {
+            thread.joined = Some(false);
+            let is_private = self
+                .channels
+                .get(&payload.thread_id)
+                .is_some_and(|channel| channel.is_private_thread());
+            if is_private && !self.can_view_channel(&payload.thread_id) {
+                self.channels.remove(&payload.thread_id);
+            }
+        }
     }
 
     pub fn known_member_role_ids(&self, user_id: &str) -> Option<(&Space, Vec<String>)> {
@@ -1404,6 +1709,18 @@ impl ClientState {
 
     pub fn own_channel_permissions(&self, channel_id: &str) -> Option<u64> {
         let channel = self.channels.get(channel_id)?;
+        if channel.is_thread() {
+            let parent_id = channel.parent_id.as_deref()?;
+            if !self.channels.contains_key(parent_id) {
+                return Some(0);
+            }
+            let parent_bits = self.own_channel_permissions(parent_id)?;
+            return Some(crate::permissions::thread_permission_bits(
+                parent_bits,
+                channel.is_private_thread(),
+                channel.thread_joined(),
+            ));
+        }
         let space_id = channel.space_id.as_deref()?;
         let user_id = self.current_user.as_ref()?.id.as_str();
         let space = self.spaces.iter().find(|space| space.id == space_id)?;
@@ -1439,6 +1756,44 @@ impl ClientState {
         ))
     }
 
+    pub fn slowmode_applies(&self, channel_id: &str) -> bool {
+        let Some(channel) = self.channels.get(channel_id) else {
+            return false;
+        };
+        channel.space_id.is_some()
+            && channel.rate_limit_seconds() > 0
+            && !self
+                .has_channel_permission(channel_id, crate::permissions::PERMISSION_BYPASS_SLOWMODE)
+    }
+
+    pub fn start_slowmode(&mut self, channel_id: &str, seconds: u64) {
+        if seconds == 0 {
+            self.slowmode_ends_at.remove(channel_id);
+            return;
+        }
+        self.slowmode_ends_at.insert(
+            channel_id.to_owned(),
+            Instant::now() + Duration::from_secs(seconds),
+        );
+    }
+
+    pub fn clear_slowmode(&mut self, channel_id: &str) {
+        self.slowmode_ends_at.remove(channel_id);
+    }
+
+    pub fn slowmode_remaining_seconds(&self, channel_id: &str) -> u64 {
+        if !self.slowmode_applies(channel_id) {
+            return 0;
+        }
+        self.slowmode_ends_at
+            .get(channel_id)
+            .map(|ends_at| {
+                let remaining = ends_at.saturating_duration_since(Instant::now());
+                remaining.as_millis().div_ceil(1000) as u64
+            })
+            .unwrap_or(0)
+    }
+
     pub fn has_channel_permission(&self, channel_id: &str, flag: u64) -> bool {
         match self.own_channel_permissions(channel_id) {
             None => true,
@@ -1449,6 +1804,21 @@ impl ClientState {
                 ) && crate::permissions::has_permission(bits, flag)
             }
         }
+    }
+
+    pub fn can_manage_threads(&self, channel_id: &str) -> bool {
+        self.has_channel_permission(channel_id, crate::permissions::PERMISSION_MANAGE_THREADS)
+    }
+
+    pub fn can_create_thread(&self, channel_id: &str, is_private: bool) -> bool {
+        self.has_channel_permission(
+            channel_id,
+            if is_private {
+                crate::permissions::PERMISSION_CREATE_PRIVATE_THREADS
+            } else {
+                crate::permissions::PERMISSION_CREATE_PUBLIC_THREADS
+            },
+        )
     }
 
     pub fn can_view_channel(&self, channel_id: &str) -> bool {
@@ -1900,7 +2270,9 @@ impl ClientState {
         if let Some(channels) = channels {
             let kept: HashSet<String> = channels.iter().map(|channel| channel.id.clone()).collect();
             self.channels.retain(|channel_id, channel| {
-                channel.space_id.as_deref() != Some(update.id.as_str()) || kept.contains(channel_id)
+                channel.space_id.as_deref() != Some(update.id.as_str())
+                    || channel.is_thread()
+                    || kept.contains(channel_id)
             });
             for channel in channels {
                 self.channels.insert(channel.id.clone(), channel);
@@ -1919,6 +2291,17 @@ impl ClientState {
         space.flags = update.flags;
         space.vanity_code = update.vanity_code;
         space.vanity_channel_id = update.vanity_channel_id;
+        if update.nsfw.is_some() {
+            space.nsfw = update.nsfw;
+        }
+        space.banner = update.banner;
+        space.banner_color = update.banner_color;
+        space.invite_background = update.invite_background;
+        space.locale = update.locale;
+        space.traits = update.traits;
+        space.links = update.links;
+        space.show_links = update.show_links;
+        space.game_ids = update.game_ids;
         if let Some(members) = update.members {
             let existing = space.members.get_or_insert_with(Vec::new);
             for member in members {
@@ -2367,10 +2750,7 @@ impl ClientState {
             self.stopped_typing(&message.channel_id, author_id);
         }
         let current_user_id = self.current_user.as_ref().map(|user| user.id.clone());
-        let is_do_not_disturb = current_user_id
-            .as_ref()
-            .and_then(|user_id| self.presences.get(user_id))
-            .is_some_and(|presence| presence.status == DO_NOT_DISTURB_STATUS);
+        let is_do_not_disturb = self.is_do_not_disturb();
         let own_role_ids: Vec<String> = self
             .channels
             .get(&message.channel_id)
@@ -2431,6 +2811,13 @@ impl ClientState {
             }
         }
         mentions_current_user
+    }
+
+    pub fn is_do_not_disturb(&self) -> bool {
+        self.current_user
+            .as_ref()
+            .and_then(|user| self.presences.get(&user.id))
+            .is_some_and(|presence| presence.status == DO_NOT_DISTURB_STATUS)
     }
 
     pub fn current_status(&self) -> &str {
@@ -2664,7 +3051,7 @@ impl ClientState {
         let all_space_channels: Vec<&Channel> = self
             .channels
             .values()
-            .filter(|channel| channel.space_id.as_deref() == Some(space_id))
+            .filter(|channel| channel.space_id.as_deref() == Some(space_id) && !channel.is_thread())
             .collect();
         let viewable = |channel: &Channel| !member_known || self.can_view_channel(&channel.id);
         let categories_with_children: HashSet<&str> = all_space_channels
@@ -2714,6 +3101,7 @@ impl ClientState {
             .filter(|channel| {
                 channel.space_id.as_deref() == Some(space_id)
                     && channel.channel_type != ChannelType::Category
+                    && !channel.is_thread()
             })
             .collect();
         channels.sort_by_key(|channel| channel.position);
@@ -3266,6 +3654,26 @@ mod tests {
     }
 
     #[test]
+    fn do_not_disturb_follows_only_my_own_presence() {
+        let mut state = state_with_dms();
+        assert!(!state.is_do_not_disturb());
+        state
+            .apply(dispatch(
+                "PRESENCE_UPDATE",
+                json!({ "userId": "2", "presence": { "status": "dnd", "activities": [] } }),
+            ))
+            .unwrap();
+        assert!(!state.is_do_not_disturb());
+        state
+            .apply(dispatch(
+                "PRESENCE_UPDATE",
+                json!({ "userId": "1", "presence": { "status": "dnd", "activities": [] } }),
+            ))
+            .unwrap();
+        assert!(state.is_do_not_disturb());
+    }
+
+    #[test]
     fn server_event_names_update_presence_bulk_state_and_membership() {
         let mut state = state_with_dms();
         state
@@ -3629,6 +4037,177 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(mention_count(&state), 2);
+    }
+
+    fn thread_json(
+        thread_id: &str,
+        parent_id: &str,
+        joined: bool,
+        archived: bool,
+    ) -> serde_json::Value {
+        json!({
+            "id": thread_id, "type": 5, "position": 0, "spaceId": "50", "parentId": parent_id,
+            "name": format!("Thread {thread_id}"),
+            "thread": {
+                "archived": archived, "autoArchiveMinutes": 1440, "locked": false,
+                "invitable": true, "messageCount": 0, "memberCount": 1,
+                "lastActivityAt": "2026-12-13T10:00:00.000Z", "joined": joined
+            }
+        })
+    }
+
+    #[test]
+    fn threads_stay_out_of_the_channel_list_and_follow_their_events() {
+        let mut state = ClientState::default();
+        state
+            .apply(dispatch(
+                "CHANNEL_CREATE",
+                json!({ "id": "1", "type": 0, "position": 0, "spaceId": "50" }),
+            ))
+            .unwrap();
+        state
+            .apply(dispatch(
+                "THREAD_CREATE",
+                thread_json("10", "1", true, false),
+            ))
+            .unwrap();
+        state
+            .apply(dispatch(
+                "THREAD_CREATE",
+                thread_json("11", "1", false, false),
+            ))
+            .unwrap();
+        state
+            .apply(dispatch(
+                "THREAD_CREATE",
+                thread_json("12", "1", true, true),
+            ))
+            .unwrap();
+        let listed: Vec<String> = state
+            .flattened_space_channels("50", &HashSet::new())
+            .into_iter()
+            .map(|channel| channel.id.clone())
+            .collect();
+        assert_eq!(listed, ["1"]);
+        assert!(!state.channels.contains_key("12"));
+        let joined: Vec<String> = state
+            .joined_active_threads_for_parent("1")
+            .into_iter()
+            .map(|thread| thread.id.clone())
+            .collect();
+        assert_eq!(joined, ["10"]);
+
+        state
+            .apply(dispatch(
+                "MESSAGE_CREATE",
+                json!({ "id": "500", "channelId": "10", "content": "hi", "type": 0, "createdAt": "2026-12-13T10:01:00.000Z", "edited": false, "pinned": false, "attachments": [], "reactions": [], "mentions": [] }),
+            ))
+            .unwrap();
+        assert_eq!(state.channels["10"].thread_message_count(), 1);
+        state.note_thread_message_deleted("10");
+        assert_eq!(state.channels["10"].thread_message_count(), 0);
+
+        state
+            .apply(dispatch("THREAD_DELETE", json!({ "id": "11" })))
+            .unwrap();
+        assert!(!state.channels.contains_key("11"));
+        state
+            .apply(dispatch(
+                "CHANNEL_DELETE",
+                json!({ "id": "1", "spaceId": "50" }),
+            ))
+            .unwrap();
+        assert!(!state.channels.contains_key("10"));
+    }
+
+    fn forum_message_json(message_id: &str, channel_id: &str) -> serde_json::Value {
+        json!({
+            "id": message_id, "channelId": channel_id, "content": "hello",
+            "createdAt": "2026-12-13T10:00:00.000Z", "authorId": "7", "author": null,
+            "repliedToId": null, "edited": false, "mentions": []
+        })
+    }
+
+    fn forum_with_topic() -> ClientState {
+        let mut state = ClientState::default();
+        state
+            .apply(dispatch(
+                "CHANNEL_CREATE",
+                json!({ "id": "1", "type": 7, "position": 0, "spaceId": "50" }),
+            ))
+            .unwrap();
+        let mut topic = thread_json("10", "1", true, false);
+        topic["thread"]["appliedTagIds"] = json!(["100", "101"]);
+        state.apply(dispatch("THREAD_CREATE", topic)).unwrap();
+        state
+    }
+
+    #[test]
+    fn forum_topics_keep_their_first_message_up_to_date() {
+        let mut state = forum_with_topic();
+        assert!(state.is_forum_post("10"));
+        state
+            .apply(dispatch("MESSAGE_CREATE", forum_message_json("10", "10")))
+            .unwrap();
+        state
+            .apply(dispatch("MESSAGE_CREATE", forum_message_json("12", "10")))
+            .unwrap();
+        assert_eq!(
+            state
+                .forum_first_message("10")
+                .map(|message| message.id.as_str()),
+            Some("10")
+        );
+        state
+            .apply(dispatch(
+                "MESSAGE_REACTION_ADD",
+                json!({
+                    "channelId": "10", "messageId": "10", "userId": "8",
+                    "emoji": { "type": "unicode", "value": "👍" }
+                }),
+            ))
+            .unwrap();
+        assert_eq!(
+            state
+                .forum_first_message("10")
+                .map(|message| message.reactions.len()),
+            Some(1)
+        );
+        state
+            .apply(dispatch(
+                "MESSAGE_DELETE",
+                json!({ "id": "10", "channelId": "10" }),
+            ))
+            .unwrap();
+        assert!(state.forum_first_message("10").is_none());
+    }
+
+    #[test]
+    fn removed_forum_tags_are_pulled_from_topics() {
+        let mut state = forum_with_topic();
+        state.prune_forum_post_tags("1", &["101".to_owned()]);
+        assert_eq!(
+            state.channels.get("10").map(Channel::applied_tag_ids),
+            Some(["101".to_owned()].as_slice())
+        );
+        assert!(state.channels.get("1").is_some_and(Channel::is_forum));
+    }
+
+    #[test]
+    fn thread_updates_keep_the_joined_flag() {
+        let mut state = ClientState::default();
+        state
+            .apply(dispatch(
+                "THREAD_CREATE",
+                thread_json("10", "1", true, false),
+            ))
+            .unwrap();
+        let mut update = thread_json("10", "1", true, false);
+        update["thread"].as_object_mut().unwrap().remove("joined");
+        update["name"] = json!("Renamed");
+        state.apply(dispatch("THREAD_UPDATE", update)).unwrap();
+        assert!(state.channels["10"].thread_joined());
+        assert_eq!(state.channels["10"].name.as_deref(), Some("Renamed"));
     }
 
     #[test]

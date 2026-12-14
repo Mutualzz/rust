@@ -30,6 +30,15 @@ pub fn channel_settings_categories(
         ),
         visible(
             SettingsPage::new(
+                "forum",
+                "space:channels.pages.forum",
+                IconName::ChatsTeardrop,
+            ),
+            PERMISSION_MANAGE_CHANNELS,
+        )
+        .filter(|_page| channel.is_forum()),
+        visible(
+            SettingsPage::new(
                 "permissions",
                 "space:channels.pages.permissions",
                 IconName::GearSix,

@@ -408,6 +408,9 @@ impl ChannelMessages {
                 if message.embeds.is_none() {
                     message.embeds = existing.embeds.take();
                 }
+                if message.thread.is_none() {
+                    message.thread = existing.thread.take();
+                }
                 *existing = message;
                 Some(MessageChange::Updated(index))
             }

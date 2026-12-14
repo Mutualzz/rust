@@ -35,6 +35,7 @@ pub struct MessageMenuTarget {
     pub pinned: bool,
     pub is_pinned_notice: bool,
     pub link: Option<String>,
+    pub thread_action: Option<mutualzz_client::threads::MessageThreadAction>,
 }
 
 fn delete_entry(message_id: String, pane: WeakEntity<MessagePane>) -> ContextMenuEntry {
@@ -231,6 +232,24 @@ pub fn message_context_menu(
         let mut reminder_submenu = ContextSubmenu::new(t("chat:actions.remindMe"));
         reminder_submenu.items = reminder_items;
         action_group.push(ContextMenuEntry::Submenu(reminder_submenu));
+    }
+    if let Some(thread_action) = target.thread_action.clone() {
+        let label = match thread_action {
+            mutualzz_client::threads::MessageThreadAction::Open(_) => t("chat:threads.open"),
+            mutualzz_client::threads::MessageThreadAction::Create { .. } => {
+                t("chat:threads.create")
+            }
+        };
+        let thread_pane = pane.clone();
+        let thread_message_id = target.id.clone();
+        action_group.push(ContextMenuEntry::Item(
+            ContextItem::new(label, move |window, cx| {
+                let _ = thread_pane.update(cx, |pane, cx| {
+                    pane.run_thread_action(&thread_message_id, &thread_action, window, cx)
+                });
+            })
+            .end_icon(IconName::ChatsCircle, Weight::Fill),
+        ));
     }
 
     let mut copy_items = Vec::new();

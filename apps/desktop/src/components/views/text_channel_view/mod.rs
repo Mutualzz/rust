@@ -1,8 +1,11 @@
 mod dm_call;
+mod forum_composer;
+mod forum_view;
 pub(crate) mod message;
 mod message_input;
 pub(crate) mod message_list;
 mod send_flight;
+mod thread_panel;
 mod typing_indicator;
 mod voice_chat;
 
@@ -92,10 +95,9 @@ actions!(
 );
 
 const COMPOSER_PICKER_LEFT_OFFSET: f32 = 350.0;
+const THREAD_PANEL_MAX_WIDTH_FRACTION: f32 = 0.6;
 const JUMP_MAX_HISTORY_PAGES: usize = 20;
 const TYPING_SEND_COOLDOWN: Duration = Duration::from_secs(8);
-const TYPING_ELEVATION: i8 = 1;
-const TYPING_ELEVATION_EMBOSSED: i8 = 5;
 pub(crate) const QUICK_DIVIDER_OPACITY: f32 = 0.5;
 const JUMP_HIGHLIGHT_DURATION: Duration = Duration::from_secs(2);
 const JUMP_HIGHLIGHT_ALPHA: u8 = 50;
@@ -169,6 +171,7 @@ fn composer_surface(role: mutualzz_ui_core::WallpaperSurfaceRole) -> PaperProps 
     }
 }
 const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
+const SLOWMODE_ICON_SIZE: f32 = 16.0;
 const COMPOSER_RADIUS: f32 = 6.0;
 const EDITOR_PADDING: f32 = 4.0;
 const DENIED_COMPOSER_OPACITY: f32 = 0.5;
@@ -189,6 +192,9 @@ const CHANNEL_DROP_GROUP: &str = "channel-file-drop-zone";
 const LOAD_OLDER_THRESHOLD: usize = 5;
 const LOAD_OLDER_DISTANCE: f32 = 400.0;
 const FILL_DELAY: Duration = Duration::from_millis(250);
+
+const THREAD_HEADER_CARET_SIZE: f32 = 12.0;
+const THREAD_HEADER_CARET_OPACITY: f32 = 0.6;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -260,6 +266,8 @@ pub struct MessagePane {
     composer_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
     edit_emojis: Entity<crate::components::emoji_autocomplete::EmojiAutocomplete>,
     send_error: Option<SharedString>,
+    slowmode_ticker: Option<Task<()>>,
+    slowmode_shake_started: Option<std::time::Instant>,
     pending_files: Vec<PendingFile>,
     pending_stickers: Vec<mutualzz_protocol::Expression>,
     client_state: Entity<mutualzz_client::ClientState>,
@@ -278,6 +286,9 @@ pub struct MessagePane {
     _load_task: Task<()>,
     _older_task: Task<()>,
     _fill_task: Task<()>,
+    waiting_for_nsfw: bool,
+    in_thread_panel: bool,
+    forum: Option<forum_view::ForumViewState>,
 }
 
 struct PendingJump {
@@ -355,11 +366,17 @@ impl MessagePane {
             label: channel_label,
             topic: channel_topic,
         } = channel;
-        if client_state
+        let is_forum = client_state
             .read(cx)
             .channels
             .get(&channel_id)
-            .is_some_and(|channel| channel.space_id.is_some())
+            .is_some_and(|channel| channel.is_forum());
+        if !is_forum
+            && client_state
+                .read(cx)
+                .channels
+                .get(&channel_id)
+                .is_some_and(|channel| channel.space_id.is_some())
         {
             crate::routes::authenticated::ensure_channel_pins(&rest, &channel_id, cx);
         }
@@ -385,7 +402,9 @@ impl MessagePane {
             .detach();
         cx.observe_self(|pane, cx| pane.schedule_draft_save(cx))
             .detach();
-        cx.defer_in(window, |pane, window, cx| pane.load_draft(window, cx));
+        if !is_forum {
+            cx.defer_in(window, |pane, window, cx| pane.load_draft(window, cx));
+        }
         let message_list_focus = cx.focus_handle().tab_stop(true);
         cx.on_blur(&message_list_focus, window, |pane, _window, cx| {
             pane.focused_message_id = None;
@@ -473,12 +492,21 @@ impl MessagePane {
         let composer_input = {
             let atoms = markdown_elements(cx);
             cx.new(|cx| {
-                InputState::new(cx)
-                    .with_placeholder(default_composer_placeholder.clone())
-                    .with_atoms(atoms)
-                    .with_multiline(1, None)
-                    .with_enter_submits(mutualzz_client::markdown::is_line_inside_code_block)
-                    .with_pasted_files()
+                if is_forum {
+                    InputState::new(cx)
+                        .with_placeholder(t("chat:forum.postMessagePlaceholder"))
+                        .with_atoms(atoms)
+                        .with_multiline(1, None)
+                        .with_max_length(mutualzz_client::forums::FORUM_POST_CONTENT_MAX_LENGTH)
+                        .with_pasted_files()
+                } else {
+                    InputState::new(cx)
+                        .with_placeholder(default_composer_placeholder.clone())
+                        .with_atoms(atoms)
+                        .with_multiline(1, None)
+                        .with_enter_submits(mutualzz_client::markdown::is_line_inside_code_block)
+                        .with_pasted_files()
+                }
             })
         };
         let edit_elements = markdown_elements(cx);
@@ -551,7 +579,9 @@ impl MessagePane {
         let composer_emojis = emoji_autocomplete(&composer_input, cx);
         let edit_emojis = emoji_autocomplete(&edit_input, cx);
         let context_menu = ContextMenu::entity(cx);
-        window.focus(&composer_input.focus_handle(cx), cx);
+        if !is_forum {
+            window.focus(&composer_input.focus_handle(cx), cx);
+        }
         let hover_toolbar = {
             let input = composer_input.clone();
             cx.new(|cx| HoverToolbar::new(input, cx))
@@ -568,12 +598,45 @@ impl MessagePane {
             |pane, input, event: &InputStateEvent, window, cx| match event {
                 InputStateEvent::Edited => {
                     pane.convert_emoticons(input, window, cx);
-                    pane.trigger_typing(cx);
+                    if !pane.is_forum() {
+                        pane.trigger_typing(cx);
+                    }
                 }
             },
         );
 
-        let cached = message_store::take(&channel_id, cx);
+        let forum = is_forum.then(|| {
+            let can_post = pane_client_state.read(cx).has_channel_permission(
+                &channel_id,
+                mutualzz_client::permissions::PERMISSION_SEND_MESSAGES,
+            );
+            forum_view::ForumViewState::new(
+                if can_post {
+                    t("chat:forum.searchOrCreate")
+                } else {
+                    t("chat:forum.searchPosts")
+                }
+                .into(),
+                cx,
+            )
+        });
+        let forum_post_parent = {
+            let state = pane_client_state.read(cx);
+            state
+                .is_forum_post(&channel_id)
+                .then(|| state.channels.get(&channel_id)?.parent_id.clone())
+                .flatten()
+        };
+        if let Some(parent_id) = forum_post_parent {
+            crate::stores::forum_queries::ensure_forum(&rest, &parent_id, cx);
+        }
+        if is_forum {
+            crate::stores::forum_queries::ensure_forum(&rest, &channel_id, cx);
+            crate::stores::forum_queries::ensure_forum_posts(&rest, &channel_id, cx);
+        }
+        let cached = (!is_forum)
+            .then(|| message_store::take(&channel_id, cx))
+            .flatten();
         let mut pane = Self {
             messages: ChannelMessages::new(channel_id.clone()),
             blocked_user_ids: pane_client_state.read(cx).blocked_user_ids(),
@@ -634,6 +697,8 @@ impl MessagePane {
             composer_emojis,
             edit_emojis,
             send_error: None,
+            slowmode_ticker: None,
+            slowmode_shake_started: None,
             pending_files: Vec::new(),
             pending_stickers: Vec::new(),
             client_state: pane_client_state,
@@ -651,7 +716,14 @@ impl MessagePane {
             _load_task: Task::ready(()),
             _older_task: Task::ready(()),
             _fill_task: Task::ready(()),
+            waiting_for_nsfw: false,
+            in_thread_panel: false,
+            forum,
         };
+        if is_forum {
+            pane.load_state = LoadState::Loaded;
+            return pane;
+        }
         match cached {
             Some((messages, anchor)) => {
                 pane.messages = messages;
@@ -663,6 +735,13 @@ impl MessagePane {
             None => pane.start_loading(cx),
         }
         pane
+    }
+
+    pub fn has_message(&self, message_id: &str) -> bool {
+        self.messages
+            .messages()
+            .iter()
+            .any(|message| message.id == message_id)
     }
 
     pub fn channel_id(&self) -> &str {
@@ -703,6 +782,9 @@ impl MessagePane {
     }
 
     pub fn stash(&mut self, cx: &mut App) {
+        if self.is_forum() {
+            return;
+        }
         self.save_draft(cx);
         if !matches!(self.load_state, LoadState::Loaded) {
             return;
@@ -842,6 +924,7 @@ impl MessagePane {
                 .channel_permissions(cx)
                 .is_some_and(|permissions| has_permission(permissions, PERMISSION_MANAGE_MESSAGES));
         target.can_pin = self.channel_allows(PERMISSION_PIN_MESSAGES, cx);
+        target.thread_action = self.message_thread_action(&target.id, cx);
         if is_sent && self.channel_allows(PERMISSION_ADD_REACTIONS, cx) {
             target.quick_reactions = self.quick_reaction_items(MENU_QUICK_REACTION_LIMIT, cx);
         }
@@ -1004,11 +1087,22 @@ impl MessagePane {
         let client_state = self.client_state.clone();
         let sticker_channel = Some(self.channel_id.clone());
         let custom_channel = Some(self.channel_id.clone());
+        let is_reaction = matches!(target, PickerTarget::Reaction(_));
+        let emoji_only = is_reaction || self.is_forum();
         let picker = cx.new(|cx| {
-            EmojiPicker::new(tab, window, cx)
-                .with_custom_emojis(rest.clone(), client_state.clone(), custom_channel, cx)
-                .with_media(rest, client_state, cx)
-                .with_sticker_channel(sticker_channel, cx)
+            let picker = EmojiPicker::new(tab, window, cx).with_custom_emojis(
+                rest.clone(),
+                client_state.clone(),
+                custom_channel,
+                cx,
+            );
+            if emoji_only {
+                picker.emoji_only()
+            } else {
+                picker
+                    .with_media(rest, client_state, cx)
+                    .with_sticker_channel(sticker_channel, cx)
+            }
         });
         let event_target = target.clone();
         let subscription = cx.subscribe_in(
@@ -1268,6 +1362,10 @@ impl Render for MessagePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_send_denial(cx);
         self.sync_blocked_users(cx);
+        if self.waiting_for_nsfw && !self.is_nsfw_locked(cx) {
+            self.waiting_for_nsfw = false;
+            self.start_loading(cx);
+        }
         self.advance_send_flights(window);
         if self.focus_composer_next_frame {
             self.focus_composer_next_frame = false;
@@ -1294,7 +1392,7 @@ impl Render for MessagePane {
         let member_list_data = self
             .chat_view
             .upgrade()
-            .filter(|_chat| !is_voice_chat)
+            .filter(|_chat| !is_voice_chat && !self.in_thread_panel)
             .filter(|chat| chat.read(cx).member_list_visible(cx))
             .and_then(|chat| chat.read(cx).member_list_data(cx))
             .map(|data| crate::components::member_list::MemberListData {
@@ -1310,13 +1408,51 @@ impl Render for MessagePane {
             .and_then(|chat| chat.read(cx).dm_view_data(&self.channel_id, cx));
         let is_dm_view = dm_data.is_some();
         let mut dm_call = dm_data.as_ref().map(|_data| self.dm_call_parts(cx));
+        let is_forum = self.is_forum();
         let channel_search = self.channel_search.clone();
-        let mut search_panel =
-            Some(channel_search.update(cx, |search, cx| search.panel_element(window, cx)));
-        let search_results = channel_search
-            .read(cx)
-            .submitted()
-            .then(|| channel_search.update(cx, |search, cx| search.results_element(window, cx)));
+        let mut search_panel = (!self.in_thread_panel && !is_forum)
+            .then(|| channel_search.update(cx, |search, cx| search.panel_element(window, cx)));
+        let search_results = (!self.in_thread_panel
+            && !is_forum
+            && channel_search.read(cx).submitted())
+        .then(|| channel_search.update(cx, |search, cx| search.results_element(window, cx)));
+        let thread_side_panel = (!self.in_thread_panel)
+            .then(|| self.chat_view.upgrade())
+            .flatten()
+            .and_then(|chat| chat.read(cx).thread_pane_for(&self.channel_id, cx));
+        let thread_panel_header = self.in_thread_panel.then(|| self.thread_panel_header(cx));
+        let thread_panel_width = cx
+            .global::<crate::stores::app_store::AppStore>()
+            .thread_panel_width;
+        let thread_resize_bar = thread_side_panel.is_some().then(|| {
+            use crate::components::panel_resize_bar::{
+                PanelResizeBarProps, ResizeEdge, panel_resize_bar,
+            };
+            use crate::stores::app_store::AppStore;
+            panel_resize_bar(
+                PanelResizeBarProps {
+                    id: "thread-panel-resize".into(),
+                    edge: ResizeEdge::Left,
+                    width: thread_panel_width,
+                    disabled: false,
+                    measure_parent: true,
+                    on_resize: std::rc::Rc::new(|width, cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.set_thread_panel_width(width)
+                        });
+                    }),
+                    on_reset: Some(std::rc::Rc::new(|cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.reset_thread_panel_width();
+                            store.save();
+                        });
+                    })),
+                    on_finish: std::rc::Rc::new(|cx| cx.global::<AppStore>().save()),
+                },
+                window,
+                cx,
+            )
+        });
         let showing_search_results = search_results.is_some();
         let dm_search_panel = if is_dm_view {
             search_panel.take()
@@ -1413,30 +1549,145 @@ impl Render for MessagePane {
             .chat_view
             .upgrade()
             .is_some_and(|chat| chat.read(cx).member_list_visible(cx));
-        let pins_trigger = self.chat_view.upgrade().map(|chat| {
-            let bounds = chat.read(cx).pins_trigger_bounds.clone();
-            let toggle_chat = self.chat_view.clone();
-            let channel_id = self.channel_id.clone();
-            Tooltip::new(
-                "channel-pins-tooltip",
-                crate::components::tooltip::props(t("chat:header.pins")),
-            )
-            .child(crate::components::trigger_bounds::track_trigger_bounds(
-                &bounds,
-                IconButton::new(
-                    "channel-pins",
-                    Icon::new(IconName::PushPin).weight(Weight::Fill),
-                    icon_button::default_props(cx),
+        let thread_kind = self
+            .client_state
+            .read(cx)
+            .channels
+            .get(&self.channel_id)
+            .filter(|channel| channel.is_thread())
+            .map(|channel| (channel.is_private_thread(), channel.parent_id.clone()));
+        let thread_parent_link = thread_kind
+            .as_ref()
+            .and_then(|(_is_private, parent_id)| parent_id.clone())
+            .and_then(|parent_id| {
+                let parent_name = self
+                    .client_state
+                    .read(cx)
+                    .channels
+                    .get(&parent_id)
+                    .and_then(|parent| parent.name.clone())?;
+                Some((parent_id, parent_name))
+            })
+            .map(|(parent_id, parent_name)| {
+                let parent_is_forum = self
+                    .client_state
+                    .read(cx)
+                    .channels
+                    .get(&parent_id)
+                    .is_some_and(|parent| parent.is_forum());
+                let parent_name_element = self.header_markdown(
+                    "thread-header-parent-name",
+                    &parent_name,
+                    MarkdownLook {
+                        role: MarkdownRole::Label,
+                        level: Some(TypographyLevel::LabelSm),
+                        text_color: cx.theme().typography.colors.secondary,
+                    },
+                    window,
+                    cx,
+                );
+                let navigate_chat = self.chat_view.clone();
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .flex_none()
+                    .gap(theme_spacing(1.0))
+                    .child(
+                        div()
+                            .id("thread-header-parent")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme_spacing(1.0))
+                            .cursor_pointer()
+                            .on_click(move |_event, window, cx| {
+                                let _ = navigate_chat.update(cx, |chat, cx| {
+                                    chat.open_channel_by_id(&parent_id, window, cx)
+                                });
+                            })
+                            .child(icon_slot(
+                                HEADER_ICON_SIZE,
+                                if parent_is_forum {
+                                    Icon::new(IconName::ChatsTeardrop).weight(Weight::Fill)
+                                } else {
+                                    Icon::new(IconName::Hash)
+                                },
+                            ))
+                            .child(
+                                div()
+                                    .typography(TypographyLevel::LabelSm)
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(cx.theme().typography.colors.secondary)
+                                    .whitespace_nowrap()
+                                    .child(parent_name_element),
+                            ),
+                    )
+                    .child(div().opacity(THREAD_HEADER_CARET_OPACITY).child(icon_slot(
+                        THREAD_HEADER_CARET_SIZE,
+                        Icon::new(IconName::CaretRight).weight(Weight::Bold),
+                    )))
+            });
+        let threads_trigger = self
+            .client_state
+            .read(cx)
+            .channels
+            .get(&self.channel_id)
+            .filter(|channel| {
+                channel.channel_type == mutualzz_protocol::ChannelType::Text
+                    && channel.space_id.is_some()
+            })
+            .and_then(|_channel| self.chat_view.upgrade())
+            .map(|chat| {
+                let bounds = chat.read(cx).threads_trigger_bounds.clone();
+                let toggle_chat = self.chat_view.clone();
+                let channel_id = self.channel_id.clone();
+                Tooltip::new(
+                    "channel-threads-tooltip",
+                    crate::components::tooltip::props(t("chat:threads.title")),
                 )
-                .aria_label(t("chat:header.pins"))
-                .on_click(move |_event, _window, cx| {
-                    let channel_id = channel_id.clone();
-                    let _ = toggle_chat.update(cx, |chat, cx| chat.toggle_pins(channel_id, cx));
-                }),
-            ))
-        });
+                .child(crate::components::trigger_bounds::track_trigger_bounds(
+                    &bounds,
+                    IconButton::new(
+                        "channel-threads",
+                        Icon::new(IconName::ChatsCircle).weight(Weight::Fill),
+                        icon_button::default_props(cx),
+                    )
+                    .aria_label(t("chat:threads.title"))
+                    .on_click(move |_event, _window, cx| {
+                        let channel_id = channel_id.clone();
+                        let _ = toggle_chat
+                            .update(cx, |chat, cx| chat.toggle_threads_popover(channel_id, cx));
+                    }),
+                ))
+            });
+        let pins_trigger = self
+            .chat_view
+            .upgrade()
+            .filter(|_chat| !is_forum)
+            .map(|chat| {
+                let bounds = chat.read(cx).pins_trigger_bounds.clone();
+                let toggle_chat = self.chat_view.clone();
+                let channel_id = self.channel_id.clone();
+                Tooltip::new(
+                    "channel-pins-tooltip",
+                    crate::components::tooltip::props(t("chat:header.pins")),
+                )
+                .child(crate::components::trigger_bounds::track_trigger_bounds(
+                    &bounds,
+                    IconButton::new(
+                        "channel-pins",
+                        Icon::new(IconName::PushPin).weight(Weight::Fill),
+                        icon_button::default_props(cx),
+                    )
+                    .aria_label(t("chat:header.pins"))
+                    .on_click(move |_event, _window, cx| {
+                        let channel_id = channel_id.clone();
+                        let _ = toggle_chat.update(cx, |chat, cx| chat.toggle_pins(channel_id, cx));
+                    }),
+                ))
+            });
         let typing_indicator = self.typing_indicator(window, cx);
-        let are_typing = typing_indicator.is_some();
         let schedule_banner = self
             .pending_schedule_time
             .filter(|_| self.editing_message_id.is_none());
@@ -1448,8 +1699,54 @@ impl Render for MessagePane {
             .scheduled_messages
             .for_channel(&self.channel_id)
             .len();
+        if self
+            .client_state
+            .read(cx)
+            .slowmode_remaining_seconds(&self.channel_id)
+            > 0
+        {
+            self.ensure_slowmode_ticker(cx);
+        }
+        let slowmode_notice = self.slowmode_notice(cx);
+        let (thread_notice, thread_locked_out) = {
+            let state = self.client_state.read(cx);
+            match state
+                .channels
+                .get(&self.channel_id)
+                .filter(|channel| channel.is_thread())
+            {
+                Some(channel) => {
+                    let is_forum_post = state.is_forum_post(&self.channel_id);
+                    let notice = if channel.thread_locked() {
+                        Some(t(&mutualzz_client::threads::thread_label_key(
+                            is_forum_post,
+                            "lockedNotice",
+                        )))
+                    } else if channel.thread_archived() {
+                        Some(t(&mutualzz_client::threads::thread_label_key(
+                            is_forum_post,
+                            "archivedNotice",
+                        )))
+                    } else {
+                        None
+                    };
+                    (
+                        notice,
+                        (channel.thread_locked() && !state.can_manage_threads(&self.channel_id))
+                            || (self.in_thread_panel
+                                && !state.has_channel_permission(
+                                    &self.channel_id,
+                                    mutualzz_client::permissions::PERMISSION_SEND_MESSAGES,
+                                )),
+                    )
+                }
+                None => (None, false),
+            }
+        };
+        let slowmode_shake = self.slowmode_shake_offset(window);
         let has_upload_tray = !self.pending_files.is_empty() && self.editing_message_id.is_none();
-        let can_drop_files = self.editing_message_id.is_none() && self.can_attach_files(cx);
+        let can_drop_files =
+            !is_forum && self.editing_message_id.is_none() && self.can_attach_files(cx);
         let replying_to_other = self.replying_to_id.as_ref().is_some_and(|message_id| {
             self.messages
                 .messages()
@@ -1475,72 +1772,77 @@ impl Render for MessagePane {
                         t_args("chat:reply.banner", &[("name", &author)]).into()
                     })
             });
-        let body = match &self.load_state {
-            LoadState::Loading => div()
-                .w_full()
-                .child(
-                    crate::components::skeletons::message_skeleton::message_list_skeleton(
-                        "initial",
-                        crate::components::skeletons::message_skeleton::INITIAL_GROUP_COUNT,
-                    ),
-                )
-                .into_any_element(),
-            LoadState::Failed(error) => div()
-                .p_4()
-                .text_color(colors.danger)
-                .child(error.clone())
-                .into_any_element(),
-            LoadState::Loaded => {
-                let list_ring = self.message_list_focus.is_focused(window)
-                    && self.focused_message_id.is_none()
-                    && window.last_input_was_keyboard();
-                let primary = colors.primary;
-                let list_channel_name = self
-                    .client_state
-                    .read(cx)
-                    .channels
-                    .get(&self.channel_id)
-                    .and_then(|channel| channel.name.as_deref())
-                    .map(channel_name_plain)
-                    .unwrap_or_default();
-                div()
-                    .id("message-list")
-                    .role(gpui::accesskit::Role::Region)
-                    .aria_label(t_args(
-                        "chat:messageList.label",
-                        &[("name", &list_channel_name)],
-                    ))
-                    .track_focus(&self.message_list_focus)
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .size_full()
-                    .min_h_0()
-                    .on_key_down(cx.listener(|pane, event: &gpui::KeyDownEvent, window, cx| {
-                        pane.handle_list_key(event, window, cx)
-                    }))
-                    .child(if self.messages.messages().is_empty() {
-                        div()
-                            .id("message-list-empty")
-                            .size_full()
-                            .flex()
-                            .flex_col()
-                            .justify_end()
-                            .overflow_y_scroll()
-                            .when(!self.messages.has_more_history(), |column| {
-                                column.child(self.list_welcome(window, cx))
-                            })
-                            .child(div().flex_none().h(px(LIST_FOOTER_HEIGHT)))
-                            .into_any_element()
-                    } else {
-                        list(self.list_state.clone(), cx.processor(Self::render_message))
-                            .size_full()
-                            .into_any_element()
-                    })
-                    .when(list_ring, |container| {
-                        container.child(div().absolute().inset_0().border_2().border_color(primary))
-                    })
-                    .into_any_element()
+        let body = if is_forum {
+            self.forum_body(window, cx)
+        } else {
+            match &self.load_state {
+                LoadState::Loading => div()
+                    .w_full()
+                    .child(
+                        crate::components::skeletons::message_skeleton::message_list_skeleton(
+                            "initial",
+                            crate::components::skeletons::message_skeleton::INITIAL_GROUP_COUNT,
+                        ),
+                    )
+                    .into_any_element(),
+                LoadState::Failed(error) => div()
+                    .p_4()
+                    .text_color(colors.danger)
+                    .child(error.clone())
+                    .into_any_element(),
+                LoadState::Loaded => {
+                    let list_ring = self.message_list_focus.is_focused(window)
+                        && self.focused_message_id.is_none()
+                        && window.last_input_was_keyboard();
+                    let primary = colors.primary;
+                    let list_channel_name = self
+                        .client_state
+                        .read(cx)
+                        .channels
+                        .get(&self.channel_id)
+                        .and_then(|channel| channel.name.as_deref())
+                        .map(channel_name_plain)
+                        .unwrap_or_default();
+                    div()
+                        .id("message-list")
+                        .role(gpui::accesskit::Role::Region)
+                        .aria_label(t_args(
+                            "chat:messageList.label",
+                            &[("name", &list_channel_name)],
+                        ))
+                        .track_focus(&self.message_list_focus)
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .size_full()
+                        .min_h_0()
+                        .on_key_down(cx.listener(|pane, event: &gpui::KeyDownEvent, window, cx| {
+                            pane.handle_list_key(event, window, cx)
+                        }))
+                        .child(if self.messages.messages().is_empty() {
+                            div()
+                                .id("message-list-empty")
+                                .size_full()
+                                .flex()
+                                .flex_col()
+                                .justify_end()
+                                .overflow_y_scroll()
+                                .when(!self.messages.has_more_history(), |column| {
+                                    column.child(self.list_welcome(window, cx))
+                                })
+                                .child(div().flex_none().h(px(LIST_FOOTER_HEIGHT)))
+                                .into_any_element()
+                        } else {
+                            list(self.list_state.clone(), cx.processor(Self::render_message))
+                                .size_full()
+                                .into_any_element()
+                        })
+                        .when(list_ring, |container| {
+                            container
+                                .child(div().absolute().inset_0().border_2().border_color(primary))
+                        })
+                        .into_any_element()
+                }
             }
         };
 
@@ -1559,7 +1861,8 @@ impl Render for MessagePane {
             }))
             .when_some(dm_header, |view, header| view.child(header))
             .when_some(voice_chat_header, |view, header| view.child(header))
-            .when(!is_dm_view && !is_voice_chat, |view| {
+            .children(thread_panel_header)
+            .when(!is_dm_view && !is_voice_chat && !self.in_thread_panel, |view| {
                 view.child(
                 paper(PaperProps {
             elevation: crate::components::paper::embossed(5, 0),
@@ -1595,13 +1898,23 @@ impl Render for MessagePane {
                                     .flex_row()
                                     .items_center()
                                     .gap(theme_spacing(1.0))
+                                    .min_w_0()
+                                    .children(thread_parent_link)
                                     .child(icon_slot(
                                         HEADER_ICON_SIZE,
-                                        Icon::new(if is_direct_message {
-                                            IconName::Users
-                                        } else {
-                                            IconName::Hash
-                                        }),
+                                        match thread_kind {
+                                            Some((true, _)) => {
+                                                Icon::new(IconName::LockKey).weight(Weight::Fill)
+                                            }
+                                            Some((false, _)) => Icon::new(IconName::ChatsCircle)
+                                                .weight(Weight::Fill),
+                                            None if is_direct_message => {
+                                                Icon::new(IconName::Users)
+                                            }
+                                            None if is_forum => Icon::new(IconName::ChatsTeardrop)
+                                                .weight(Weight::Fill),
+                                            None => Icon::new(IconName::Hash),
+                                        },
                                     ))
                                     .child(
                                         div()
@@ -1641,6 +1954,7 @@ impl Render for MessagePane {
                             .flex_none()
                             .items_center()
                             .gap(theme_spacing(1.25))
+                            .children(threads_trigger)
                             .children(pins_trigger)
                             .child(
                                 Tooltip::new(
@@ -1699,7 +2013,10 @@ impl Render for MessagePane {
                             .border_r_0()
                             .border_b_0()
                             .rounded_none()
-                            .when(mutualzz_ui::has_wallpaper(), |pane| {
+                            .when(self.in_thread_panel, |pane| {
+                                pane.border_t_0().bg(transparent_black()).shadow_none()
+                            })
+                            .when(mutualzz_ui::has_wallpaper() && !self.in_thread_panel, |pane| {
                                 pane.pl(theme_spacing(WALLPAPER_CONTENT_PADDING_LEFT))
                                     .pr(theme_spacing(WALLPAPER_CONTENT_PADDING_RIGHT))
                                     .pb(theme_spacing(WALLPAPER_CONTENT_PADDING_BOTTOM))
@@ -1714,7 +2031,7 @@ impl Render for MessagePane {
                             .on_drop(cx.listener(|pane, paths: &gpui::ExternalPaths, _window, cx| {
                                 pane.add_files(paths.paths().to_vec(), cx);
                             }))
-                            .child(div().flex_1().overflow_hidden().py_2().child(body))
+                            .child(div().flex_1().overflow_hidden().min_h_0().when(!is_forum, |body| body.py_2()).child(body))
                             .when(can_drop_files, |pane| {
                                 pane.child(
                                     deferred(crate::components::file_drop_zone::file_drop_overlay(
@@ -1724,6 +2041,14 @@ impl Render for MessagePane {
                                     .with_priority(1),
                                 )
                             })
+                            .children(thread_notice.map(|notice| {
+                                div()
+                                    .typography(TypographyLevel::BodyXs)
+                                    .text_color(text_colors.muted)
+                                    .px(theme_spacing(2.5))
+                                    .pb(theme_spacing(1.0))
+                                    .child(notice)
+                            }))
                             .child(
                                 div()
                                     .key_context(COMPOSER_KEY_CONTEXT)
@@ -1733,6 +2058,10 @@ impl Render for MessagePane {
                                     .flex()
                                     .flex_col()
                                     .flex_none()
+                                    .when(thread_locked_out || is_forum, |composer| composer.hidden())
+                                    .when_some(slowmode_shake, |composer, offset| {
+                                        composer.translate(px(offset), px(0.0))
+                                    })
                                     .when(!mutualzz_ui::has_wallpaper(), |composer| {
                                         composer
                                             .ml(theme_spacing(1.25))
@@ -1745,8 +2074,39 @@ impl Render for MessagePane {
                                             .text_color(colors.danger)
                                             .child(error)
                                     }))
-                                    .children(typing_indicator)
-                                    .children(has_upload_tray.then(|| self.render_upload_tray(are_typing, cx)))
+                                    .when(typing_indicator.is_some() || slowmode_notice.is_some(), |composer| {
+                                        composer.child(
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(theme_spacing(2.0))
+                                                .px(theme_spacing(1.25))
+                                                .py(theme_spacing(1.0))
+                                                .children(typing_indicator)
+                                                .children(slowmode_notice.map(|notice| {
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .flex_none()
+                                                        .items_center()
+                                                        .gap(theme_spacing(0.75))
+                                                        .ml_auto()
+                                                        .child(
+                                                            Icon::new(IconName::Clock)
+                                                                .size(px(SLOWMODE_ICON_SIZE))
+                                                                .color(text_colors.secondary),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(chat_text_size(cx)))
+                                                                .text_color(text_colors.secondary)
+                                                                .child(notice),
+                                                        )
+                                                })),
+                                        )
+                                    })
+                                    .children(has_upload_tray.then(|| self.render_upload_tray(cx)))
                                     .when(scheduled_here > 0 && self.editing_message_id.is_none(), |composer| {
                                         composer.child(
                                             div()
@@ -1772,7 +2132,7 @@ impl Render for MessagePane {
                                             .gap(theme_spacing(1.0))
                                             .px(theme_spacing(1.5))
                                             .py(theme_spacing(0.75))
-                                            .when(!are_typing && !has_upload_tray, |banner| banner.rounded_t(px(COMPOSER_RADIUS)))
+                                            .when(!has_upload_tray, |banner| banner.rounded_t(px(COMPOSER_RADIUS)))
                                             .child(
                                                 div()
                                                     .flex_1()
@@ -1821,7 +2181,7 @@ impl Render for MessagePane {
                                     .children(schedule_banner.map(|time| {
                                         self.render_schedule_banner(
                                             time,
-                                            are_typing || has_upload_tray || self.replying_to_id.is_some(),
+                                            has_upload_tray || self.replying_to_id.is_some(),
                                             cx,
                                         )
                                     }))
@@ -1832,7 +2192,7 @@ impl Render for MessagePane {
                                         )
                                         .p(theme_spacing(1.75))
                                         .rounded_b(px(COMPOSER_RADIUS))
-                                        .when(!has_banner && !are_typing && !has_upload_tray, |input| {
+                                        .when(!has_banner && !has_upload_tray, |input| {
                                             input.rounded_t(px(COMPOSER_RADIUS))
                                         })
                                         .flex_col()
@@ -1912,8 +2272,37 @@ impl Render for MessagePane {
                             ),
                     )
                     .when_some(
-                        member_list_data.filter(|_| !showing_search_results),
+                        member_list_data
+                            .filter(|_| !showing_search_results && thread_side_panel.is_none()),
                         |row, data| row.child(MemberList { data }),
+                    )
+                    .when_some(
+                        thread_side_panel.filter(|_| !showing_search_results),
+                        |row, thread_pane| {
+                            row.child(
+                                paper(
+                                    PaperProps {
+                                        surface_role: Some(SurfaceRole::Wallpaper(
+                                            mutualzz_ui_core::WallpaperSurfaceRole::Chrome,
+                                        )),
+                                        ..paper::default_props()
+                                    },
+                                    cx,
+                                )
+                                .border_t_0()
+                                .border_r_0()
+                                .border_b_0()
+                                .relative()
+                                .flex_col()
+                                .flex_none()
+                                .w(px(thread_panel_width))
+                                .max_w(gpui::relative(THREAD_PANEL_MAX_WIDTH_FRACTION))
+                                .overflow_hidden()
+                                .min_h_0()
+                                .child(thread_pane)
+                                .children(thread_resize_bar),
+                            )
+                        },
                     )
                     .children(dm_member_list)
                     .children(search_results),

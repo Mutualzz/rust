@@ -18,6 +18,11 @@ pub const PERMISSION_MOVE_MEMBERS: u64 = 1 << 14;
 pub const PERMISSION_SEND_MESSAGES: u64 = 1 << 18;
 pub const PERMISSION_READ_MESSAGE_HISTORY: u64 = 1 << 19;
 pub const PERMISSION_MANAGE_MESSAGES: u64 = 1 << 20;
+pub const PERMISSION_BYPASS_SLOWMODE: u64 = 1 << 27;
+pub const PERMISSION_MANAGE_THREADS: u64 = 1 << 30;
+pub const PERMISSION_CREATE_PUBLIC_THREADS: u64 = 1 << 31;
+pub const PERMISSION_CREATE_PRIVATE_THREADS: u64 = 1 << 32;
+pub const PERMISSION_SEND_MESSAGES_IN_THREADS: u64 = 1 << 33;
 pub const PERMISSION_PIN_MESSAGES: u64 = 1 << 21;
 pub const PERMISSION_ADD_REACTIONS: u64 = 1 << 29;
 pub const PERMISSION_ATTACH_FILES: u64 = 1 << 23;
@@ -128,8 +133,47 @@ pub fn resolve_effective_channel_bits(
     apply_overwrite_layer(bits, channel_overwrites, target)
 }
 
+pub fn thread_permission_bits(parent_bits: u64, is_private: bool, is_member: bool) -> u64 {
+    let mut thread_bits = if has_permission(parent_bits, PERMISSION_SEND_MESSAGES_IN_THREADS) {
+        parent_bits | PERMISSION_SEND_MESSAGES
+    } else {
+        parent_bits & !PERMISSION_SEND_MESSAGES
+    };
+    if is_private && !is_member && !has_permission(thread_bits, PERMISSION_MANAGE_THREADS) {
+        thread_bits &=
+            !(PERMISSION_VIEW_CHANNEL | PERMISSION_SEND_MESSAGES | PERMISSION_READ_MESSAGE_HISTORY);
+    }
+    thread_bits
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn thread_permissions_follow_the_parent() {
+        let parent =
+            PERMISSION_VIEW_CHANNEL | PERMISSION_READ_MESSAGE_HISTORY | PERMISSION_SEND_MESSAGES;
+        let without_thread_send = thread_permission_bits(parent, false, true);
+        assert!(!has_permission(
+            without_thread_send,
+            PERMISSION_SEND_MESSAGES
+        ));
+        let with_thread_send = thread_permission_bits(
+            parent & !PERMISSION_SEND_MESSAGES | PERMISSION_SEND_MESSAGES_IN_THREADS,
+            false,
+            false,
+        );
+        assert!(has_permission(with_thread_send, PERMISSION_SEND_MESSAGES));
+        let private_outsider =
+            thread_permission_bits(parent | PERMISSION_SEND_MESSAGES_IN_THREADS, true, false);
+        assert!(!has_permission(private_outsider, PERMISSION_VIEW_CHANNEL));
+        let private_moderator = thread_permission_bits(
+            parent | PERMISSION_SEND_MESSAGES_IN_THREADS | PERMISSION_MANAGE_THREADS,
+            true,
+            false,
+        );
+        assert!(has_permission(private_moderator, PERMISSION_VIEW_CHANNEL));
+    }
     use super::*;
 
     fn role(id: &str, allow: u64, deny: u64) -> Role {
@@ -163,6 +207,8 @@ mod tests {
             flags: None,
             vanity_code: None,
             vanity_channel_id: None,
+            nsfw: None,
+            ..Default::default()
         }
     }
 

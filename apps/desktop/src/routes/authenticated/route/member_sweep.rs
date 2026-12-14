@@ -23,7 +23,7 @@ impl ChatView {
     fn sweep_members(&mut self, cx: &mut Context<Self>) {
         let mut authors_by_channel: Vec<(String, Vec<String>)> =
             crate::stores::message_store::author_ids_by_channel(cx);
-        if let Some(pane) = &self.message_pane {
+        for pane in self.message_pane.iter().chain(self.thread_pane.iter()) {
             let pane = pane.read(cx);
             authors_by_channel.push((pane.channel_id().to_owned(), pane.author_ids()));
         }

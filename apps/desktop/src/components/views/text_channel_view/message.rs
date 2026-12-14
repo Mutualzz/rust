@@ -131,6 +131,10 @@ impl MessagePane {
         if !preferences.show_link_embeds {
             return Vec::new();
         }
+        let in_nsfw_channel = self
+            .client_state
+            .read(cx)
+            .channel_is_nsfw(&message.channel_id);
         let Some(embeds) = message.embeds.as_ref() else {
             return Vec::new();
         };
@@ -193,6 +197,7 @@ impl MessagePane {
                         favorite_gifs: &preferences.favorite_gifs,
                         on_toggle_favorite: on_toggle_favorite.clone(),
                         compact: false,
+                        nsfw_blur: embed.nsfw == Some(true) && !in_nsfw_channel,
                     },
                     window,
                     cx,
@@ -239,6 +244,10 @@ impl MessagePane {
         let reveal_all_spoilers = account_settings_store::messages(cx).reveal_all_spoilers;
         let embed_elements = self.embed_elements(message, reveal_all_spoilers, window, cx);
         let coded_link_elements = self.coded_link_elements(message, window, cx);
+        let in_nsfw_channel = self
+            .client_state
+            .read(cx)
+            .channel_is_nsfw(&message.channel_id);
         let attachment_elements: Vec<AnyElement> = message
             .attachments
             .iter()
@@ -246,6 +255,7 @@ impl MessagePane {
                 message_attachment(
                     attachment,
                     reveal_all_spoilers || self.revealed_spoilers.contains(&attachment.id),
+                    attachment.is_nsfw() && !in_nsfw_channel,
                     attachment_handlers.clone(),
                     window,
                     cx,
@@ -364,6 +374,16 @@ impl MessagePane {
                     .child(t("chat:message.edited")),
             )
         });
+        let thread_chip = is_sent
+            .then(|| {
+                crate::components::thread::thread_chip::thread_chip(
+                    message,
+                    &self.client_state,
+                    window,
+                    cx,
+                )
+            })
+            .flatten();
         let show_reactions = is_sent
             && !message.reactions.is_empty()
             && self.editing_message_id.as_deref() != Some(message.id.as_str());
@@ -476,6 +496,18 @@ impl MessagePane {
             )
         };
         let author_id = message.author.as_ref().map(|author| author.id.clone());
+        let mut author_op_badge = {
+            let state = self.client_state.read(cx);
+            let is_original_poster = state.is_forum_post(&self.channel_id)
+                && message.author_id.is_some()
+                && state
+                    .channels
+                    .get(&self.channel_id)
+                    .and_then(|channel| channel.thread.as_ref())
+                    .and_then(|thread| thread.owner_id.as_deref())
+                    == message.author_id.as_deref();
+            (is_original_poster && !author_hidden).then(|| original_poster_badge(&message.id, cx))
+        };
         let mut author_label = Some(user_display_name(
             UserDisplayNameProps {
                 id: SharedString::from(format!("author-name-{}", message.id)),
@@ -564,8 +596,15 @@ impl MessagePane {
         let message_pinned = message.pinned;
         let is_pinned_notice =
             message.message_type == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED;
-        let show_toolbar =
-            (is_sent || is_failed) && (can_react || can_reply || can_edit || can_delete);
+        let thread_toolbar_action = is_sent
+            .then(|| self.message_thread_action(&message.id, cx))
+            .flatten();
+        let show_toolbar = (is_sent || is_failed)
+            && (can_react
+                || can_reply
+                || can_edit
+                || can_delete
+                || thread_toolbar_action.is_some());
         let toolbar_visible = self.hovered_row_id.as_deref() == Some(message.id.as_str())
             || self.hovered_toolbar_id.as_deref() == Some(message.id.as_str());
         let quick_items = if can_react && toolbar_visible {
@@ -910,6 +949,7 @@ impl MessagePane {
                                 pinned: message_pinned,
                                 is_pinned_notice,
                                 link: None,
+                                thread_action: None,
                             },
                             event.position,
                             window,
@@ -1006,6 +1046,7 @@ impl MessagePane {
                                                             .unwrap_or_else(|| div().into_any_element()),
                                                     ),
                                                 author_role_icon.take(),
+                                                author_op_badge.take(),
                                                 author_pronouns.as_deref(),
                                                 text_colors.muted,
                                             ),
@@ -1041,6 +1082,7 @@ impl MessagePane {
                                                             .unwrap_or_else(|| div().into_any_element()),
                                                     ),
                                                 author_role_icon.take(),
+                                                author_op_badge.take(),
                                                 author_pronouns.as_deref(),
                                                 text_colors.muted,
                                             ),
@@ -1142,6 +1184,7 @@ impl MessagePane {
                                         .children(coded_link_elements),
                                 )
                             })
+                            .children(thread_chip)
                             .when(show_reactions, |content| {
                                 content.child(message_reactions(
                                     &self.channel_id,
@@ -1256,6 +1299,32 @@ impl MessagePane {
                                     cx,
                                 ))
                             })
+                            .when_some(thread_toolbar_action, |toolbar, thread_action| {
+                                let thread_message_id = message_id.clone();
+                                let label = match &thread_action {
+                                    mutualzz_client::threads::MessageThreadAction::Open(_) => {
+                                        t("chat:threads.open")
+                                    }
+                                    mutualzz_client::threads::MessageThreadAction::Create {
+                                        ..
+                                    } => t("chat:threads.create"),
+                                };
+                                toolbar.child(toolbar_action(
+                                    format!("thread-{message_id}"),
+                                    &label,
+                                    IconName::ChatsCircle,
+                                    None,
+                                    cx.listener(move |pane, _event, window, cx| {
+                                        pane.run_thread_action(
+                                            &thread_message_id,
+                                            &thread_action,
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                    cx,
+                                ))
+                            })
                             .when(can_edit, |toolbar| {
                                 toolbar.child(toolbar_action(
                                     format!("edit-{message_id}"),
@@ -1313,8 +1382,20 @@ impl MessagePane {
                     .strip_prefix("# ")
                     .unwrap_or(&self.channel_label)
                     .to_owned();
-                space_end_message(&channel_name, self.can_read_history(cx), window, cx)
-                    .into_any_element()
+                let is_thread = self
+                    .client_state
+                    .read(cx)
+                    .channels
+                    .get(&self.channel_id)
+                    .is_some_and(|channel| channel.is_thread());
+                space_end_message(
+                    &channel_name,
+                    self.can_read_history(cx),
+                    is_thread,
+                    window,
+                    cx,
+                )
+                .into_any_element()
             }
         }
     }
@@ -1952,9 +2033,44 @@ pub(super) fn mention_users(
 
 const EPHEMERAL_ICON_SIZE: f32 = 14.0;
 
+const OP_BADGE_HEIGHT: f32 = 16.0;
+const OP_BADGE_RADIUS: f32 = 4.0;
+const OP_BADGE_FONT_SIZE: f32 = 10.4;
+const OP_BADGE_LETTER_SPACING: f32 = 0.02;
+const OP_BADGE_BACKGROUND_ALPHA: u8 = 18;
+
+fn original_poster_badge(message_id: &str, cx: &App) -> AnyElement {
+    let primary = cx.theme().colors.primary;
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("op-badge-tooltip-{message_id}")),
+        crate::components::tooltip::props(t("chat:forum.originalPoster")),
+    )
+    .child(
+        div()
+            .id(SharedString::from(format!("op-badge-{message_id}")))
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(OP_BADGE_HEIGHT))
+            .px(theme_spacing(1.0))
+            .rounded(px(OP_BADGE_RADIUS))
+            .text_size(px(OP_BADGE_FONT_SIZE))
+            .font_weight(gpui::FontWeight::BOLD)
+            .letter_spacing(gpui::LetterSpacing::Em(OP_BADGE_LETTER_SPACING))
+            .text_color(primary)
+            .bg(mutualzz_ui_core::with_alpha(
+                primary,
+                OP_BADGE_BACKGROUND_ALPHA,
+            ))
+            .child(t("chat:forum.originalPosterShort")),
+    )
+    .into_any_element()
+}
+
 fn message_author_row(
     name: impl IntoElement,
     role_icon: Option<AnyElement>,
+    op_badge: Option<AnyElement>,
     pronouns: Option<&str>,
     muted: gpui::Hsla,
 ) -> AnyElement {
@@ -1966,6 +2082,7 @@ fn message_author_row(
         .min_w_0()
         .child(name)
         .children(role_icon)
+        .children(op_badge)
         .when_some(pronouns, |row, pronouns| {
             row.child(
                 div()

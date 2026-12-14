@@ -22,6 +22,7 @@ use crate::components::unread_indicator::unread_indicator;
 const ITEM_RADIUS: f32 = 6.0;
 const ITEM_MIN_HEIGHT: f32 = 28.0;
 const CARET_SIZE: f32 = 12.0;
+const NSFW_LOCK_SIZE: f32 = 12.0;
 const RESERVED_ACTIONS_WIDTH: f32 = 40.0;
 const ACTION_ICON_SIZE: f32 = 12.0;
 const CATEGORY_WEIGHT: f32 = 400.0;
@@ -47,6 +48,8 @@ pub struct ChannelListEntry {
     pub can_connect: bool,
     pub voice_active: bool,
     pub voice_members: Vec<crate::components::voice::member_row::VoiceChannelMember>,
+    pub nsfw_locked: bool,
+    pub threads: Vec<crate::components::thread::channel_thread_rows::ChannelThreadEntry>,
 }
 
 pub struct ChannelRowExtras {
@@ -89,6 +92,7 @@ pub struct ChannelListItemHandlers {
     pub on_toggle_category: ChannelClickHandler,
     pub on_join_voice: ChannelClickHandler,
     pub on_open_voice_chat: ChannelClickHandler,
+    pub on_open_thread: ChannelClickHandler,
 }
 
 fn channel_name_color(is_category: bool, hovered: bool, cx: &App) -> gpui::Hsla {
@@ -235,6 +239,16 @@ pub fn channel_list_item(
     let on_toggle_category = handlers.on_toggle_category.clone();
     let on_join_voice = handlers.on_join_voice.clone();
     let on_open_voice_chat = handlers.on_open_voice_chat.clone();
+    let thread_rows = matches!(entry.channel_type, ChannelType::Text | ChannelType::Forum)
+        .then(|| {
+            crate::components::thread::channel_thread_rows::channel_thread_rows(
+                &entry.id,
+                entry.threads.clone(),
+                handlers.on_open_thread.clone(),
+                cx,
+            )
+        })
+        .flatten();
     let is_active = entry.active;
     let is_disabled = is_voice && !entry.can_connect;
     let voice_active = entry.voice_active;
@@ -344,6 +358,14 @@ pub fn channel_list_item(
                         None => label.text_ellipsis().child(entry.name.clone()),
                     }),
             )
+            .when(entry.nsfw_locked, |row| {
+                row.child(icon_slot(
+                    NSFW_LOCK_SIZE,
+                    Icon::new(IconName::LockSimple)
+                        .weight(Weight::Fill)
+                        .color(text_colors.secondary),
+                ))
+            })
             .when(is_category, |row| {
                 row.child(icon_slot(
                     CARET_SIZE,
@@ -519,6 +541,7 @@ pub fn channel_list_item(
         .top(row_offset)
         .when(row_dragging, |row| row.opacity(DRAGGING_OPACITY))
         .child(inner)
+        .children(thread_rows)
         .when(is_voice && !voice_rows.is_empty(), |row| {
             row.child(
                 div()

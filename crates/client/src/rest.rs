@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 mod bridges;
 mod changelogs;
 pub mod cosmetics;
+mod discovery;
 mod fonts;
 mod role_members;
 mod staff;
@@ -271,7 +272,7 @@ impl RestClient {
         self.space_icon_url_for(&space.id, space.icon.as_deref())
     }
 
-    fn space_icon_url_for(&self, space_id: &str, icon: Option<&str>) -> Option<String> {
+    pub fn space_icon_url_for(&self, space_id: &str, icon: Option<&str>) -> Option<String> {
         let icon = icon?;
         let animated_query = if icon.starts_with("a_") {
             "&animated=true"
@@ -280,6 +281,46 @@ impl RestClient {
         };
         Some(format!(
             "{}/spaces/{space_id}/icons/{icon}.webp?format=webp&size=128{animated_query}",
+            self.cdn_url
+        ))
+    }
+
+    pub fn space_banner_url_for(&self, space_id: &str, banner: Option<&str>) -> Option<String> {
+        self.space_banner_url_sized(space_id, banner, 1024)
+    }
+
+    pub fn space_banner_url_sized(
+        &self,
+        space_id: &str,
+        banner: Option<&str>,
+        size: u32,
+    ) -> Option<String> {
+        self.space_wide_image_url("banners", space_id, banner?, Some(size))
+    }
+
+    pub fn space_invite_background_url_for(
+        &self,
+        space_id: &str,
+        background: Option<&str>,
+    ) -> Option<String> {
+        self.space_wide_image_url("invite-backgrounds", space_id, background?, None)
+    }
+
+    fn space_wide_image_url(
+        &self,
+        folder: &str,
+        space_id: &str,
+        hash: &str,
+        size: Option<u32>,
+    ) -> Option<String> {
+        let size_query = size.map(|size| format!("&size={size}")).unwrap_or_default();
+        let animated_query = if hash.starts_with("a_") {
+            "&animated=true"
+        } else {
+            ""
+        };
+        Some(format!(
+            "{}/spaces/{space_id}/{folder}/{hash}.webp?format=webp{size_query}{animated_query}",
             self.cdn_url
         ))
     }
@@ -1140,12 +1181,16 @@ impl RestClient {
         paths: Vec<PathBuf>,
         scheduled_for: Option<&str>,
         expression_ids: &[String],
+        nsfw: bool,
     ) -> Result<mutualzz_protocol::Post> {
         let url = format!("{}/posts", self.base_url);
         if !paths.is_empty() {
             let mut form = reqwest::multipart::Form::new();
             if !content.is_empty() {
                 form = form.text("content", content.to_owned());
+            }
+            if nsfw {
+                form = form.text("nsfw", "true");
             }
             if let Some(scheduled_for) = scheduled_for {
                 form = form.text("scheduledFor", scheduled_for.to_owned());
@@ -1176,7 +1221,24 @@ impl RestClient {
         if !expression_ids.is_empty() {
             body["expressionIds"] = serde_json::json!(expression_ids);
         }
+        if nsfw {
+            body["nsfw"] = serde_json::Value::Bool(true);
+        }
         let response = self.http.post(url).json(&body).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn set_post_nsfw(
+        &self,
+        post_id: &str,
+        nsfw: bool,
+    ) -> Result<mutualzz_protocol::Post> {
+        let response = self
+            .http
+            .patch(format!("{}/posts/{}", self.base_url, url_segment(post_id)))
+            .json(&serde_json::json!({ "nsfw": nsfw }))
+            .send()
+            .await?;
         read_json(response).await
     }
 
@@ -2604,6 +2666,20 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn set_space_nsfw(
+        &self,
+        space_id: &str,
+        nsfw: bool,
+    ) -> Result<mutualzz_protocol::Space> {
+        let response = self
+            .http
+            .patch(format!("{}/spaces/{space_id}", self.base_url))
+            .json(&serde_json::json!({ "nsfw": nsfw }))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
     pub async fn delete_space(&self, space_id: &str) -> Result<()> {
         let response = self
             .http
@@ -2622,10 +2698,14 @@ impl RestClient {
             name,
             description,
             icon,
+            locale,
         } = request;
         let mut form = reqwest::multipart::Form::new()
             .text("name", name)
             .text("description", description);
+        if let Some(locale) = locale {
+            form = form.text("locale", locale.unwrap_or_default());
+        }
         match icon {
             SpaceIconChange::Keep => {}
             SpaceIconChange::Remove => form = form.text("icon", ""),
@@ -2638,6 +2718,57 @@ impl RestClient {
                     form = form.text("crop", serde_json::to_string(&crop)?);
                 }
             }
+        }
+        let response = self
+            .http
+            .patch(format!("{}/spaces/{space_id}", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn update_space_profile_fields(
+        &self,
+        space_id: &str,
+        request: UpdateSpaceProfileFieldsRequest,
+    ) -> Result<mutualzz_protocol::Space> {
+        let UpdateSpaceProfileFieldsRequest {
+            banner,
+            invite_background,
+            banner_color,
+            traits,
+            game_ids,
+            links,
+            show_links,
+        } = request;
+        let mut form = reqwest::multipart::Form::new();
+        for (field, change) in [("banner", banner), ("inviteBackground", invite_background)] {
+            match change {
+                SpaceImageChange::Keep => {}
+                SpaceImageChange::Remove => form = form.text(field, ""),
+                SpaceImageChange::Upload(file) => {
+                    let part = reqwest::multipart::Part::bytes(file.bytes)
+                        .file_name(file.filename)
+                        .mime_str(&file.content_type)?;
+                    form = form.part(field, part);
+                }
+            }
+        }
+        if let Some(banner_color) = banner_color {
+            form = form.text("bannerColor", banner_color.unwrap_or_default());
+        }
+        if let Some(traits) = traits {
+            form = form.text("traits", serde_json::to_string(&traits)?);
+        }
+        if let Some(game_ids) = game_ids {
+            form = form.text("gameIds", serde_json::to_string(&game_ids)?);
+        }
+        if let Some(links) = links {
+            form = form.text("links", serde_json::to_string(&links)?);
+        }
+        if let Some(show_links) = show_links {
+            form = form.text("showLinks", show_links.to_string());
         }
         let response = self
             .http
@@ -2773,6 +2904,152 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn threads(
+        &self,
+        parent_id: &str,
+        archived: bool,
+        before: Option<&str>,
+        tag_ids: &[String],
+    ) -> Result<ThreadListResponse> {
+        let mut query = vec![("archived", archived.to_string())];
+        if let Some(before) = before {
+            query.push(("before", before.to_owned()));
+        }
+        if !tag_ids.is_empty() {
+            query.push(("tagIds", tag_ids.join(",")));
+        }
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/channels/{parent_id}/threads", self.base_url),
+            query,
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn create_thread(
+        &self,
+        parent_id: &str,
+        request: &CreateThreadRequest,
+    ) -> Result<mutualzz_protocol::Channel> {
+        let response = self
+            .http
+            .post(format!("{}/channels/{parent_id}/threads", self.base_url))
+            .json(request)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn update_thread(
+        &self,
+        thread_id: &str,
+        patch: &serde_json::Value,
+    ) -> Result<mutualzz_protocol::Channel> {
+        let response = self
+            .http
+            .patch(format!("{}/channels/{thread_id}/thread", self.base_url))
+            .json(patch)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn forum(&self, forum_id: &str) -> Result<mutualzz_protocol::Forum> {
+        let response = self
+            .http
+            .get(format!("{}/channels/{forum_id}/forum", self.base_url))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn update_forum(
+        &self,
+        forum_id: &str,
+        patch: &serde_json::Value,
+    ) -> Result<mutualzz_protocol::Forum> {
+        let response = self
+            .http
+            .patch(format!("{}/channels/{forum_id}/forum", self.base_url))
+            .json(patch)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn create_forum_post(
+        &self,
+        forum_id: &str,
+        request: ForumPostRequest,
+    ) -> Result<ForumPostCreated> {
+        let ForumPostRequest {
+            name,
+            content,
+            applied_tag_ids,
+            files,
+        } = request;
+        let mut form = reqwest::multipart::Form::new().text("name", name);
+        if !content.is_empty() {
+            form = form.text("content", content);
+        }
+        form = form.text("appliedTagIds", serde_json::to_string(&applied_tag_ids)?);
+        for (path, spoiler) in files {
+            let filename = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("attachment")
+                .to_owned();
+            let bytes = tokio::fs::read(&path).await?;
+            let content_type = mime_guess::from_path(&path).first_or_octet_stream();
+            let part = reqwest::multipart::Part::bytes(bytes)
+                .file_name(filename)
+                .mime_str(content_type.as_ref())?;
+            form = form
+                .part("attachments", part)
+                .text("attachmentSpoilers[]", spoiler.to_string());
+        }
+        let response = self
+            .http
+            .post(format!("{}/channels/{forum_id}/forum-posts", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn join_thread(&self, thread_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .put(format!(
+                "{}/channels/{thread_id}/thread-members/@me",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn leave_thread(&self, thread_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!(
+                "{}/channels/{thread_id}/thread-members/@me",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn delete_thread(&self, thread_id: &str) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!("{}/channels/{thread_id}", self.base_url))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
     pub async fn delete_channel(
         &self,
         channel_id: &str,
@@ -2903,6 +3180,40 @@ impl RestClient {
         Ok(())
     }
 
+    pub async fn set_nsfw_enabled(&self, nsfw_enabled: bool) -> Result<()> {
+        let response = self
+            .http
+            .patch(format!("{}/@me/settings", self.base_url))
+            .json(&serde_json::json!({ "nsfwEnabled": nsfw_enabled }))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn start_age_verification(&self) -> Result<AgeVerificationStart> {
+        let response = self
+            .http
+            .post(format!("{}/@me/age-verification", self.base_url))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(rest_failure(response).await);
+        }
+        read_json(response).await
+    }
+
+    pub async fn check_age_verification(&self) -> Result<AgeVerificationCheck> {
+        let response = self
+            .http
+            .post(format!("{}/@me/age-verification/check", self.base_url))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(rest_failure(response).await);
+        }
+        read_json(response).await
+    }
+
     pub async fn update_current_theme(&self, theme_id: Option<&str>) -> Result<()> {
         self.patch_settings(&serde_json::json!({ "currentTheme": theme_id }))
             .await
@@ -2912,6 +3223,18 @@ impl RestClient {
         self.patch_settings(&serde_json::json!({ "preferEmbossed": prefer_embossed }))
             .await
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AgeVerificationStart {
+    pub status: String,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AgeVerificationCheck {
+    pub status: String,
 }
 
 #[derive(Serialize)]
@@ -2949,6 +3272,7 @@ pub struct RestFieldError {
 pub struct RestError {
     pub message: String,
     pub errors: Vec<RestFieldError>,
+    pub status: Option<u16>,
 }
 
 impl std::fmt::Display for RestError {
@@ -2970,6 +3294,10 @@ impl RestError {
 
 pub fn rest_error(error: &anyhow::Error) -> Option<&RestError> {
     error.downcast_ref::<RestError>()
+}
+
+pub fn rest_status(error: &anyhow::Error) -> Option<u16> {
+    rest_error(error).and_then(|rest_error| rest_error.status)
 }
 
 pub fn rest_message(error: &anyhow::Error) -> String {
@@ -3005,8 +3333,36 @@ struct ApiErrorQuota {
     resets_at: Option<String>,
 }
 
+const SAFETY_FILTER_CODES: [(&str, &str); 3] = [
+    ("SAFETY_BLOCKED", "blocked"),
+    ("SAFETY_REVIEW", "review"),
+    ("SAFETY_UNAVAILABLE", "unavailable"),
+];
+
+pub fn safety_filter_outcome(code: Option<&str>) -> Option<&'static str> {
+    let code = code?;
+    SAFETY_FILTER_CODES
+        .iter()
+        .find(|(known, _outcome)| *known == code)
+        .map(|(_code, outcome)| *outcome)
+}
+
+pub fn safety_filter_message(outcome: &str) -> String {
+    mutualzz_i18n::t(&format!("common:errors.safetyFilter.{outcome}"))
+}
+
+pub fn safety_outcome_for_message(message: &str) -> Option<&'static str> {
+    SAFETY_FILTER_CODES
+        .iter()
+        .map(|(_code, outcome)| *outcome)
+        .find(|outcome| safety_filter_message(outcome) == message)
+}
+
 impl ApiError {
     fn shown_message(&self) -> String {
+        if let Some(outcome) = safety_filter_outcome(self.code.as_deref()) {
+            return safety_filter_message(outcome);
+        }
         crate::upload_quota::upload_limit_message(
             self.code.as_deref(),
             self.quota
@@ -3149,10 +3505,12 @@ async fn rest_failure(response: Response) -> anyhow::Error {
         Ok(error) => RestError {
             message: error.shown_message(),
             errors: error.errors,
+            status: Some(status.as_u16()),
         },
         Err(_) => RestError {
             message: status.to_string(),
             errors: Vec::new(),
+            status: Some(status.as_u16()),
         },
     };
     error.into()
@@ -3219,6 +3577,23 @@ pub struct UpdateSpaceProfileRequest {
     pub name: String,
     pub description: String,
     pub icon: SpaceIconChange,
+    pub locale: Option<Option<String>>,
+}
+
+pub enum SpaceImageChange {
+    Keep,
+    Remove,
+    Upload(AvatarFile),
+}
+
+pub struct UpdateSpaceProfileFieldsRequest {
+    pub banner: SpaceImageChange,
+    pub invite_background: SpaceImageChange,
+    pub banner_color: Option<Option<String>>,
+    pub traits: Option<Vec<mutualzz_protocol::SpaceTrait>>,
+    pub game_ids: Option<Vec<String>>,
+    pub links: Option<Vec<mutualzz_protocol::SpaceLink>>,
+    pub show_links: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -3259,4 +3634,41 @@ mod tests {
         assert_eq!(profile.user_id, "42");
         assert_eq!(profile.bio.as_deref(), Some("hi"));
     }
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadListResponse {
+    #[serde(default)]
+    pub threads: Vec<mutualzz_protocol::Channel>,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub first_messages: Vec<Message>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForumPostCreated {
+    pub thread: mutualzz_protocol::Channel,
+    pub message: Message,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ForumPostRequest {
+    pub name: String,
+    pub content: String,
+    pub applied_tag_ids: Vec<String>,
+    pub files: Vec<(PathBuf, bool)>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateThreadRequest {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub private: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    pub auto_archive_minutes: u32,
 }

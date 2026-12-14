@@ -77,7 +77,7 @@ struct TargetEntry {
 
 fn channel_kind(channel_type: ChannelType) -> Option<&'static str> {
     match channel_type {
-        ChannelType::Text => Some("text"),
+        ChannelType::Text | ChannelType::Forum => Some("text"),
         ChannelType::Voice => Some("voice"),
         ChannelType::Category => Some("category"),
         _ => None,

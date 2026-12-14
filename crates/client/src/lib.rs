@@ -15,10 +15,12 @@ pub mod custom_status;
 pub mod date_format;
 pub mod datetime_local;
 pub mod discord_import;
+pub mod discovery;
 pub mod download;
 pub mod emoji_autocomplete;
 pub mod expressions;
 pub mod fonts;
+pub mod forums;
 pub mod games;
 mod gateway;
 pub mod inbox;
@@ -52,13 +54,16 @@ mod rest;
 pub mod role_members;
 pub mod roles;
 pub mod settings;
+pub mod slowmode;
 mod snowflake;
 pub mod space_flags;
+pub mod space_profile;
 pub mod staff;
 mod state;
 pub mod support;
 pub mod theme_adaptation;
 pub mod theme_creator;
+pub mod threads;
 pub mod timestamp_text;
 pub mod typing_emojis;
 pub mod updater;
@@ -72,7 +77,7 @@ pub use member_list::{
 };
 pub use messages::{
     BlockedRun, ChannelMessages, HISTORY_PAGE_SIZE, MAX_MESSAGE_LENGTH, MessageChange,
-    MessageEvent, PendingAttachment, QueuedMessageStatus,
+    MessageEvent, PendingAttachment, QueuedMessageStatus, reaction_emojis_match,
 };
 pub use mode::ModeKey;
 pub use preferences::{
@@ -87,11 +92,14 @@ pub use rest::cosmetics::{
 };
 pub use rest::theme_library::{THEME_LIBRARY_PAGE_SIZE, ThemeLibraryPage};
 pub use rest::{
-    AvatarFile, Changelog, CreateChannelRequest, DefaultAvatarVersion, FriendRequestError,
-    GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite, LoginOutcome, MeSession,
-    ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError, RoleIconUpdate,
-    ScheduledMessageRequest, SpaceIconChange, UpdateSpaceProfileRequest, UploadProgress,
-    UploadedFont, format_rest_error, login, rest_error, rest_message,
+    AgeVerificationCheck, AgeVerificationStart, AvatarFile, Changelog, CreateChannelRequest,
+    CreateThreadRequest, DefaultAvatarVersion, ForumPostCreated, ForumPostRequest,
+    FriendRequestError, GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite,
+    LoginOutcome, MeSession, ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError,
+    RoleIconUpdate, ScheduledMessageRequest, SpaceIconChange, SpaceImageChange, ThreadListResponse,
+    UpdateSpaceProfileFieldsRequest, UpdateSpaceProfileRequest, UploadProgress, UploadedFont,
+    format_rest_error, login, rest_error, rest_message, rest_status, safety_filter_message,
+    safety_filter_outcome, safety_outcome_for_message,
 };
 pub use roles::{
     ManageCheck, RoleHierarchy, can_manage_member, compare_role_hierarchy, highest_role, icon_role,
@@ -99,7 +107,7 @@ pub use roles::{
     role_overrides_member_style, role_unicode_icon_url, roles_by_hierarchy,
     strip_role_name_style_tags, with_role_name_style,
 };
-pub use snowflake::generate_snowflake;
+pub use snowflake::{generate_snowflake, snowflake_timestamp_ms};
 pub use state::{
     ClientState, DEFAULT_NOTIFICATION_LEVEL, KnownSpaceMember, MessageNotification,
     NOTIFICATION_LEVEL_ALL, NOTIFICATION_LEVEL_MENTIONS, NOTIFICATION_LEVEL_NOTHING, ReadState,

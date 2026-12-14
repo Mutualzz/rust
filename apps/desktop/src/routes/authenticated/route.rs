@@ -2,6 +2,7 @@ mod changelog;
 mod channel_drag;
 mod channel_menu;
 mod cosmetic_creator;
+mod explore;
 mod feed;
 mod game_overlay;
 mod inbox;
@@ -27,6 +28,8 @@ mod staff_panel;
 mod status;
 mod support_panel;
 mod theme_creator;
+mod threads;
+mod threads_popover;
 mod user_menu;
 mod voice;
 mod voice_member_drag;
@@ -44,6 +47,10 @@ pub use space_menu::{
     patch_message_preferences, toggle_space_header_menu,
 };
 pub use space_settings::open_space_settings;
+pub use threads::{
+    close_thread_panel, join_thread, open_create_thread, open_thread_full_view, open_thread_menu,
+    open_thread_panel, thread_action_pending,
+};
 pub use user_menu::{MenuSpaceMember, UserMenuTarget, open_user_menu};
 pub use voice::WatchSource;
 
@@ -53,9 +60,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, CursorStyle, Entity, EventEmitter, Focusable, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Subscription, Task, Window,
-    div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, MouseButton, Pixels, SharedString,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
@@ -64,8 +70,8 @@ use mutualzz_client::games::{
     match_games, playing_activity, resolve_rpc_activity_name,
 };
 use mutualzz_client::navigation::{
-    AppRoute, DMS_SPACE_KEY, RouteMemory, preferred_channel_for_space, preferred_direct_message,
-    resolve_mode_route, resolve_resume_route,
+    AppRoute, DMS_SPACE_KEY, ExploreTab, RouteMemory, preferred_channel_for_space,
+    preferred_direct_message, resolve_mode_route, resolve_resume_route,
 };
 use mutualzz_client::presence::{
     MediaSnapshot, MergeInput, PresenceActivity, media_activity, merge_activities,
@@ -77,8 +83,7 @@ use mutualzz_client::{
 use mutualzz_protocol::{ChannelType, Relationship, User};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, HorizontalAlign, PaperProps, PaperVariant};
 use mutualzz_ui_core::{
-    SurfaceRole, UiDensityScale, Variant, WallpaperSurfaceRole, apply_ui_density,
-    dynamic_elevation, theme_spacing,
+    SurfaceRole, UiDensityScale, Variant, WallpaperSurfaceRole, apply_ui_density, theme_spacing,
 };
 
 use super::friends::friends_page;
@@ -129,18 +134,13 @@ use crate::utils::idle::{
     AutoIdle, IDLE_POLL_INTERVAL, IdleState, IdleTransition, system_idle_state,
 };
 
-const RESIZE_HOVER_ELEVATION: i8 = 2;
-
 type AppliedThemeKey = (
     Option<String>,
     Option<String>,
     Vec<mutualzz_protocol::ApiTheme>,
     Option<String>,
 );
-const RESIZE_HOVER_ELEVATION_EMBOSSED: i8 = 6;
-const RESIZE_ELEVATION_EMBOSSED: i8 = 4;
 const CHANNEL_LIST_RADIUS: f32 = 12.0;
-const RESIZE_BAR_WIDTH: f32 = 2.0;
 
 const PRESENCE_LOOP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 const SCHEDULE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
@@ -274,6 +274,9 @@ pub struct ChatView {
     shown_changelog_ids: std::collections::HashSet<String>,
     _keystroke_interceptor: gpui::Subscription,
     pub(crate) pins_trigger_bounds: crate::components::trigger_bounds::TriggerBounds,
+    pub(crate) threads_trigger_bounds: crate::components::trigger_bounds::TriggerBounds,
+    threads_popover: Option<threads_popover::ThreadsPopoverState>,
+    threads_popover_closed_at: Option<std::time::Instant>,
     inbox_new_notification_ids: HashSet<String>,
     inbox_focus: gpui::FocusHandle,
     inbox_revealed: HashSet<String>,
@@ -297,6 +300,7 @@ pub struct ChatView {
     avatar_removing: bool,
     pub(crate) profile_username: Option<String>,
     feed_route: Option<AppRoute>,
+    explore_page: Option<explore::ExplorePage>,
     feed_list: Option<(
         crate::components::post::post_list::PostSource,
         Entity<crate::components::post::post_list::PostList>,
@@ -330,9 +334,20 @@ pub struct ChatView {
     bridge_pane: Option<Entity<crate::components::views::bridge_chat_view::BridgeChatView>>,
     applied_theme_key: Option<AppliedThemeKey>,
     message_pane: Option<Entity<MessagePane>>,
+    open_thread_id: Option<String>,
+    thread_pane: Option<Entity<MessagePane>>,
+    thread_actions_pending: HashSet<String>,
+    thread_create: Option<(
+        Entity<crate::components::thread::create_thread_modal::CreateThreadModal>,
+        gpui::Subscription,
+    )>,
+    thread_settings: Option<(
+        Entity<crate::components::thread::thread_settings_modal::ThreadSettingsModal>,
+        gpui::Subscription,
+    )>,
     pub(crate) voice_chat_open: bool,
     toast_host: Entity<ToastHost>,
-    channel_list_resize: Option<(Pixels, f32)>,
+    pub(crate) nsfw_confirm: Option<bool>,
     channel_sortable: crate::components::sortable::SortableList,
     channel_drag_released: bool,
     channel_row_bounds: crate::components::voice::member_drag::ChannelRowBounds,
@@ -353,7 +368,7 @@ pub struct ChatView {
     user_settings_initial_address: &'static str,
     friends_open: bool,
     invite_page: Option<Entity<InvitePage>>,
-    pending_join: Option<(String, String)>,
+    pending_join: Option<(String, Option<String>)>,
     _notification_subscription: Subscription,
     _gateway_task: Task<anyhow::Result<()>>,
     gateway_commands: tokio::sync::mpsc::UnboundedSender<GatewayCommand>,
@@ -371,6 +386,10 @@ impl EventEmitter<ChatEvent> for ChatView {}
 impl ChatView {
     pub fn current_user(&self, cx: &App) -> Option<mutualzz_protocol::User> {
         self.state.read(cx).current_user.clone()
+    }
+
+    pub fn nsfw_enabled(&self, cx: &App) -> bool {
+        self.state.read(cx).nsfw_enabled
     }
 
     pub fn new(
@@ -392,6 +411,8 @@ impl ChatView {
         cx.observe_window_activation(window, |chat, window, cx| {
             if !window.is_window_active() {
                 chat.push_to_talk_blur(cx);
+            } else if chat.state.read(cx).age_verification_pending {
+                chat.check_age_verification(cx);
             }
         })
         .detach();
@@ -730,6 +751,15 @@ impl ChatView {
                                 )
                             });
                         }
+                        if name == "FORUM_UPDATE" {
+                            cx.update(|cx| {
+                                if let Err(error) =
+                                    crate::stores::forum_queries::apply_dispatch(name, data, cx)
+                                {
+                                    eprintln!("failed to apply {name}: {error:#}");
+                                }
+                            });
+                        }
                         if mutualzz_client::bridges::is_bridge_dispatch(name) {
                             cx.update(|cx| {
                                 crate::stores::bridge_queries::apply_dispatch(name, data, cx)
@@ -801,7 +831,7 @@ impl ChatView {
                             chat.update(cx, |chat, cx| chat.check_changelog(cx))?;
                         }
                         chat.update(cx, |chat, _cx| {
-                            if let Some(pane) = &chat.message_pane {
+                            for pane in chat.message_pane.iter().chain(chat.thread_pane.iter()) {
                                 pane.update(_cx, |pane, _cx| {
                                     pane.set_current_user_id(current_user_id.clone());
                                 });
@@ -838,6 +868,18 @@ impl ChatView {
                                     if let Some(message) = toast_message {
                                         cx.update(|cx| {
                                             crate::components::toast::show_info(message, cx)
+                                        });
+                                    }
+                                    let desktop = chat.update(cx, |chat, cx| {
+                                        chat.inbox_desktop_notification(&notification, cx)
+                                    })?;
+                                    if let Some(desktop) = desktop {
+                                        cx.update(|cx| {
+                                            desktop_notification_store::show(
+                                                desktop,
+                                                cx.active_window().is_some(),
+                                                cx,
+                                            )
                                         });
                                     }
                                     chat.update(cx, |chat, cx| {
@@ -910,6 +952,7 @@ impl ChatView {
             profile_username: None,
             profile_viewer: None,
             feed_route: None,
+            explore_page: None,
             feed_list: None,
             profile_editor: None,
             most_recent_by_space: HashMap::new(),
@@ -936,8 +979,14 @@ impl ChatView {
             bridge_pane: None,
             applied_theme_key: None,
             message_pane: None,
+            open_thread_id: None,
+            thread_pane: None,
+            thread_actions_pending: HashSet::new(),
+            thread_create: None,
+            thread_settings: None,
             voice_chat_open: false,
             toast_host,
+            nsfw_confirm: None,
             user_menu: crate::components::context_menu::ContextMenu::entity(cx),
             space_menu: crate::components::context_menu::ContextMenu::entity(cx),
             camera_menu: crate::components::context_menu::ContextMenu::entity(cx),
@@ -979,6 +1028,9 @@ impl ChatView {
             shown_changelog_ids: std::collections::HashSet::new(),
             _keystroke_interceptor: keystroke_interceptor,
             pins_trigger_bounds: crate::components::trigger_bounds::trigger_bounds(),
+            threads_trigger_bounds: crate::components::trigger_bounds::trigger_bounds(),
+            threads_popover: None,
+            threads_popover_closed_at: None,
             inbox_new_notification_ids: HashSet::new(),
             inbox_focus: cx.focus_handle(),
             inbox_revealed: HashSet::new(),
@@ -993,7 +1045,6 @@ impl ChatView {
             member_modal: None,
             space_moderated: None,
             user_menu_role_overrides: HashMap::new(),
-            channel_list_resize: None,
             channel_sortable: channel_drag::channel_sortable(),
             channel_drag_released: false,
             channel_row_bounds: Rc::default(),
@@ -1178,11 +1229,19 @@ impl ChatView {
         else {
             return;
         };
+        let list_channel_id = self
+            .state
+            .read(cx)
+            .channels
+            .get(channel_id)
+            .filter(|channel| channel.is_thread())
+            .and_then(|channel| channel.parent_id.clone())
+            .unwrap_or_else(|| channel_id.clone());
         let _ = self
             .gateway_commands
             .send(GatewayCommand::SubscribeMemberList {
                 space_id: space_id.clone(),
-                channel_id: channel_id.clone(),
+                channel_id: list_channel_id,
                 chunks: vec![0],
             });
     }
@@ -1258,7 +1317,13 @@ impl ChatView {
                     .collect()
             })
             .unwrap_or_default();
-        let channel_id = self.selected_channel_id.clone().unwrap_or_default();
+        let selected_channel_id = self.selected_channel_id.clone().unwrap_or_default();
+        let channel_id = state
+            .channels
+            .get(&selected_channel_id)
+            .filter(|channel| channel.is_thread())
+            .and_then(|channel| channel.parent_id.clone())
+            .unwrap_or(selected_channel_id);
         let typing = state
             .typing_user_ids(&channel_id, std::time::Instant::now())
             .into_iter()
@@ -1751,6 +1816,7 @@ impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.guard_space_lockdown(window, cx);
         self.guard_removed_selection(window, cx);
+        self.sync_thread_panel(cx);
         self.sync_onboarding(window, cx);
         self.apply_app_theme(cx);
         crate::main_process::global_shortcuts::sync(cx);
@@ -1796,16 +1862,17 @@ impl Render for ChatView {
                 .child(self.toast_host.clone())
                 .into_any_element();
         }
-        let colors = cx.theme().colors;
         let text_colors = cx.theme().typography.colors;
         let state = self.state.read(cx);
 
-        let feed_active = self.feed_route.is_some();
+        let explore_active = self.explore_active();
+        let feed_active = self.feed_route.is_some() || explore_active;
         let on_dms = self.selected_section == Section::DirectMessages;
         let rail_on_dms = on_dms && !feed_active;
         let weak_chat = cx.weak_entity();
         let select_dms_chat = weak_chat.clone();
-        let select_space_chat = weak_chat;
+        let select_space_chat = weak_chat.clone();
+        let select_explore_chat = weak_chat;
         let server_rail = SpacesSidebar {
             on_dms: rail_on_dms,
             show_unread_dms_pill: !rail_on_dms && state.unread_direct_message_count() > 0,
@@ -1840,11 +1907,18 @@ impl Render for ChatView {
                     chat.navigate(AppRoute::SpaceHome(space_id), window, cx);
                 });
             }),
+            explore_active,
+            on_select_explore: Rc::new(move |window, cx| {
+                let _ = select_explore_chat.update(cx, |chat, cx| {
+                    chat.navigate(AppRoute::Explore(ExploreTab::All), window, cx);
+                });
+            }),
             sortable: Some(self.spaces_sidebar_sortable(cx)),
             on_sort_key: Some(self.spaces_sidebar_key_handler(cx)),
         };
 
         let channel_list = match &self.selected_section {
+            _ if explore_active => self.explore_sidebar(cx),
             _ if feed_active => self.feed_sidebar(cx),
             Section::SpacesList => div().flex_1().min_w_0().into_any_element(),
             Section::Space(space_id) => {
@@ -1855,6 +1929,13 @@ impl Render for ChatView {
                     .unwrap_or_default()
                     .into();
                 let space_flags = selected_space.map_or(0, |space| space.flag_bits());
+                let banner_url = selected_space.and_then(|space| {
+                    self.rest
+                        .space_banner_url_for(&space.id, space.banner.as_deref())
+                });
+                let banner_color = selected_space
+                    .and_then(|space| space.banner_color.as_deref())
+                    .and_then(mutualzz_ui_core::parse_color);
                 let known_members = if state.voice_states.by_space(Some(space_id)).is_empty() {
                     Vec::new()
                 } else {
@@ -1895,11 +1976,20 @@ impl Render for ChatView {
                         notification_muted: state.channel_notification_muted(&channel.id),
                         active: self.selected_channel_id.as_deref() == Some(channel.id.as_str()),
                         is_collapsed: collapsed.contains(&channel.id),
+                        nsfw_locked: state.channel_is_nsfw_locked(&channel.id),
                         can_connect: state.has_channel_permission(
                             &channel.id,
                             mutualzz_client::permissions::PERMISSION_CONNECT,
                         ),
                         voice_active: state.voice.current_channel_id() == Some(channel.id.as_str()),
+                        threads: if matches!(
+                            channel.channel_type,
+                            ChannelType::Text | ChannelType::Forum
+                        ) {
+                            self.channel_thread_entries(&channel.id, cx)
+                        } else {
+                            Vec::new()
+                        },
                     })
                     .collect::<Vec<ChannelListEntry>>();
                 let can_move_channels = mutualzz_client::permissions::has_permission(
@@ -1919,11 +2009,14 @@ impl Render for ChatView {
                 let join_chat = cx.weak_entity();
                 let join_space_id = space_id.clone();
                 let voice_chat = cx.weak_entity();
+                let thread_chat = cx.weak_entity();
                 let bridges = self.channel_list_bridges(space_id, cx);
                 let voice_drag = self.channel_list_voice_drag(&entries, cx);
                 ChannelList {
                     space_id: space_id.clone(),
                     space_name,
+                    banner_url,
+                    banner_color,
                     space_flags,
                     menu_open: self.space_menu_open(cx),
                     can_invite: mutualzz_client::permissions::has_permission(
@@ -1932,6 +2025,7 @@ impl Render for ChatView {
                     ),
                     can_manage: !space_settings_categories(
                         self.state.read(cx).own_space_permissions(space_id),
+                        self.state.read(cx).owns_space(space_id),
                     )
                     .is_empty(),
                     active_channel_id: self.selected_channel_id.clone(),
@@ -1962,6 +2056,11 @@ impl Render for ChatView {
                                 chat.open_channel_by_id(channel_id, window, cx);
                                 chat.voice_chat_open = true;
                                 cx.notify();
+                            });
+                        }),
+                        on_open_thread: Rc::new(move |thread_id, window, cx| {
+                            let _ = thread_chat.update(cx, |chat, cx| {
+                                chat.open_thread_full_view(thread_id, window, cx);
                             });
                         }),
                     },
@@ -2190,43 +2289,38 @@ impl Render for ChatView {
         let list_column = self.list_column();
         let channel_list_width = cx.global::<AppStore>().list_width(list_column);
         let voice_stage = self.voice_stage_element(window, cx);
-        let resize_hover = dynamic_elevation(
-            colors.surface.solid(),
-            crate::components::paper::embossed(
-                RESIZE_HOVER_ELEVATION_EMBOSSED,
-                RESIZE_HOVER_ELEVATION,
-            ),
-        );
-        let resize_background = paper::prefer_embossed()
-            .then(|| dynamic_elevation(colors.surface.solid(), RESIZE_ELEVATION_EMBOSSED));
+        let nsfw_locked = (!feed_active)
+            .then(|| self.nsfw_lock_kind(cx))
+            .flatten()
+            .map(|kind| self.nsfw_locked_element(kind, cx));
         let space_locked_down = !feed_active && self.lockdown_space(cx).is_some();
-        let resize_bar = div()
-            .id("channel-list-resize")
-            .flex_none()
-            .w(px(RESIZE_BAR_WIDTH))
-            .ml(px(-1.0))
-            .mr(px(-1.0))
-            .h_full()
-            .when(on_dms || feed_active, |bar| {
-                bar.absolute().top_0().right_0().bottom_0()
-            })
-            .cursor(if space_locked_down {
-                CursorStyle::OperationNotAllowed
-            } else {
-                CursorStyle::ResizeColumn
-            })
-            .when_some(resize_background, |bar, background| bar.bg(background))
-            .hover(move |style| style.bg(resize_hover))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|chat, event: &MouseDownEvent, _window, cx| {
-                    if chat.feed_route.is_none() && chat.lockdown_space(cx).is_some() {
-                        return;
-                    }
-                    let start_width = cx.global::<AppStore>().list_width(chat.list_column());
-                    chat.channel_list_resize = Some((event.position.x, start_width));
-                }),
-            );
+        let resize_bar = {
+            use crate::components::panel_resize_bar::{
+                PanelResizeBarProps, ResizeEdge, panel_resize_bar,
+            };
+            panel_resize_bar(
+                PanelResizeBarProps {
+                    id: "channel-list-resize".into(),
+                    edge: ResizeEdge::Right,
+                    width: channel_list_width,
+                    disabled: space_locked_down,
+                    measure_parent: false,
+                    on_resize: Rc::new(move |width, cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.set_list_width(list_column, width)
+                        });
+                    }),
+                    on_reset: Some(Rc::new(move |cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.reset_list_width(list_column);
+                        });
+                    })),
+                    on_finish: Rc::new(|cx| cx.global::<AppStore>().save()),
+                },
+                window,
+                cx,
+            )
+        };
 
         let (channel_list_lockdown, main_lockdown) = if feed_active {
             (None, None)
@@ -2363,7 +2457,7 @@ impl Render for ChatView {
         let feed_content = if in_studio {
             None
         } else {
-            self.feed_content(cx)
+            self.explore_content(cx).or_else(|| self.feed_content(cx))
         };
         let page_visible = !in_studio
             && feed_content.is_none()
@@ -2379,23 +2473,6 @@ impl Render for ChatView {
             .flex_row()
             .size_full()
             .text_color(text_colors.primary)
-            .on_mouse_move(cx.listener(|chat, event: &MouseMoveEvent, _window, cx| {
-                let Some((start_x, start_width)) = chat.channel_list_resize else {
-                    return;
-                };
-                let width = start_width + f32::from(event.position.x - start_x);
-                let column = chat.list_column();
-                cx.update_global::<AppStore, _>(|store, _cx| store.set_list_width(column, width));
-                cx.notify();
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|chat, _event: &MouseUpEvent, _window, cx| {
-                    if chat.channel_list_resize.take().is_some() {
-                        cx.global::<AppStore>().save();
-                    }
-                }),
-            )
             .when_some(studio_page, |root, page| root.child(page))
             .when(!in_studio, |root| {
                 root.child(left_column).child(
@@ -2433,6 +2510,8 @@ impl Render for ChatView {
                                 area.child(bridge_pane)
                             } else if self.me_bridges_index {
                                 area.child(self.me_bridges_page(cx))
+                            } else if let Some(nsfw_locked) = nsfw_locked {
+                                area.child(nsfw_locked)
                             } else if let Some(voice_stage) = voice_stage {
                                 area.child(voice_stage)
                             } else if self.message_pane.is_none()
@@ -2463,8 +2542,10 @@ impl Render for ChatView {
             .children(self.space_unban_element(window, cx))
             .children(self.role_modals_element(window, cx))
             .children(self.channel_modals_element(window, cx))
+            .children(self.thread_modals_element(cx))
             .children(self.dm_create_element(cx))
             .children(self.pins_popover(window, cx))
+            .children(self.threads_popover_element(window, cx))
             .children(self.shortcut_modals_element(window, cx))
             .children(self.changelog_element(window, cx))
             .children(self.profile_nudge_element(window, cx))
