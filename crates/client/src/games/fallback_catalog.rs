@@ -18,8 +18,14 @@ pub const FALLBACK_GAME_CATALOG: [FallbackEntry; 29] = [
         "Minecraft",
         &["minecraft.exe", "minecraft.windows.exe"],
         &[
-            ("javaw.exe", &["net.minecraft"]),
-            ("java.exe", &["net.minecraft"]),
+            (
+                "javaw.exe",
+                &["net.minecraft.client", "knotclient", "forgeclient"],
+            ),
+            (
+                "java.exe",
+                &["net.minecraft.client", "knotclient", "forgeclient"],
+            ),
         ],
     ),
     (

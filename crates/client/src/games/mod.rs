@@ -75,6 +75,32 @@ pub struct ProcessInfo {
     pub path: Option<String>,
 }
 
+const GENERIC_RUNTIME_EXES: [&str; 16] = [
+    "sh.exe",
+    "bash.exe",
+    "zsh.exe",
+    "fish.exe",
+    "dash.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "conhost.exe",
+    "java.exe",
+    "javaw.exe",
+    "python.exe",
+    "pythonw.exe",
+    "python3.exe",
+    "node.exe",
+    "electron.exe",
+];
+
+const MINECRAFT_CLIENT_MARKERS: &[&str] = &["net.minecraft.client", "knotclient", "forgeclient"];
+
+pub fn is_generic_runtime_exe(exe: &str) -> bool {
+    let key = normalize_exe(exe);
+    !key.is_empty() && GENERIC_RUNTIME_EXES.contains(&key.as_str())
+}
+
 pub fn normalize_exe(exe: &str) -> String {
     let key = exe.trim().to_lowercase();
     if key.is_empty() || key.ends_with(".exe") {
@@ -117,7 +143,7 @@ pub fn normalize_remote_entry(value: &serde_json::Value) -> Option<GameCatalogEn
         .iter()
         .filter_map(serde_json::Value::as_str)
         .map(|exe| exe.trim().to_lowercase())
-        .filter(|exe| !exe.is_empty())
+        .filter(|exe| !exe.is_empty() && !is_generic_runtime_exe(exe))
         .collect();
     if id.is_empty() || name.is_empty() || exes.is_empty() {
         return None;
@@ -142,8 +168,8 @@ const GAME_CATALOG_OVERRIDES: [CatalogOverride; 1] = [CatalogOverride {
     name: "Minecraft",
     exes: &["minecraft.exe", "minecraft.windows.exe"],
     arg_matchers: &[
-        ("javaw.exe", &["net.minecraft"]),
-        ("java.exe", &["net.minecraft"]),
+        ("javaw.exe", MINECRAFT_CLIENT_MARKERS),
+        ("java.exe", MINECRAFT_CLIENT_MARKERS),
     ],
 }];
 
@@ -383,6 +409,40 @@ mod tests {
         assert_eq!(matched.len(), 1);
         assert_eq!(matched[0].id, "minecraft");
         assert!(match_games(&[process("javaw.exe", Some("-jar other.jar"))], &catalog).is_empty());
+        assert!(
+            match_games(
+                &[process(
+                    "java",
+                    Some("java -cp net.minecraft.server.Main nogui")
+                )],
+                &catalog,
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            match_games(
+                &[process(
+                    "java",
+                    Some("java net.fabricmc.loader.impl.launch.knot.KnotClient")
+                )],
+                &catalog,
+            )[0]
+            .id,
+            "minecraft"
+        );
+    }
+
+    #[test]
+    fn remote_entries_drop_generic_runtime_exes() {
+        let shell = serde_json::json!({ "id": "1", "name": "SUPERHOT", "exes": ["sh.exe", "superhot.exe"] });
+        assert_eq!(
+            normalize_remote_entry(&shell).map(|entry| entry.exes),
+            Some(vec!["superhot.exe".to_owned()])
+        );
+        let java = serde_json::json!({ "id": "2", "name": "Illarion", "exes": ["java.exe"] });
+        assert!(normalize_remote_entry(&java).is_none());
+        let catalog = build_catalog(&[normalize_remote_entry(&shell).unwrap()], &[]);
+        assert!(match_games(&[process("sh", None)], &catalog).is_empty());
     }
 
     #[test]
