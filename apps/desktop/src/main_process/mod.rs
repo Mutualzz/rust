@@ -1,3 +1,5 @@
+#[cfg(not(any(windows, target_os = "macos")))]
+pub mod app_menu_entry;
 pub mod autostart;
 pub mod badge;
 pub mod crash;

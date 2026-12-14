@@ -103,13 +103,13 @@ pub fn register_protocol_client() {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn register_scheme_handler() -> std::io::Result<()> {
-    use crate::main_process::desktop_entry::DesktopEntry;
+    use crate::main_process::desktop_entry::{DesktopEntry, app_executable};
 
     let Some(applications) = dirs::data_dir().map(|directory| directory.join("applications"))
     else {
         return Ok(());
     };
-    let executable = std::env::current_exe()?;
+    let executable = app_executable()?;
     let mime_type = format!("x-scheme-handler/{SCHEME}");
     DesktopEntry {
         name: "Mutualzz",

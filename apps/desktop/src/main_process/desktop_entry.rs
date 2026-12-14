@@ -1,5 +1,12 @@
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub fn app_executable() -> io::Result<PathBuf> {
+    match std::env::var_os("APPIMAGE") {
+        Some(appimage) => Ok(PathBuf::from(appimage)),
+        None => std::env::current_exe(),
+    }
+}
 
 pub struct DesktopEntry<'entry> {
     pub name: &'entry str,

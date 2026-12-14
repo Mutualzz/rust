@@ -42,6 +42,20 @@ pub fn set_autostart(enabled: bool) -> bool {
 }
 
 #[cfg(windows)]
+pub fn repair_autostart() {
+    use crate::main_process::registry;
+    let Some(registered) = registry::get_string(RUN_KEY, AUTOSTART_NAME) else {
+        return;
+    };
+    let Some(command) = autostart_command() else {
+        return;
+    };
+    if registered != command && !registry::set_string(RUN_KEY, Some(AUTOSTART_NAME), &command) {
+        eprintln!("failed to repair start at login");
+    }
+}
+
+#[cfg(windows)]
 pub fn get_autostart() -> bool {
     let registered = crate::main_process::registry::get_string(RUN_KEY, AUTOSTART_NAME);
     registered.is_some() && registered == autostart_command()
@@ -64,12 +78,17 @@ fn with_autostart_entry<Output>(
         &std::path::Path,
     ) -> Output,
 ) -> Option<Output> {
-    let current_exe = std::env::current_exe().ok()?;
-    let bootstrapper = current_exe
-        .parent()
-        .map(|directory| directory.join("mutualzz"))
-        .filter(|path| !cfg!(debug_assertions) && path.is_file());
-    let executable = bootstrapper.unwrap_or(current_exe);
+    let executable = match std::env::var_os("APPIMAGE") {
+        Some(appimage) => std::path::PathBuf::from(appimage),
+        None => {
+            let current_exe = std::env::current_exe().ok()?;
+            current_exe
+                .parent()
+                .map(|directory| directory.join("mutualzz"))
+                .filter(|path| !cfg!(debug_assertions) && path.is_file())
+                .unwrap_or(current_exe)
+        }
+    };
     let path = dirs::config_dir()?.join("autostart").join(AUTOSTART_FILE);
     let entry = crate::main_process::desktop_entry::DesktopEntry {
         name: AUTOSTART_NAME,
@@ -95,6 +114,18 @@ pub fn set_autostart(enabled: bool) -> bool {
             .is_ok()
     })
     .unwrap_or(false)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn repair_autostart() {
+    with_autostart_entry(|entry, path| {
+        if path.exists()
+            && !entry.is_written(path)
+            && let Err(error) = entry.write(path)
+        {
+            eprintln!("failed to repair start at login: {error}");
+        }
+    });
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]

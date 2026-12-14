@@ -894,6 +894,10 @@ fn main() {
         windows::init(cx);
         main_process::badge::init(cx);
         protocols::register_protocol_client();
+        #[cfg(not(any(windows, target_os = "macos")))]
+        main_process::app_menu_entry::add_appimage_to_menu();
+        #[cfg(not(target_os = "macos"))]
+        main_process::autostart::repair_autostart();
         fonts::load(cx);
         stores::account_settings_store::init(cx);
         stores::app_store::init(cx);
