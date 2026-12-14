@@ -235,6 +235,7 @@ mod tests {
             user_id: None,
             avatar_url: None,
             advancement: None,
+            prison: None,
             linked_user: None,
             at: at.to_owned(),
             pending: false,

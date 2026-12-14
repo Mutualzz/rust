@@ -9,8 +9,8 @@ use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
 use mutualzz_client::bridges::{
     ACTIVITY_COLLAPSE_THRESHOLD, ACTIVITY_SUMMARY_NAME_LIMIT, ActivityFamily,
-    BridgeAdvancementDetails, BridgeFeedEntry, BridgeFeedKind, BridgeFeedSource, activity_players,
-    split_event_label,
+    BridgeAdvancementDetails, BridgeFeedEntry, BridgeFeedKind, BridgeFeedSource,
+    BridgePrisonMilestone, activity_players, split_event_label,
 };
 use mutualzz_client::markdown::parse_markdown;
 use mutualzz_i18n::{t, t_args, t_count};
@@ -79,15 +79,22 @@ fn source_label(source: BridgeFeedSource) -> String {
     }
 }
 
-fn event_style(kind: BridgeFeedKind, cx: &App) -> (IconName, Hsla) {
+fn event_style(entry: &BridgeFeedEntry, cx: &App) -> (IconName, Hsla) {
     let colors = cx.theme().colors;
     let muted = cx.theme().typography.colors.muted;
-    match kind {
+    match entry.kind {
         BridgeFeedKind::Join => (IconName::SignIn, colors.success),
         BridgeFeedKind::Leave => (IconName::SignOut, muted),
         BridgeFeedKind::VoiceJoin => (IconName::SpeakerHigh, colors.success),
         BridgeFeedKind::VoiceLeave => (IconName::SpeakerSlash, muted),
         BridgeFeedKind::Death => (IconName::Skull, colors.danger),
+        BridgeFeedKind::Prison => match entry.prison.as_ref().map(|prison| prison.milestone) {
+            Some(BridgePrisonMilestone::Rank) => (IconName::Medal, colors.success),
+            Some(BridgePrisonMilestone::Enchant) => (IconName::Sparkle, colors.primary),
+            Some(BridgePrisonMilestone::Prestige | BridgePrisonMilestone::Unknown) | None => {
+                (IconName::Star, colors.warning)
+            }
+        },
         BridgeFeedKind::Advancement | BridgeFeedKind::Chat | BridgeFeedKind::Unknown => {
             (IconName::Trophy, colors.warning)
         }
@@ -218,9 +225,10 @@ fn event_label(entry: &BridgeFeedEntry) -> String {
             "settings:minecraftBridge.liveVoiceLeft",
             &[("name", &entry.name), ("channel", &voice_channel)],
         ),
-        BridgeFeedKind::Death | BridgeFeedKind::Advancement | BridgeFeedKind::Unknown => {
-            entry.content.clone().unwrap_or_else(|| entry.name.clone())
-        }
+        BridgeFeedKind::Death
+        | BridgeFeedKind::Advancement
+        | BridgeFeedKind::Prison
+        | BridgeFeedKind::Unknown => entry.content.clone().unwrap_or_else(|| entry.name.clone()),
         BridgeFeedKind::Chat => entry.content.clone().unwrap_or_default(),
     }
 }
@@ -276,7 +284,7 @@ fn message_info() -> gpui::Div {
 
 fn event_row(entry: &BridgeFeedEntry, cx: &App) -> AnyElement {
     let text_colors = cx.theme().typography.colors;
-    let (icon, color) = event_style(entry.kind, cx);
+    let (icon, color) = event_style(entry, cx);
     system_base(cx)
         .items_center()
         .child(

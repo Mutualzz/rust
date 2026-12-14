@@ -67,8 +67,33 @@ pub enum BridgeFeedKind {
     VoiceLeave,
     Death,
     Advancement,
+    Prison,
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgePrisonMilestone {
+    Prestige,
+    Rank,
+    Enchant,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BridgePrisonDetails {
+    #[serde(rename = "type")]
+    pub milestone: BridgePrisonMilestone,
+    #[serde(default)]
+    pub prestige: Option<u32>,
+    #[serde(default)]
+    pub rank: Option<String>,
+    #[serde(default)]
+    pub enchant: Option<String>,
+    #[serde(default)]
+    pub level: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -111,6 +136,8 @@ pub struct BridgeFeedEntry {
     pub avatar_url: Option<String>,
     #[serde(default)]
     pub advancement: Option<BridgeAdvancementDetails>,
+    #[serde(default)]
+    pub prison: Option<BridgePrisonDetails>,
     #[serde(default)]
     pub linked_user: Option<BridgeLinkedUser>,
     pub at: String,
@@ -370,6 +397,19 @@ mod tests {
             entry.advancement.map(|advancement| advancement.title),
             Some("Stone Age".to_owned())
         );
+    }
+
+    #[test]
+    fn prison_events_keep_their_milestone() {
+        let mut data = player_payload();
+        data["kind"] = json!("prison");
+        data["content"] = json!("Steve reached [Prestige 10]");
+        data["prison"] = json!({ "type": "prestige", "prestige": 10 });
+        let entry = parsed_entry("BRIDGE_GAME_EVENT", &data);
+        assert_eq!(entry.kind, BridgeFeedKind::Prison);
+        let prison = entry.prison.expect("prison details");
+        assert_eq!(prison.milestone, BridgePrisonMilestone::Prestige);
+        assert_eq!(prison.prestige, Some(10));
     }
 
     #[test]
