@@ -40,13 +40,13 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 flag: "CreateExpressions",
                 bit: 64,
                 label: "Create Expressions",
-                description: "Allow members to create emoji and stickers in this space.",
+                description: "Allow members to create emoji and stickers in this space",
             },
             PermissionItem {
                 flag: "ManageExpressions",
                 bit: 32,
                 label: "Manage Expressions",
-                description: "Allow members to edit or delete emoji and stickers in this space.",
+                description: "Allow members to edit or delete emoji and stickers in this space",
             },
             PermissionItem {
                 flag: "ManageSpace",
@@ -77,7 +77,7 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 flag: "BanMembers",
                 bit: 1024,
                 label: "Ban Members",
-                description: "Ban will remove members from this space and prevent them from rejoining until they are unbanned.",
+                description: "Ban will remove members from this space and prevent them from rejoining until they are unbanned",
             },
         ],
     },
@@ -133,6 +133,12 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 1048576,
                 label: "Manage Messages",
                 description: "Allow members to delete other members messages",
+            },
+            PermissionItem {
+                flag: "BypassSlowmode",
+                bit: 134217728,
+                label: "Bypass Slowmode",
+                description: "Allow members to send messages without waiting for slowmode",
             },
             PermissionItem {
                 flag: "ReadMessageHistory",
@@ -276,6 +282,12 @@ pub const CHANNEL_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 1048576,
                 label: "Manage Messages",
                 description: "Allow members to delete others' messages",
+            },
+            PermissionItem {
+                flag: "BypassSlowmode",
+                bit: 134217728,
+                label: "Bypass Slowmode",
+                description: "Allow members to send messages in this channel without waiting for slowmode",
             },
             PermissionItem {
                 flag: "ReadMessageHistory",

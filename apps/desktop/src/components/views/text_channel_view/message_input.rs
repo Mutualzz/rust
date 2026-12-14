@@ -491,6 +491,15 @@ impl MessagePane {
             self.schedule_message(content, time, window, cx);
             return;
         }
+        if self
+            .client_state
+            .read(cx)
+            .slowmode_remaining_seconds(&self.channel_id)
+            > 0
+        {
+            self.start_slowmode_shake(cx);
+            return;
+        }
         let Some(author) = self
             .chat_view
             .upgrade()
@@ -537,6 +546,7 @@ impl MessagePane {
             updated_at: None,
             nonce: Some(nonce.clone()),
             channel: None,
+            thread: None,
         };
         let files: Vec<PendingFile> = if self.can_attach_files(cx) {
             std::mem::take(&mut self.pending_files)
@@ -574,6 +584,8 @@ impl MessagePane {
             cx.notify();
             return;
         }
+
+        self.start_slowmode(None, cx);
 
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
@@ -627,6 +639,11 @@ impl MessagePane {
                     }
                 }
                 Err(error) => {
+                    let retry_after = mutualzz_client::slowmode::retry_after_seconds(&error);
+                    let _ = pane.update(cx, |pane, cx| match retry_after {
+                        Some(seconds) => pane.start_slowmode(Some(seconds), cx),
+                        None => pane.clear_slowmode(cx),
+                    });
                     let error_text = format!("{error:#}");
                     let shown_in_pane = pane
                         .update(cx, |pane, cx| {
@@ -653,6 +670,97 @@ impl MessagePane {
         })
         .detach();
         cx.notify();
+    }
+
+    fn start_slowmode(&mut self, seconds: Option<u64>, cx: &mut Context<Self>) {
+        let channel_id = self.channel_id.clone();
+        let started = self.client_state.update(cx, |state, _cx| {
+            if !state.slowmode_applies(&channel_id) {
+                return false;
+            }
+            let seconds = seconds.unwrap_or_else(|| {
+                state
+                    .channels
+                    .get(&channel_id)
+                    .map(|channel| u64::from(channel.rate_limit_seconds()))
+                    .unwrap_or(0)
+            });
+            state.start_slowmode(&channel_id, seconds);
+            true
+        });
+        if started {
+            self.ensure_slowmode_ticker(cx);
+        }
+    }
+
+    fn clear_slowmode(&mut self, cx: &mut Context<Self>) {
+        let channel_id = self.channel_id.clone();
+        self.client_state
+            .update(cx, |state, _cx| state.clear_slowmode(&channel_id));
+        self.slowmode_ticker = None;
+        cx.notify();
+    }
+
+    pub(super) fn ensure_slowmode_ticker(&mut self, cx: &mut Context<Self>) {
+        if self.slowmode_ticker.is_some() {
+            return;
+        }
+        self.slowmode_ticker = Some(cx.spawn(async move |pane, cx| {
+            loop {
+                cx.background_executor().timer(SLOWMODE_TICK).await;
+                let still_counting = pane.update(cx, |pane, cx| {
+                    cx.notify();
+                    let counting = pane
+                        .client_state
+                        .read(cx)
+                        .slowmode_remaining_seconds(&pane.channel_id)
+                        > 0;
+                    if !counting {
+                        pane.slowmode_ticker = None;
+                    }
+                    counting
+                });
+                if !matches!(still_counting, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn start_slowmode_shake(&mut self, cx: &mut Context<Self>) {
+        if mutualzz_ui::reduced_motion() {
+            return;
+        }
+        self.slowmode_shake_started = Some(std::time::Instant::now());
+        cx.notify();
+    }
+
+    pub(super) fn slowmode_shake_offset(&mut self, window: &mut Window) -> Option<f32> {
+        let started = self.slowmode_shake_started?;
+        let progress = started.elapsed().as_secs_f32() / SLOWMODE_SHAKE_DURATION.as_secs_f32();
+        if progress >= 1.0 {
+            self.slowmode_shake_started = None;
+            return None;
+        }
+        window.request_animation_frame();
+        Some(slowmode_shake_offset_at(progress))
+    }
+
+    pub(super) fn slowmode_notice(&self, cx: &App) -> Option<String> {
+        if self.editing_message_id.is_some() {
+            return None;
+        }
+        let state = self.client_state.read(cx);
+        if !state.slowmode_applies(&self.channel_id) {
+            return None;
+        }
+        let remaining = state.slowmode_remaining_seconds(&self.channel_id);
+        Some(if remaining > 0 {
+            let time = mutualzz_client::slowmode::format_slowmode_countdown(remaining);
+            t_args("chat:composer.slowmodeWait", &[("time", &time)])
+        } else {
+            t("chat:composer.slowmodeOn")
+        })
     }
 
     fn track_upload_progress(
@@ -1010,6 +1118,12 @@ impl MessagePane {
     }
 
     pub(super) fn add_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if self.is_forum() {
+            if self.can_attach_files(cx) {
+                self.add_forum_files(paths, cx);
+            }
+            return;
+        }
         if self.editing_message_id.is_some() || !self.can_attach_files(cx) {
             return;
         }
@@ -1328,11 +1442,7 @@ impl MessagePane {
         });
     }
 
-    pub(super) fn render_upload_tray(
-        &self,
-        are_typing: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_upload_tray(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let surface_color = theme.colors.surface.solid();
         let info = theme.colors.info;
@@ -1503,7 +1613,7 @@ impl MessagePane {
         .px(theme_spacing(1.25))
         .pt(theme_spacing(2.5))
         .rounded_b_none()
-        .when(!are_typing, |tray| tray.rounded_t(px(COMPOSER_RADIUS)))
+        .rounded_t(px(COMPOSER_RADIUS))
         .child(
             div()
                 .id("composer-upload-tray")
@@ -1531,6 +1641,31 @@ impl MessagePane {
         })
         .into_any_element()
     }
+}
+
+const SLOWMODE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
+const SLOWMODE_SHAKE_DURATION: std::time::Duration = std::time::Duration::from_millis(400);
+const SLOWMODE_SHAKE_DISTANCE: f32 = 6.0;
+
+fn slowmode_shake_offset_at(progress: f32) -> f32 {
+    let keyframes = [
+        (0.0, 0.0),
+        (0.15, -SLOWMODE_SHAKE_DISTANCE),
+        (0.35, SLOWMODE_SHAKE_DISTANCE),
+        (0.55, -SLOWMODE_SHAKE_DISTANCE),
+        (0.75, SLOWMODE_SHAKE_DISTANCE),
+        (1.0, 0.0),
+    ];
+    let progress = progress.clamp(0.0, 1.0);
+    for pair in keyframes.windows(2) {
+        let (start_time, start_offset) = pair[0];
+        let (end_time, end_offset) = pair[1];
+        if progress <= end_time {
+            let fraction = (progress - start_time) / (end_time - start_time);
+            return start_offset + (end_offset - start_offset) * fraction;
+        }
+    }
+    0.0
 }
 
 pub(super) fn composer_placeholder(channel_label: &str) -> String {

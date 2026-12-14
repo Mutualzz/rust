@@ -14,7 +14,10 @@ use crate::components::markdown::markdown_input::element::MarkdownInputElements;
 use crate::components::settings::state::register_draft;
 use crate::components::settings::types::SettingsDraft;
 use crate::components::toast;
-use crate::components::user_settings::settings_field::settings_section;
+use crate::components::user_settings::settings_field::{
+    ToggleRowProps, settings_section, settings_select_field_owned, settings_toggle_row_with,
+};
+use mutualzz_client::slowmode::{SLOWMODE_OPTIONS_SECONDS, format_slowmode_duration};
 
 pub(super) fn topic_input(
     rest: &RestClient,
@@ -34,12 +37,15 @@ pub(super) fn topic_input(
 
 impl ChannelSettingsModal {
     fn overview_dirty(&self, cx: &App) -> bool {
-        self.name.read(cx).text() != self.base_name || self.topic.read(cx).text() != self.base_topic
+        self.name.read(cx).text() != self.base_name
+            || self.topic.read(cx).text() != self.base_topic
+            || self.rate_limit_draft != self.base_rate_limit
     }
 
     pub(super) fn reset_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.base_name.clone();
         let topic = self.base_topic.clone();
+        self.rate_limit_draft = self.base_rate_limit;
         self.name
             .update(cx, |input, cx| input.set_content(name, window, cx));
         self.topic
@@ -59,6 +65,12 @@ impl ChannelSettingsModal {
         }
         if topic != self.base_topic {
             patch.insert("topic".to_owned(), serde_json::Value::String(topic));
+        }
+        if self.rate_limit_draft != self.base_rate_limit {
+            patch.insert(
+                "rateLimitPerUser".to_owned(),
+                serde_json::Value::from(self.rate_limit_draft),
+            );
         }
         if patch.is_empty() {
             return;
@@ -81,6 +93,7 @@ impl ChannelSettingsModal {
                         Ok(channel) => {
                             modal.base_name = channel.name.clone().unwrap_or_default();
                             modal.base_topic = channel.topic.clone().unwrap_or_default();
+                            modal.base_rate_limit = channel.rate_limit_seconds();
                             modal.client_state.update(cx, |state, cx| {
                                 state.upsert_channel(channel);
                                 cx.notify();
@@ -96,6 +109,117 @@ impl ChannelSettingsModal {
         .detach();
     }
 
+    fn update_nsfw(&mut self, nsfw: bool, cx: &mut Context<Self>) {
+        if self.updating_nsfw {
+            return;
+        }
+        self.updating_nsfw = true;
+        cx.notify();
+        let rest = self.rest.clone();
+        let channel_id = self.channel_id.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.update_channel(&channel_id, &serde_json::json!({ "nsfw": nsfw }))
+                .await
+        });
+        cx.spawn(async move |modal, cx| {
+            let result = request.await;
+            let _ = modal.update(cx, |modal, cx| {
+                modal.updating_nsfw = false;
+                match result {
+                    Ok(channel) => modal.client_state.update(cx, |state, cx| {
+                        state.upsert_channel(channel);
+                        cx.notify();
+                    }),
+                    Err(error) => toast::show_error(
+                        mutualzz_client::format_rest_error(
+                            &error,
+                            &t("space:profile.genericError"),
+                        ),
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn nsfw_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let state = self.client_state.read(cx);
+        let channel = state.channels.get(&self.channel_id);
+        let marked = channel.is_some_and(|channel| channel.nsfw == Some(true));
+        let locked_by_staff = channel.is_some_and(|channel| channel.nsfw_locked_by_staff());
+        let can_mark = marked || state.nsfw_enabled;
+        let modal = cx.weak_entity();
+        settings_section(
+            "",
+            vec![
+                settings_toggle_row_with(
+                    "channel-settings-nsfw",
+                    ToggleRowProps {
+                        title: t("space:nsfwSetting.channelTitle").into(),
+                        description: Some(if locked_by_staff {
+                            t("space:nsfwSetting.lockedByStaff").into()
+                        } else if can_mark {
+                            t("space:nsfwSetting.channelDescription").into()
+                        } else {
+                            t("space:nsfwSetting.needsNsfw").into()
+                        }),
+                        checked: marked,
+                        disabled: self.updating_nsfw || !can_mark || locked_by_staff,
+                        before_switch: None,
+                        description_danger: None,
+                    },
+                    move |checked, _window, cx| {
+                        let _ = modal.update(cx, |modal, cx| modal.update_nsfw(checked, cx));
+                    },
+                    cx,
+                )
+                .into_any_element(),
+            ],
+            cx,
+        )
+        .into_any_element()
+    }
+
+    fn slowmode_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let is_forum = self.channel(cx).is_some_and(|channel| channel.is_forum());
+        let modal = cx.weak_entity();
+        let options = SLOWMODE_OPTIONS_SECONDS
+            .iter()
+            .map(|seconds| {
+                let label = if *seconds == 0 {
+                    t("space:channels.slowmodeOff")
+                } else {
+                    format_slowmode_duration(*seconds)
+                };
+                (seconds.to_string(), label.into())
+            })
+            .collect();
+        settings_select_field_owned(
+            "channel-settings-slowmode",
+            &t("space:channels.slowmode"),
+            Some(&if is_forum {
+                t("space:forum.postCreationSlowmodeHint")
+            } else {
+                t("space:channels.slowmodeHint")
+            }),
+            self.rate_limit_draft.to_string(),
+            options,
+            move |value, _window, cx| {
+                let Ok(seconds) = value.parse::<u32>() else {
+                    return;
+                };
+                let _ = modal.update(cx, |modal, cx| {
+                    modal.rate_limit_draft = seconds;
+                    cx.notify();
+                });
+            },
+            cx,
+        )
+        .into_any_element()
+    }
+
     pub(super) fn overview_page(
         &mut self,
         window: &mut Window,
@@ -104,6 +228,7 @@ impl ChannelSettingsModal {
         let is_category = self
             .channel(cx)
             .is_some_and(|channel| channel.channel_type == ChannelType::Category);
+        let is_forum = self.channel(cx).is_some_and(|channel| channel.is_forum());
         let breakpoint = breakpoint_for_width(f32::from(window.viewport_size().width));
         let label_level = if breakpoint == Breakpoint::Xs {
             TypographyLevel::BodySm
@@ -139,7 +264,11 @@ impl ChannelSettingsModal {
                     div()
                         .typography(label_level)
                         .font_weight(FontWeight::MEDIUM)
-                        .child(t("space:channels.topic")),
+                        .child(if is_forum {
+                            t("space:forum.guidelines")
+                        } else {
+                            t("space:channels.topic")
+                        }),
                 )
                 .child(
                     Input::new(
@@ -158,7 +287,11 @@ impl ChannelSettingsModal {
                     div()
                         .typography(TypographyLevel::BodyXs)
                         .text_color(muted)
-                        .child(t("space:channels.topicHint")),
+                        .child(if is_forum {
+                            t("space:forum.guidelinesHint")
+                        } else {
+                            t("space:channels.topicHint")
+                        }),
                 )
                 .into_any_element()
         });
@@ -180,7 +313,18 @@ impl ChannelSettingsModal {
                 cx,
             );
         }
-        let rows = std::iter::once(name_field).chain(topic_section).collect();
-        settings_section("", rows, cx).into_any_element()
+        let slowmode_field = (!is_category).then(|| self.slowmode_field(cx));
+        let rows = std::iter::once(name_field)
+            .chain(topic_section)
+            .chain(slowmode_field)
+            .collect();
+        let nsfw_section = (!is_category).then(|| self.nsfw_section(cx));
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme_spacing(4.0))
+            .child(settings_section("", rows, cx))
+            .children(nsfw_section)
+            .into_any_element()
     }
 }
