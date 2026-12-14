@@ -178,6 +178,22 @@ pub fn show_error(message: impl Into<String>, cx: &mut App) {
     host.update(cx, |host, cx| host.show_error(message, cx));
 }
 
+fn safety_toast_key(outcome: &str) -> &'static str {
+    match outcome {
+        "review" => "safety-filter-review",
+        "unavailable" => "safety-filter-unavailable",
+        _ => "safety-filter-blocked",
+    }
+}
+
+fn safety_toast_kind(outcome: &str) -> StatusKind {
+    match outcome {
+        "review" => StatusKind::Info,
+        "unavailable" => StatusKind::Warning,
+        _ => StatusKind::Error,
+    }
+}
+
 impl ToastHost {
     pub fn new(rest: RestClient) -> Self {
         Self {
@@ -203,7 +219,22 @@ impl ToastHost {
     }
 
     pub fn show_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.show_status(StatusKind::Error, message.into(), cx);
+        let message = message.into();
+        if let Some(outcome) = mutualzz_client::safety_outcome_for_message(&message) {
+            let key = safety_toast_key(outcome);
+            if self.toasts.iter().any(|toast| toast.key == Some(key)) {
+                return;
+            }
+            self.push_status(
+                safety_toast_kind(outcome),
+                message,
+                Some(key),
+                AUTO_CLOSE,
+                cx,
+            );
+            return;
+        }
+        self.show_status(StatusKind::Error, message, cx);
     }
 
     pub fn show_success(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {

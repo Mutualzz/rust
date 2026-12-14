@@ -63,6 +63,18 @@ pub fn apply(event: MessageEvent, current_user_id: Option<&str>, cx: &mut App) {
     }
 }
 
+pub fn has_message(channel_id: &str, message_id: &str, cx: &App) -> bool {
+    cx.global::<MessageStore>()
+        .channels
+        .get(channel_id)
+        .is_some_and(|channel| {
+            channel
+                .messages()
+                .iter()
+                .any(|message| message.id == message_id)
+        })
+}
+
 pub fn author_ids_by_channel(cx: &App) -> Vec<(String, Vec<String>)> {
     cx.global::<MessageStore>()
         .channels

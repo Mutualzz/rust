@@ -3,17 +3,17 @@ use std::rc::Rc;
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px, white};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_ui::{ActiveTheme, PaperProps, StyledTypography};
-use mutualzz_ui_core::{SurfaceRole, TypographyLevel, WallpaperSurfaceRole};
+use mutualzz_ui_core::{SurfaceRole, TypographyLevel, WallpaperSurfaceRole, theme_spacing};
 
 use crate::components::paper::{self, paper};
 
 pub const MENU_WIDTH: f32 = 280.0;
 const MENU_RADIUS: f32 = 8.0;
-const MENU_PADDING: f32 = 6.0;
+const MENU_PADDING: f32 = 1.5;
 const MENU_ELEVATION: i8 = 8;
-const ROW_GAP: f32 = 16.0;
-const ROW_PADDING_BLOCK: f32 = 10.0;
-const ROW_PADDING_INLINE: f32 = 12.0;
+const ROW_GAP: f32 = 4.0;
+const ROW_PADDING_BLOCK: f32 = 2.5;
+const ROW_PADDING_INLINE: f32 = 3.0;
 const ROW_RADIUS: f32 = 6.0;
 const CHECK_SIZE: f32 = 18.0;
 const CHECK_RADIUS: f32 = 4.0;
@@ -78,7 +78,7 @@ pub fn mention_filter_menu(
     .flex_col()
     .w(px(MENU_WIDTH))
     .rounded(px(MENU_RADIUS))
-    .p(px(MENU_PADDING))
+    .p(theme_spacing(MENU_PADDING))
     .on_click(|_event, _window, cx| cx.stop_propagation())
     .on_mouse_down_out(move |event, window, cx| on_outside(event.position, window, cx))
     .child(mutualzz_ui::occluder())
@@ -90,10 +90,10 @@ pub fn mention_filter_menu(
             .flex_row()
             .items_center()
             .justify_between()
-            .gap(px(ROW_GAP))
+            .gap(theme_spacing(ROW_GAP))
             .w_full()
-            .py(px(ROW_PADDING_BLOCK))
-            .px(px(ROW_PADDING_INLINE))
+            .py(theme_spacing(ROW_PADDING_BLOCK))
+            .px(theme_spacing(ROW_PADDING_INLINE))
             .rounded(px(ROW_RADIUS))
             .cursor_pointer()
             .hover(move |style| style.bg(surface))

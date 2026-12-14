@@ -9,8 +9,8 @@ use mutualzz_ui::{ActiveTheme, KeyTarget};
 use mutualzz_ui_core::theme_spacing;
 
 const TRANSITION: Duration = Duration::from_millis(120);
-const PADDING_Y: f32 = 7.0;
-const PADDING_X: f32 = 14.0;
+const PADDING_Y: f32 = 1.75;
+const PADDING_X: f32 = 3.5;
 const RADIUS: f32 = 9.0;
 const FONT_SIZE: f32 = 14.0;
 const SELECTED_ALPHA: f32 = 0.22;
@@ -75,8 +75,8 @@ impl<Tab: Copy + PartialEq + 'static> RenderOnce for SettingsTabs<Tab> {
                 div()
                     .id(ElementId::from((id, index)))
                     .relative()
-                    .px(px(PADDING_X))
-                    .py(px(PADDING_Y))
+                    .px(theme_spacing(PADDING_X))
+                    .py(theme_spacing(PADDING_Y))
                     .rounded(px(RADIUS))
                     .text_size(px(FONT_SIZE))
                     .cursor_pointer()

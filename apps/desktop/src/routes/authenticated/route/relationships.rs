@@ -244,7 +244,7 @@ impl ChatView {
             return;
         };
         self.invite_page = None;
-        self.pending_join = Some((space_id, channel_id));
+        self.pending_join = Some((space_id, Some(channel_id)));
         cx.notify();
     }
 

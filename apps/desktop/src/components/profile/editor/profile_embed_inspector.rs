@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*};
 use mutualzz_client::profile::embed::{embed_kind_for_url, embed_kind_label, iframe_embed_url};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::{ProfileBlock, ProfileBlockContent};
@@ -13,7 +13,7 @@ use crate::components::profile::editor::profile_inspector_field::{
 
 const IFRAME_KINDS: [&str; 4] = ["youtube", "spotify", "appleMusic", "soundcloud"];
 const GRID_COLUMNS: usize = 2;
-const GRID_GAP: f32 = 6.0;
+const GRID_GAP: f32 = 1.5;
 
 fn set_embed(
     state: &Entity<ProfileEditorState>,
@@ -43,7 +43,7 @@ pub fn profile_embed_inspector(
         div()
             .flex()
             .flex_row()
-            .gap(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
             .children(row.iter().map(|option| {
                 let option = *option;
                 let selected = kind == option;
@@ -84,7 +84,7 @@ pub fn profile_embed_inspector(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(GRID_GAP))
+                        .gap(theme_spacing(GRID_GAP))
                         .children(rows)
                         .into_any_element(),
                 ),

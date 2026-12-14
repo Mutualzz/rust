@@ -83,6 +83,7 @@ impl MarkdownContext<'_> {
 #[derive(Clone, Copy, Default)]
 struct InlineStyle {
     bold: bool,
+    semibold: bool,
     italic: bool,
     underline: bool,
     strikethrough: bool,
@@ -304,6 +305,9 @@ impl<'a, 'b> Flow<'a, 'b> {
                 .flex_none()
                 .whitespace_nowrap()
                 .when(style.bold, |piece| piece.font_weight(FontWeight::BOLD))
+                .when(style.semibold && !style.bold, |piece| {
+                    piece.font_weight(FontWeight::SEMIBOLD)
+                })
                 .when(style.italic, |piece| piece.italic())
                 .when(style.underline, |piece| piece.underline())
                 .when(style.strikethrough, |piece| piece.line_through())
@@ -670,6 +674,23 @@ impl<'a, 'b> Flow<'a, 'b> {
                         ExpressionLookup::Pending => {}
                         ExpressionLookup::Missing => self.push_text(raw, style, link, cx),
                     }
+                }
+                MarkdownInline::AuthorLabel { color, children } => {
+                    let color = color
+                        .as_deref()
+                        .and_then(mutualzz_ui_core::parse_color)
+                        .unwrap_or(cx.theme().typography.colors.primary);
+                    self.push_inlines(
+                        children,
+                        InlineStyle {
+                            semibold: true,
+                            color: Some(color),
+                            ..style
+                        },
+                        link,
+                        window,
+                        cx,
+                    )
                 }
                 MarkdownInline::Color { color, children } => {
                     let color = hex(color);

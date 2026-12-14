@@ -26,8 +26,8 @@ use crate::utils::list_splice::sync_list;
 use member_list_item::{MemberListItemData, member_list_item};
 
 const MEMBER_LIST_WIDTH: f32 = 240.0;
-const HEADER_PADDING_TOP: f32 = 24.0;
-const SIDE_PADDING: f32 = 8.0;
+const HEADER_PADDING_TOP: f32 = 6.0;
+const SIDE_PADDING: f32 = 2.0;
 const LIST_OVERDRAW: f32 = 400.0;
 const WINDOW_DEBOUNCE: Duration = Duration::from_millis(100);
 const MIN_ROW_HEIGHT: f32 = 36.0;
@@ -142,8 +142,8 @@ fn render_row(
             let group_id = segment.group.id.clone();
             let toggle_state = data.collapsed_state.clone();
             div()
-                .pt(px(HEADER_PADDING_TOP))
-                .px(px(SIDE_PADDING))
+                .pt(theme_spacing(HEADER_PADDING_TOP))
+                .px(theme_spacing(SIDE_PADDING))
                 .child(list_section_header(
                     SharedString::from(format!("member-group-{group_id}")),
                     member_group_header(&segment.group, window, cx),
@@ -192,7 +192,7 @@ fn render_row(
                 _ => member_row_skeleton(absolute_index),
             };
             div()
-                .px(px(SIDE_PADDING))
+                .px(theme_spacing(SIDE_PADDING))
                 .when(!is_first_in_section, |row| row.pt(theme_spacing(1.25)))
                 .child(content)
                 .into_any_element()

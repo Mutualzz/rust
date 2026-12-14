@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, FontWeight, div, prelude::*, px};
+use gpui::{AnyElement, App, FontWeight, div, prelude::*};
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
@@ -6,8 +6,8 @@ use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 use crate::components::settings::settings_sidebar::DIVIDER_ALPHA;
 use crate::components::settings::types::SettingsSubcategory;
 
-const SECTION_GAP: f32 = 12.0;
-const SECTION_DIVIDER_SPACE: f32 = 24.0;
+const SECTION_GAP: f32 = 3.0;
+const SECTION_DIVIDER_SPACE: f32 = 6.0;
 
 pub fn settings_stack_section(
     index: usize,
@@ -21,11 +21,11 @@ pub fn settings_stack_section(
         .flex_col()
         .flex_none()
         .w_full()
-        .gap(px(SECTION_GAP))
+        .gap(theme_spacing(SECTION_GAP))
         .when(index > 0, |section| {
             section
-                .mt(px(SECTION_DIVIDER_SPACE))
-                .pt(px(SECTION_DIVIDER_SPACE))
+                .mt(theme_spacing(SECTION_DIVIDER_SPACE))
+                .pt(theme_spacing(SECTION_DIVIDER_SPACE))
                 .border_t_1()
                 .border_color(colors.primary.opacity(DIVIDER_ALPHA))
         })

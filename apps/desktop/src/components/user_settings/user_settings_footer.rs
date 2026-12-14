@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{
@@ -13,8 +13,8 @@ use crate::components::settings::SettingsAction;
 use crate::components::settings::state::{SettingsState, guarded};
 use crate::main_process::updater::installed_app_version;
 
-const LINK_GAP_X: f32 = 10.0;
-const LINK_GAP_Y: f32 = 4.0;
+const LINK_GAP_X: f32 = 2.5;
+const LINK_GAP_Y: f32 = 1.0;
 
 static APP_VERSION: LazyLock<String> = LazyLock::new(installed_app_version);
 
@@ -92,8 +92,8 @@ pub fn user_settings_footer(
             .items_center()
             .pt(theme_spacing(1.0))
             .px(theme_spacing(1.0))
-            .gap_x(px(LINK_GAP_X))
-            .gap_y(px(LINK_GAP_Y))
+            .gap_x(theme_spacing(LINK_GAP_X))
+            .gap_y(theme_spacing(LINK_GAP_Y))
             .children(links)
             .into_any_element(),
         div()

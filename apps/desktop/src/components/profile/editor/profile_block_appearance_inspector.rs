@@ -1,7 +1,7 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, SharedString, Window, div, prelude::*};
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_protocol::ProfileBlockAppearance;
 use mutualzz_ui::{
@@ -22,7 +22,7 @@ use crate::components::profile::editor::profile_inspector_field::{
 const NO_OPTION: &str = "none";
 const DEFAULT_PADDING: f64 = 12.0;
 const GRID_COLUMNS: usize = 3;
-const GRID_GAP: f32 = 6.0;
+const GRID_GAP: f32 = 1.5;
 const TEXT_EFFECTS_WITH_COLOR: [&str; 4] = ["glow", "neon", "shadow", "outline"];
 
 const TEXT_ALIGNS: [(&str, &str); 3] = [
@@ -351,7 +351,7 @@ impl AppearanceContext {
             div()
                 .flex()
                 .flex_row()
-                .gap(px(GRID_GAP))
+                .gap(theme_spacing(GRID_GAP))
                 .children(row.iter().map(|(value, label)| {
                     let value = *value;
                     let is_selected = selected == value;
@@ -381,7 +381,7 @@ impl AppearanceContext {
         div()
             .flex()
             .flex_col()
-            .gap(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
             .children(rows)
             .into_any_element()
     }

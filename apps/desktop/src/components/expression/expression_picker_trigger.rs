@@ -141,10 +141,19 @@ impl ExpressionPickerTrigger {
         let client_state = self.client_state.clone();
         let custom_channel = crate::routes::authenticated::custom_emoji_context(cx)
             .and_then(|(_, _, channel)| channel);
+        let emoji_only = self.emoji_only;
         let picker = cx.new(|cx| {
-            EmojiPicker::new(tab, window, cx)
-                .with_custom_emojis(rest.clone(), client_state.clone(), custom_channel, cx)
-                .with_media(rest, client_state, cx)
+            let picker = EmojiPicker::new(tab, window, cx).with_custom_emojis(
+                rest.clone(),
+                client_state.clone(),
+                custom_channel,
+                cx,
+            );
+            if emoji_only {
+                picker.emoji_only()
+            } else {
+                picker.with_media(rest, client_state, cx)
+            }
         });
         let subscription = cx.subscribe_in(
             &picker,

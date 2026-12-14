@@ -127,6 +127,10 @@ pub enum MarkdownInline {
         animation: String,
         children: Vec<MarkdownInline>,
     },
+    AuthorLabel {
+        color: Option<String>,
+        children: Vec<MarkdownInline>,
+    },
     LineBreak,
 }
 
@@ -162,7 +166,8 @@ impl MarkdownInline {
             | Self::Spoiler(children)
             | Self::Color { children, .. }
             | Self::Effect { children, .. }
-            | Self::Animation { children, .. } => children,
+            | Self::Animation { children, .. }
+            | Self::AuthorLabel { children, .. } => children,
             Self::Text(_)
             | Self::Code(_)
             | Self::Mention { .. }
@@ -386,7 +391,8 @@ fn mentions_as_text(inlines: &mut [MarkdownInline]) {
             | MarkdownInline::Spoiler(children)
             | MarkdownInline::Color { children, .. }
             | MarkdownInline::Effect { children, .. }
-            | MarkdownInline::Animation { children, .. } => mentions_as_text(children),
+            | MarkdownInline::Animation { children, .. }
+            | MarkdownInline::AuthorLabel { children, .. } => mentions_as_text(children),
             _ => {}
         }
     }

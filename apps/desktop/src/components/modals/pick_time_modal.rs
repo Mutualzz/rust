@@ -25,9 +25,9 @@ const MODAL_VIEWPORT_MARGIN: f32 = 32.0;
 const MODAL_RADIUS: f32 = 12.0;
 const MODAL_ELEVATION: i8 = 1;
 const MODAL_ELEVATION_EMBOSSED: i8 = 5;
-const ROW_GAP: f32 = 12.0;
-const ROW_PADDING_BLOCK: f32 = 10.0;
-const ROW_PADDING_INLINE: f32 = 12.0;
+const ROW_GAP: f32 = 3.0;
+const ROW_PADDING_BLOCK: f32 = 2.5;
+const ROW_PADDING_INLINE: f32 = 3.0;
 const ROW_RADIUS: f32 = 8.0;
 const DISABLED_OPACITY: f32 = 0.5;
 const DIVIDER_OPACITY: f32 = 0.5;
@@ -143,10 +143,10 @@ pub fn pick_time_modal(props: PickTimeModalProps, window: &mut Window, cx: &mut 
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(ROW_GAP))
+                    .gap(theme_spacing(ROW_GAP))
                     .w_full()
-                    .py(px(ROW_PADDING_BLOCK))
-                    .px(px(ROW_PADDING_INLINE))
+                    .py(theme_spacing(ROW_PADDING_BLOCK))
+                    .px(theme_spacing(ROW_PADDING_INLINE))
                     .rounded(px(ROW_RADIUS))
                     .when(saving, |row| row.opacity(DISABLED_OPACITY))
                     .when(!saving, |row| {

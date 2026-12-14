@@ -1,5 +1,6 @@
 use gpui::{AnyElement, SharedString, div, prelude::*, px};
 use mutualzz_ui::{Skeleton, SkeletonLength, SkeletonProps, SkeletonVariant};
+use mutualzz_ui_core::theme_spacing;
 
 const TILE_HEIGHTS: [f32; 8] = [100.0, 140.0, 120.0, 90.0, 130.0, 110.0, 95.0, 125.0];
 
@@ -16,7 +17,7 @@ impl TileGridSkeleton {
             id: id.into(),
             count: 8,
             columns: 2,
-            gap: 4.0,
+            gap: 1.0,
         }
     }
 }
@@ -32,15 +33,15 @@ pub fn tile_grid_skeleton(props: TileGridSkeleton) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(gap))
-        .pt(px(4.0))
-        .pb(px(8.0))
+        .gap(theme_spacing(gap))
+        .pt(theme_spacing(1.0))
+        .pb(theme_spacing(2.0))
         .children(indexes.chunks(columns.max(1)).map(|row| {
             div()
                 .flex()
                 .flex_row()
                 .items_start()
-                .gap(px(gap))
+                .gap(theme_spacing(gap))
                 .children(row.iter().map(|index| {
                     div().flex_1().min_w_0().child(Skeleton::new(
                         SharedString::from(format!("{id}-{index}")),

@@ -144,31 +144,16 @@ impl MessagePane {
             }
         }
         Some(
-            paper(
-                PaperProps {
-                    elevation: crate::components::paper::embossed(
-                        TYPING_ELEVATION_EMBOSSED,
-                        TYPING_ELEVATION,
-                    ),
-                    ..paper::default_props()
-                },
-                cx,
-            )
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(0.75))
-            .p(theme_spacing(1.25))
-            .rounded_t(px(COMPOSER_RADIUS))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .text_size(px(chat_text_size(cx)))
-                    .text_color(secondary)
-                    .children(text_parts),
-            )
-            .into_any_element(),
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(chat_text_size(cx)))
+                .text_color(secondary)
+                .children(text_parts)
+                .into_any_element(),
         )
     }
 }

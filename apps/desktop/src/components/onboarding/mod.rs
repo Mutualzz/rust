@@ -32,8 +32,8 @@ pub const DISPLAY_NAME_MAX_LENGTH: usize = 32;
 pub const PRONOUNS_MAX_LENGTH: usize = 32;
 const STEP_TRANSITION: Duration = Duration::from_millis(150);
 const STEP_OFFSET: f32 = 24.0;
-const CONTENT_OVERHANG: f32 = 12.0;
-const CONTENT_PADDING_BLOCK: f32 = 4.0;
+const CONTENT_OVERHANG: f32 = 3.0;
+const CONTENT_PADDING_BLOCK: f32 = 1.0;
 
 pub struct OnboardingClosed;
 
@@ -489,9 +489,9 @@ impl Render for OnboardingView {
                     .flex_col()
                     .min_h_0()
                     .flex_shrink(1.0)
-                    .mx(px(-CONTENT_OVERHANG))
-                    .px(px(CONTENT_OVERHANG))
-                    .py(px(CONTENT_PADDING_BLOCK))
+                    .mx(-theme_spacing(CONTENT_OVERHANG))
+                    .px(theme_spacing(CONTENT_OVERHANG))
+                    .py(theme_spacing(CONTENT_PADDING_BLOCK))
                     .overflow_y_scroll()
                     .child(content)
             }))

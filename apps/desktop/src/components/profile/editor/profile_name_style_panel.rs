@@ -42,7 +42,7 @@ const EFFECTS: [(&str, &str); 7] = [
     ),
 ];
 const EFFECT_COLUMNS: usize = 4;
-const EFFECT_GAP: f32 = 4.0;
+const EFFECT_GAP: f32 = 1.0;
 const EFFECT_RADIUS: f32 = 8.0;
 const EFFECT_PREVIEW_SIZE: f32 = 18.0;
 const PREVIEW_RADIUS: f32 = 8.0;
@@ -254,9 +254,9 @@ pub fn name_style_panel(props: NameStylePanelProps, cx: &App) -> AnyElement {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(4.0))
-                .py(px(8.0))
-                .px(px(4.0))
+                .gap(theme_spacing(1.0))
+                .py(theme_spacing(2.0))
+                .px(theme_spacing(1.0))
                 .rounded(px(EFFECT_RADIUS))
                 .cursor_pointer()
                 .border(px(if selected { 2.0 } else { 1.0 }))
@@ -288,7 +288,7 @@ pub fn name_style_panel(props: NameStylePanelProps, cx: &App) -> AnyElement {
             div()
                 .flex()
                 .flex_row()
-                .gap(px(EFFECT_GAP))
+                .gap(theme_spacing(EFFECT_GAP))
                 .children(
                     row.into_iter()
                         .map(|button| div().flex_1().min_w_0().child(button)),
@@ -375,7 +375,7 @@ pub fn name_style_panel(props: NameStylePanelProps, cx: &App) -> AnyElement {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(EFFECT_GAP))
+                    .gap(theme_spacing(EFFECT_GAP))
                     .children(effect_rows)
                     .into_any_element(),
             ),

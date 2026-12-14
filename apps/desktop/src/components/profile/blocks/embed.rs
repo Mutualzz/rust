@@ -9,7 +9,7 @@ use super::{BlockContext, BlockFrame, element_key, full_block};
 use crate::stores::web_embed_store::{self, WebEmbedPlacement};
 
 const DEFAULT_BACKGROUND: u32 = 0x00000026;
-const PLACEHOLDER_GAP: f32 = 6.0;
+const PLACEHOLDER_GAP: f32 = 1.5;
 const PLACEHOLDER_ICON_SIZE: f32 = 28.0;
 const PLACEHOLDER_ICON_OPACITY: f32 = 0.5;
 
@@ -38,7 +38,7 @@ pub fn embed_block(
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(scale.px(PLACEHOLDER_GAP))
+        .gap(scale.spacing(PLACEHOLDER_GAP))
         .rounded(radius)
         .overflow_hidden()
         .bg(background);

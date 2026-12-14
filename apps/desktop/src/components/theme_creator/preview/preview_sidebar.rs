@@ -39,6 +39,8 @@ impl ThemeCreatorPage {
                 .collect(),
             on_select_dms: Rc::new(|_window, _cx| {}),
             on_select_space: Rc::new(|_space_id, _window, _cx| {}),
+            explore_active: false,
+            on_select_explore: Rc::new(|_window, _cx| {}),
             sortable: None,
             on_sort_key: None,
         };
@@ -53,6 +55,8 @@ impl ThemeCreatorPage {
                 .clone()
                 .unwrap_or_else(|| PREVIEW_SPACE_ID.to_owned()),
             space_name: SharedString::from(data.space_name.clone()),
+            banner_url: None,
+            banner_color: None,
             space_flags: 0,
             menu_open: false,
             can_invite: false,
@@ -79,6 +83,8 @@ impl ThemeCreatorPage {
                     can_connect: true,
                     voice_active: false,
                     voice_members: Vec::new(),
+                    nsfw_locked: false,
+                    threads: Vec::new(),
                 })
                 .collect(),
             handlers: ChannelListItemHandlers {
@@ -86,6 +92,7 @@ impl ThemeCreatorPage {
                 on_toggle_category: Rc::new(|_category_id, _window, _cx| {}),
                 on_join_voice: Rc::new(|_channel_id, _window, _cx| {}),
                 on_open_voice_chat: Rc::new(|_channel_id, _window, _cx| {}),
+                on_open_thread: Rc::new(|_thread_id, _window, _cx| {}),
             },
             sortable: None,
             voice: None,

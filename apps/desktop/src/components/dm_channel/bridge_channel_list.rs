@@ -182,10 +182,8 @@ impl RenderOnce for BridgeChannelList {
             .flex()
             .flex_col()
             .w_full()
-            .flex_1()
-            .min_h_0()
-            .pt(px(LIST_PADDING_TOP))
-            .overflow_y_scroll();
+            .flex_shrink_0()
+            .pt(px(LIST_PADDING_TOP));
 
         if self.entries.is_empty() {
             let on_open_settings = self.on_open_settings.clone();

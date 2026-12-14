@@ -19,16 +19,16 @@ use crate::components::user::user_badges::badge_label;
 
 const BADGE_ICON_SIZE: f32 = 20.0;
 const SMALL_ICON_SIZE: f32 = 14.0;
-const ROW_GAP: f32 = 8.0;
-const ROW_PADDING_X: f32 = 6.0;
-const ROW_PADDING_Y: f32 = 4.0;
+const ROW_GAP: f32 = 2.0;
+const ROW_PADDING_X: f32 = 1.5;
+const ROW_PADDING_Y: f32 = 1.0;
 const ROW_RADIUS: f32 = 6.0;
 const ROW_DRAGGING_OPACITY: f32 = 0.7;
 const HANDLE_OPACITY: f32 = 0.5;
 const HIDDEN_ICON_OPACITY: f32 = 0.4;
 const HIDDEN_LABEL_OPACITY: f32 = 0.5;
 const LOCK_OPACITY: f32 = 0.5;
-const LOCK_PADDING: f32 = 4.0;
+const LOCK_PADDING: f32 = 1.0;
 const DRAG_ACTIVATION_DISTANCE: f32 = 4.0;
 
 pub fn badges_sortable() -> SortableList {
@@ -135,7 +135,7 @@ fn badge_action(
         .child(
             div()
                 .flex()
-                .p(px(LOCK_PADDING))
+                .p(theme_spacing(LOCK_PADDING))
                 .opacity(LOCK_OPACITY)
                 .child(
                     Icon::new(IconName::LockSimple)
@@ -202,9 +202,9 @@ fn badge_row(state: &Entity<ProfileEditorState>, row: BadgeRow, cx: &App) -> Any
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(ROW_GAP))
-        .px(px(ROW_PADDING_X))
-        .py(px(ROW_PADDING_Y))
+        .gap(theme_spacing(ROW_GAP))
+        .px(theme_spacing(ROW_PADDING_X))
+        .py(theme_spacing(ROW_PADDING_Y))
         .rounded(px(ROW_RADIUS))
         .cursor_grab()
         .when(dragging, |row| row.opacity(ROW_DRAGGING_OPACITY))

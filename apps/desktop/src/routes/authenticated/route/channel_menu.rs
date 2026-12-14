@@ -249,7 +249,15 @@ impl ChatView {
             ChannelCreateEvent, ChannelCreateModal,
         };
         let rest = self.rest.clone();
-        let modal = cx.new(|cx| ChannelCreateModal::new(rest, space_id, parent_id, window, cx));
+        let parent_name = parent_id.as_deref().and_then(|parent_id| {
+            self.state
+                .read(cx)
+                .channels
+                .get(parent_id)
+                .and_then(|parent| parent.name.clone())
+        });
+        let modal = cx
+            .new(|cx| ChannelCreateModal::new(rest, space_id, parent_id, parent_name, window, cx));
         let subscription = cx.subscribe_in(
             &modal,
             window,
@@ -257,7 +265,7 @@ impl ChatView {
                 if let ChannelCreateEvent::Created {
                     space_id,
                     channel_id,
-                    is_text: true,
+                    navigable: true,
                 } = event
                 {
                     chat.navigate(

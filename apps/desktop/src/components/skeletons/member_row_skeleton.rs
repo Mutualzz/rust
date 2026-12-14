@@ -12,9 +12,9 @@ const STATUS_WIDTH_REDUCTION: f32 = 16.0;
 const PLACEHOLDER_ROWS: usize = 12;
 const PLACEHOLDER_TITLE_WIDTH: f32 = 120.0;
 const PLACEHOLDER_TITLE_FONT_SIZE: f32 = 12.0;
-const PLACEHOLDER_TITLE_GAP: f32 = 8.0;
-const PLACEHOLDER_PADDING_TOP: f32 = 24.0;
-const PLACEHOLDER_PADDING_SIDE: f32 = 8.0;
+const PLACEHOLDER_TITLE_GAP: f32 = 2.0;
+const PLACEHOLDER_PADDING_TOP: f32 = 6.0;
+const PLACEHOLDER_PADDING_SIDE: f32 = 2.0;
 const PLACEHOLDER_SPACING: f32 = 1.25;
 
 pub fn member_row_skeleton(index: usize) -> AnyElement {
@@ -66,12 +66,12 @@ pub fn member_row_skeleton(index: usize) -> AnyElement {
 
 pub fn member_list_placeholder() -> AnyElement {
     div()
-        .pt(px(PLACEHOLDER_PADDING_TOP))
-        .px(px(PLACEHOLDER_PADDING_SIDE))
+        .pt(theme_spacing(PLACEHOLDER_PADDING_TOP))
+        .px(theme_spacing(PLACEHOLDER_PADDING_SIDE))
         .child(
             div()
-                .mb(px(PLACEHOLDER_TITLE_GAP))
-                .ml(px(PLACEHOLDER_TITLE_GAP))
+                .mb(theme_spacing(PLACEHOLDER_TITLE_GAP))
+                .ml(theme_spacing(PLACEHOLDER_TITLE_GAP))
                 .child(Skeleton::new(
                     "member-list-placeholder-title",
                     SkeletonProps {

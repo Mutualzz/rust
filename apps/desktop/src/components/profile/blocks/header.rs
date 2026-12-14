@@ -17,7 +17,7 @@ const BANNER_MIN_HEIGHT: f32 = 64.0;
 const BADGE_SIZE: f32 = 22.0;
 const HEADER_MAX_BADGES: usize = 8;
 const NAME_LINE_HEIGHT: f32 = 1.25;
-const BIO_MARGIN_TOP: f32 = 4.0;
+const BIO_MARGIN_TOP: f32 = 1.0;
 const SCRIM_SURFACE_ALPHA: u8 = 72;
 const SCRIM_BORDER_ALPHA: u8 = 15;
 const SCRIM_RADIUS: f32 = 10.0;
@@ -105,7 +105,7 @@ pub fn header_block(
             .id(element_key(context, "header-bio"))
             .flex_1()
             .min_h_0()
-            .mt(scale.px(BIO_MARGIN_TOP))
+            .mt(scale.spacing(BIO_MARGIN_TOP))
             .overflow_y_scroll()
             .text_size(scale.font_sm())
             .child(profile_markdown(

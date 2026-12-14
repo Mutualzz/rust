@@ -2492,77 +2492,40 @@ impl ChatView {
                     .flex()
                     .flex_1()
                     .size_full()
+                    .min_w_0()
                     .child(view)
                     .into_any_element(),
             );
         }
-        let surface = cx.theme().colors.surface.solid();
-        let resting = crate::components::paper::embossed(
-            Some(mutualzz_ui_core::dynamic_elevation(surface, 3)),
-            None,
-        );
-        let hover = crate::components::paper::embossed(
-            mutualzz_ui_core::dynamic_elevation(surface, 6),
-            mutualzz_ui_core::dynamic_elevation(surface, 2),
-        );
-        let drag = window.use_keyed_state("voice-chat-resize", cx, |_window, _cx| {
-            None::<(gpui::Pixels, f32)>
-        });
-        let dragging = drag.read(cx).is_some();
-        let start_drag = drag.clone();
-        let tracking = drag.clone();
-        let resize_bar = div()
-            .id("voice-chat-resize-bar")
-            .flex_none()
-            .w(px(2.0))
-            .ml(px(-1.0))
-            .mr(px(-1.0))
-            .h_full()
-            .cursor(gpui::CursorStyle::ResizeColumn)
-            .when_some(resting, |bar, background| bar.bg(background))
-            .hover(move |style| style.bg(hover))
-            .on_mouse_down(gpui::MouseButton::Left, move |event, _window, cx| {
-                let start_width = cx.global::<AppStore>().voice_chat_width;
-                start_drag.update(cx, |drag, _cx| {
-                    *drag = Some((event.position.x, start_width))
-                });
-            })
-            .when(dragging, |bar| {
-                bar.child(
-                    gpui::canvas(
-                        |_bounds, _window, _cx| {},
-                        move |_bounds, _state, window, _cx| {
-                            let moving = tracking.clone();
-                            window.on_mouse_event(
-                                move |event: &gpui::MouseMoveEvent, _phase, window, cx| {
-                                    let Some((start_x, start_width)) = *moving.read(cx) else {
-                                        return;
-                                    };
-                                    let width = start_width - f32::from(event.position.x - start_x);
-                                    cx.update_global::<AppStore, _>(|store, _cx| {
-                                        store.set_voice_chat_width(width)
-                                    });
-                                    window.refresh();
-                                },
-                            );
-                            let releasing = tracking.clone();
-                            window.on_mouse_event(
-                                move |_event: &gpui::MouseUpEvent, _phase, window, cx| {
-                                    if releasing.read(cx).is_none() {
-                                        return;
-                                    }
-                                    releasing.update(cx, |drag, _cx| *drag = None);
-                                    cx.global::<AppStore>().save();
-                                    window.refresh();
-                                },
-                            );
-                        },
-                    )
-                    .absolute()
-                    .size_0(),
-                )
-            });
         let chat_width = cx.global::<AppStore>().voice_chat_width;
+        let resize_bar = {
+            use crate::components::panel_resize_bar::{
+                PanelResizeBarProps, ResizeEdge, panel_resize_bar,
+            };
+            panel_resize_bar(
+                PanelResizeBarProps {
+                    id: "voice-chat-resize".into(),
+                    edge: ResizeEdge::Left,
+                    width: chat_width,
+                    disabled: false,
+                    measure_parent: true,
+                    on_resize: std::rc::Rc::new(|width, cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.set_voice_chat_width(width)
+                        });
+                    }),
+                    on_reset: Some(std::rc::Rc::new(|cx| {
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.reset_voice_chat_width();
+                            store.save();
+                        });
+                    })),
+                    on_finish: std::rc::Rc::new(|cx| cx.global::<AppStore>().save()),
+                },
+                window,
+                cx,
+            )
+        };
         let panel = mutualzz_ui::paper(
             mutualzz_ui::PaperProps {
                 elevation: crate::components::paper::embossed(3, 0),
@@ -2572,21 +2535,24 @@ impl ChatView {
         )
         .flex_col()
         .flex_none()
+        .relative()
         .min_w_0()
         .w(px(chat_width))
+        .max_w(gpui::relative(0.5))
         .h_full()
         .border_t_0()
         .border_r_0()
         .border_b_0()
-        .children(self.message_pane.clone());
+        .children(self.message_pane.clone())
+        .child(resize_bar);
         Some(
             div()
                 .flex()
                 .flex_row()
                 .flex_1()
                 .size_full()
+                .min_w_0()
                 .child(view)
-                .child(resize_bar)
                 .child(panel)
                 .into_any_element(),
         )

@@ -20,7 +20,9 @@ use mutualzz_ui_core::profile_canvas::{
     BlockRect, CanvasRect, PROFILE_CANVAS_REF_WIDTH, ProfileBlockKind, align_block_horizontally,
     align_block_vertically, snap_block_to_grid,
 };
-use mutualzz_ui_core::{Color, Size as ControlSize, SizeValue, TypographyLevel, Variant};
+use mutualzz_ui_core::{
+    Color, Size as ControlSize, SizeValue, TypographyLevel, Variant, theme_spacing,
+};
 
 use crate::components::context_menu::ContextMenu;
 use crate::components::icon_button;
@@ -91,7 +93,7 @@ const GRID_STEP_RADIUS: f32 = 6.0;
 const INACTIVE_GRID_OPACITY: f32 = 0.45;
 const RAIL_LABEL_SIZE: f32 = 11.0;
 const PALETTE_ITEM_RADIUS: f32 = 10.0;
-const PALETTE_GAP: f32 = 6.0;
+const PALETTE_GAP: f32 = 1.5;
 const PALETTE_COLUMNS: usize = 3;
 const SOFT_BACKGROUND_ALPHA: u8 = 10;
 const PALETTE_DRAG_ACTIVATION_DISTANCE: f32 = 6.0;
@@ -1465,7 +1467,7 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         .child(
             div()
                 .ml_auto()
-                .pl(px(8.0))
+                .pl(theme_spacing(2.0))
                 .flex_none()
                 .flex()
                 .flex_row()
@@ -1741,7 +1743,7 @@ fn palette(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         div()
             .flex()
             .flex_row()
-            .gap(px(PALETTE_GAP))
+            .gap(theme_spacing(PALETTE_GAP))
             .children(row.iter().map(|(kind, label)| {
                 let kind = *kind;
                 let add_state = state.clone();
@@ -1828,7 +1830,7 @@ fn palette(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(PALETTE_GAP))
+        .gap(theme_spacing(PALETTE_GAP))
         .children(rows)
         .when(capturing, |palette| {
             palette.child(

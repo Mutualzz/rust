@@ -197,7 +197,7 @@ impl Render for PlayerModerationModal {
                     Button::new(
                         "moderation-done",
                         t("settings:minecraftBridge.done"),
-                        small(button::default_props()),
+                        small(ButtonProps::default()),
                     )
                     .on_click(cx.listener(|_modal, _event, _window, cx| {
                         cx.emit(PlayerModerationEvent::Close)
@@ -214,7 +214,7 @@ impl Render for PlayerModerationModal {
                             t("settings:minecraftBridge.cancel"),
                             small(ButtonProps {
                                 variant: Variant::Plain,
-                                ..button::default_props()
+                                ..ButtonProps::default()
                             }),
                         )
                         .on_click(cx.listener(

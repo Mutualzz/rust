@@ -14,9 +14,9 @@ use super::{BlockContext, BlockFrame, block_surface, element_key};
 
 const PAPER_ELEVATION: i8 = 1;
 const EMPTY_OPACITY: f32 = 0.55;
-const ROW_GAP: f32 = 10.0;
-const ROW_PADDING_Y: f32 = 8.0;
-const ROW_PADDING_X: f32 = 10.0;
+const ROW_GAP: f32 = 2.5;
+const ROW_PADDING_Y: f32 = 2.0;
+const ROW_PADDING_X: f32 = 2.5;
 const ROW_RADIUS: f32 = 10.0;
 const ICON_BOX: f32 = 32.0;
 const ICON_BOX_RADIUS: f32 = 8.0;
@@ -31,7 +31,7 @@ fn alpha_byte(color: Hsla, byte: u8) -> Hsla {
     }
 }
 
-fn kind_icon(kind: ProfileLinkKind) -> IconName {
+pub(crate) fn kind_icon(kind: ProfileLinkKind) -> IconName {
     match kind {
         ProfileLinkKind::Youtube => IconName::YoutubeLogo,
         ProfileLinkKind::Twitch => IconName::TwitchLogo,
@@ -83,9 +83,9 @@ fn link_row(
         .flex_row()
         .flex_none()
         .items_center()
-        .gap(scale.px(ROW_GAP))
-        .py(scale.px(ROW_PADDING_Y))
-        .px(scale.px(ROW_PADDING_X))
+        .gap(scale.spacing(ROW_GAP))
+        .py(scale.spacing(ROW_PADDING_Y))
+        .px(scale.spacing(ROW_PADDING_X))
         .rounded(scale.px(ROW_RADIUS))
         .cursor_pointer()
         .bg(resting)

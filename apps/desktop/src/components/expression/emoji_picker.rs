@@ -683,7 +683,9 @@ impl EmojiPicker {
             .border_color(colors.surface.solid())
             .children(
                 tabs.into_iter()
-                    .filter(|(tab, _)| !self.emoji_only || *tab == PickerTab::Emoji)
+                    .filter(|(tab, _)| {
+                        *tab == PickerTab::Emoji || (!self.emoji_only && self.media.is_some())
+                    })
                     .map(|(tab, label)| {
                         let active = self.tab == tab;
                         let secondary = text_colors.secondary;

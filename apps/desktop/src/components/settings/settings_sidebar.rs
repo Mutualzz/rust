@@ -9,8 +9,8 @@ use crate::components::settings::types::SettingsLocation;
 
 pub const SETTINGS_SIDEBAR_WIDTH: f32 = 264.0;
 pub const DIVIDER_ALPHA: f32 = 0.12;
-const NAV_PADDING: f32 = 12.0;
-const NAV_GAP: f32 = 18.0;
+const NAV_PADDING: f32 = 3.0;
+const NAV_GAP: f32 = 4.5;
 
 pub struct SettingsSidebarProps {
     pub identity: AnyElement,
@@ -101,8 +101,8 @@ pub fn settings_sidebar(
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .p(px(NAV_PADDING))
-                .gap(px(NAV_GAP))
+                .p(theme_spacing(NAV_PADDING))
+                .gap(theme_spacing(NAV_GAP))
                 .children(groups),
         )
         .when(!footer.is_empty(), |sidebar| {

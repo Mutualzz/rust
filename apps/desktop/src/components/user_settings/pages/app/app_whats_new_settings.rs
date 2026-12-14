@@ -9,7 +9,7 @@ use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::{Changelog, ClientState, RestClient};
 use mutualzz_i18n::t;
 use mutualzz_ui::PaperProps;
-use mutualzz_ui_core::{Color, ColorValue};
+use mutualzz_ui_core::{Color, ColorValue, theme_spacing};
 
 use crate::components::changelog::changelog_copy_link_button::changelog_copy_link_button;
 use crate::components::changelog::changelog_detail::{ChangelogDetailProps, changelog_detail};
@@ -24,8 +24,8 @@ use crate::stores::query_client;
 
 pub const WHATS_NEW_ADDRESS: &str = "whats-new";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DETAIL_PADDING: f32 = 20.0;
-const DETAIL_GAP: f32 = 12.0;
+const DETAIL_PADDING: f32 = 5.0;
+const DETAIL_GAP: f32 = 3.0;
 const DETAIL_MAX_WIDTH: f32 = 720.0;
 const CARD_RADIUS: f32 = 20.0;
 
@@ -159,8 +159,8 @@ fn detail(
         .min_h_0()
         .overflow_y_scroll()
         .items_center()
-        .p(px(DETAIL_PADDING))
-        .gap(px(DETAIL_GAP))
+        .p(theme_spacing(DETAIL_PADDING))
+        .gap(theme_spacing(DETAIL_GAP))
         .child(
             div()
                 .flex()

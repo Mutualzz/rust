@@ -2,12 +2,12 @@ use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use mutualzz_ui::{ActiveTheme, KeyTarget, StyledTypography};
-use mutualzz_ui_core::TypographyLevel;
+use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
 use crate::components::settings::SettingsAction;
 
-const GAP: f32 = 12.0;
-const PADDING: f32 = 12.0;
+const GAP: f32 = 3.0;
+const PADDING: f32 = 3.0;
 const RADIUS: f32 = 10.0;
 const GRADIENT_ANGLE: f32 = 120.0;
 const GRADIENT_ALPHA: f32 = 0.35;
@@ -48,10 +48,10 @@ pub fn settings_identity_card(props: SettingsIdentityCardProps, cx: &App) -> Any
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(GAP))
+        .gap(theme_spacing(GAP))
         .w_full()
         .min_w_0()
-        .p(px(PADDING))
+        .p(theme_spacing(PADDING))
         .rounded(px(RADIUS))
         .when(accent_color.is_some() && on_click.is_some(), |card| {
             card.group(HOVER_GROUP).child(

@@ -20,9 +20,9 @@ const BADGE_FONT_SIZE: f32 = 10.0;
 const BADGE_LIMIT: usize = 99;
 const ACTION_ICON_SIZE: f32 = 14.0;
 const ACTION_PADDING: f32 = 6.0;
-const TAB_PADDING_BLOCK: f32 = 4.0;
-const TAB_PADDING_INLINE: f32 = 10.0;
-const TAB_GAP: f32 = 6.0;
+const TAB_PADDING_BLOCK: f32 = 1.0;
+const TAB_PADDING_INLINE: f32 = 2.5;
+const TAB_GAP: f32 = 1.5;
 const TAB_RADIUS: f32 = 6.0;
 const TAB_HOVER_ALPHA: u8 = 60;
 const CARD_RADIUS: f32 = 10.0;
@@ -148,9 +148,9 @@ pub fn inbox_tab_button(
         .flex_none()
         .flex_row()
         .items_center()
-        .gap(px(TAB_GAP))
-        .py(px(TAB_PADDING_BLOCK))
-        .px(px(TAB_PADDING_INLINE))
+        .gap(theme_spacing(TAB_GAP))
+        .py(theme_spacing(TAB_PADDING_BLOCK))
+        .px(theme_spacing(TAB_PADDING_INLINE))
         .rounded(px(TAB_RADIUS))
         .cursor_pointer()
         .when(active, |tab| tab.bg(surface))

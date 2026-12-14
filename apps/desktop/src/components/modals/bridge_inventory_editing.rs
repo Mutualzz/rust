@@ -316,7 +316,7 @@ impl BridgeInventoryModal {
                         t("settings:minecraftBridge.inventoryGive"),
                         small(ButtonProps {
                             disabled: !valid,
-                            ..button::default_props()
+                            ..ButtonProps::default()
                         }),
                     )
                     .on_click(cx.listener(
@@ -352,7 +352,7 @@ impl BridgeInventoryModal {
                 small(ButtonProps {
                     variant: Variant::Soft,
                     disabled: amount == current_amount,
-                    ..button::default_props()
+                    ..ButtonProps::default()
                 }),
             )
             .on_click(cx.listener(move |modal, _event, _window, cx| {
@@ -448,7 +448,7 @@ impl BridgeInventoryModal {
                             },
                             small(ButtonProps {
                                 variant: Variant::Plain,
-                                ..button::default_props()
+                                ..ButtonProps::default()
                             }),
                         )
                         .on_click(cx.listener(
@@ -506,7 +506,7 @@ impl BridgeInventoryModal {
                                 },
                                 small(ButtonProps {
                                     variant: Variant::Plain,
-                                    ..button::default_props()
+                                    ..ButtonProps::default()
                                 }),
                             )
                             .on_click(cx.listener(

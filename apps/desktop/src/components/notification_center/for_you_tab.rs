@@ -9,7 +9,7 @@ use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, IconButton, IconButtonProps, Skeleton, SkeletonLength,
     SkeletonProps, SkeletonVariant, StyledTypography, Tooltip,
 };
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
+use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::friends::{FriendActionHandler, FriendEntry, user_item::user_item};
 use crate::components::icon_button;
@@ -17,16 +17,16 @@ use crate::components::notification_center::inbox_parts::{InboxAction, inbox_emp
 use crate::components::skeletons::skeleton_group::{pick_text_width, skeleton_group};
 use crate::components::user::user_avatar::user_avatar;
 
-const ROW_GAP: f32 = 12.0;
-const ROW_PADDING_BLOCK: f32 = 10.0;
-const ROW_PADDING_INLINE: f32 = 12.0;
+const ROW_GAP: f32 = 3.0;
+const ROW_PADDING_BLOCK: f32 = 2.5;
+const ROW_PADDING_INLINE: f32 = 3.0;
 const ROW_RADIUS: f32 = 8.0;
 const LEADING_SIZE: f32 = 32.0;
 const BUBBLE_ICON_SIZE: f32 = 18.0;
 const NEW_DOT_SIZE: f32 = 8.0;
 const DISMISS_ICON_SIZE: f32 = 12.0;
 const DISMISS_PADDING: f32 = 4.0;
-const SECTION_PADDING_INLINE: f32 = 12.0;
+const SECTION_PADDING_INLINE: f32 = 3.0;
 const SKELETON_COUNT: usize = 5;
 const SKELETON_LINE_FONT_SIZE: f32 = 13.0;
 const SKELETON_TIME_FONT_SIZE: f32 = 11.0;
@@ -68,7 +68,7 @@ fn section_label(text: &str, cx: &App) -> AnyElement {
         .typography(TypographyLevel::LabelXs)
         .text_color(cx.theme().typography.colors.muted)
         .font_weight(FontWeight::BOLD)
-        .px(px(SECTION_PADDING_INLINE))
+        .px(theme_spacing(SECTION_PADDING_INLINE))
         .letter_spacing(gpui::px(0.4))
         .child(text.to_uppercase())
         .into_any_element()
@@ -119,9 +119,9 @@ fn notification_entry(
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(ROW_GAP))
-        .py(px(ROW_PADDING_BLOCK))
-        .px(px(ROW_PADDING_INLINE))
+        .gap(theme_spacing(ROW_GAP))
+        .py(theme_spacing(ROW_PADDING_BLOCK))
+        .px(theme_spacing(ROW_PADDING_INLINE))
         .rounded(px(ROW_RADIUS))
         .hover(move |style| style.bg(surface))
         .when_some(row.on_open, |entry, on_open| {
@@ -301,9 +301,8 @@ pub fn for_you_tab(
                     ButtonProps {
                         size: SizeValue::Size(Size::Sm),
                         variant: Variant::Plain,
-                        color: Color::Primary.into(),
                         disabled: data.loading,
-                        ..ButtonProps::default()
+                        ..crate::components::button::default_props()
                     },
                 )
                 .on_click(move |_event, window, cx| {

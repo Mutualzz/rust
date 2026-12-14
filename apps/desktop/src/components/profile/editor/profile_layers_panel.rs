@@ -9,7 +9,7 @@ use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_protocol::{ProfileBlock, ProfileBlockContent};
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography};
 use mutualzz_ui_core::profile_canvas::{ProfileBlockKind, is_profile_block_only_me};
-use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, with_alpha};
+use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, theme_spacing, with_alpha};
 
 use crate::components::icon_button;
 use crate::components::profile::editor::profile_editor_page::{ProfileEditorState, palette_icon};
@@ -20,9 +20,9 @@ use crate::components::profile::editor::utils::default_block::PALETTE_BLOCKS;
 use crate::components::sortable::{DropAnimation, SortableAxis, SortableList, pointer_capture};
 
 const PREVIEW_LENGTH: usize = 24;
-const ROW_GAP: f32 = 6.0;
-const ROW_PADDING_Y: f32 = 4.0;
-const ROW_PADDING_X: f32 = 6.0;
+const ROW_GAP: f32 = 1.5;
+const ROW_PADDING_Y: f32 = 1.0;
+const ROW_PADDING_X: f32 = 1.5;
 const ROW_RADIUS: f32 = 8.0;
 const SELECTED_ALPHA: u8 = 15;
 const DRAGGING_OPACITY: f32 = 0.6;
@@ -279,9 +279,9 @@ pub fn profile_layers_panel(state: &Entity<ProfileEditorState>, cx: &App) -> Any
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(ROW_GAP))
-                .py(px(ROW_PADDING_Y))
-                .px(px(ROW_PADDING_X))
+                .gap(theme_spacing(ROW_GAP))
+                .py(theme_spacing(ROW_PADDING_Y))
+                .px(theme_spacing(ROW_PADDING_X))
                 .rounded(px(ROW_RADIUS))
                 .cursor_pointer()
                 .user_select_none()

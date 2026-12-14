@@ -251,9 +251,9 @@ pub fn profile_typing_emojis_panel(
         .justify_center()
         .rounded_full()
         .bg(success)
-        .py(px(6.0))
-        .px(px(10.0))
-        .gap(px(if value.is_some() { 4.0 } else { 5.0 }))
+        .py(theme_spacing(1.5))
+        .px(theme_spacing(2.5))
+        .gap(theme_spacing(if value.is_some() { 1.0 } else { 1.25 }))
         .min_h(px(PREVIEW_MIN_HEIGHT))
         .children(typing_trio(
             TypingTrioProps {
@@ -291,8 +291,12 @@ pub fn profile_typing_emojis_panel(
         .map(|index| slot_button(state, index, value.as_ref(), context_space_id.clone(), cx))
         .collect();
     let animations = value.is_some().then(|| {
-        div().flex().flex_row().flex_wrap().gap(px(6.0)).children(
-            TYPING_EMOJI_ANIMATIONS.iter().map(|option| {
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(theme_spacing(1.5))
+            .children(TYPING_EMOJI_ANIMATIONS.iter().map(|option| {
                 let selected = selected_animation == *option;
                 let option_state = state.clone();
                 let option_value = (*option).to_owned();
@@ -325,8 +329,7 @@ pub fn profile_typing_emojis_panel(
                         });
                     });
                 })
-            }),
-        )
+            }))
     });
     let popover = {
         let picker_state = &state.read(cx).typing_emoji_picker;

@@ -11,7 +11,7 @@ use crate::stores::expression_store::{ExpressionLookup, lookup};
 
 const STICKER_RENDER_SIZE: u32 = 256;
 const PLACEHOLDER_OPACITY: f32 = 0.45;
-const PLACEHOLDER_PADDING: f32 = 12.0;
+const PLACEHOLDER_PADDING: f32 = 3.0;
 const PLACEHOLDER_ICON_SIZE: f32 = 28.0;
 const PAPER_ELEVATION: i8 = 1;
 const PAPER_ELEVATION_EMBOSSED: i8 = 5;
@@ -90,7 +90,7 @@ pub fn sticker_block(
             .items_center()
             .justify_center()
             .gap(scale.spacing(0.75))
-            .p(scale.px(PLACEHOLDER_PADDING))
+            .p(scale.spacing(PLACEHOLDER_PADDING))
             .opacity(PLACEHOLDER_OPACITY)
             .text_center()
             .child(

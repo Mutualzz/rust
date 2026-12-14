@@ -16,8 +16,8 @@ const MAX_CHARS: usize = 400;
 const MIN_WIDTH: f32 = 320.0;
 const MAX_WIDTH: f32 = 520.0;
 const VIEWPORT_WIDTH_RATIO: f32 = 0.36;
-const CONTENT_MARGIN_TOP: f32 = 6.0;
-const LINK_MARGIN_TOP: f32 = 8.0;
+const CONTENT_MARGIN_TOP: f32 = 1.5;
+const LINK_MARGIN_TOP: f32 = 2.0;
 
 pub type OpenChannelHandler = Box<dyn Fn(&mut Window, &mut App)>;
 
@@ -88,18 +88,22 @@ pub fn message_toast(
         .map(|author| author.display_name().to_owned())
         .unwrap_or_else(|| t("chat:deletedUser"));
 
-    let link = div().flex().flex_row().mt(px(LINK_MARGIN_TOP)).child(
-        div()
-            .id(("toast-open-channel", id))
-            .cursor_pointer()
-            .text_color(text_colors.accent)
-            .underline()
-            .child(t("chat:toast.openChannel"))
-            .on_click(move |_event, window, cx| {
-                cx.stop_propagation();
-                on_open_channel(window, cx);
-            }),
-    );
+    let link = div()
+        .flex()
+        .flex_row()
+        .mt(theme_spacing(LINK_MARGIN_TOP))
+        .child(
+            div()
+                .id(("toast-open-channel", id))
+                .cursor_pointer()
+                .text_color(text_colors.accent)
+                .underline()
+                .child(t("chat:toast.openChannel"))
+                .on_click(move |_event, window, cx| {
+                    cx.stop_propagation();
+                    on_open_channel(window, cx);
+                }),
+        );
 
     let body = match toast_text(&notification.content) {
         None => div()
@@ -107,7 +111,7 @@ pub fn message_toast(
             .flex_col()
             .child(
                 div()
-                    .mt(px(CONTENT_MARGIN_TOP))
+                    .mt(theme_spacing(CONTENT_MARGIN_TOP))
                     .typography(TypographyLevel::BodySm)
                     .text_color(text_colors.muted)
                     .child(t("chat:toast.onlyMentioned")),
@@ -141,7 +145,7 @@ pub fn message_toast(
             div()
                 .flex()
                 .flex_col()
-                .mt(px(CONTENT_MARGIN_TOP))
+                .mt(theme_spacing(CONTENT_MARGIN_TOP))
                 .child(div().max_w_full().child(markdown))
                 .child(link)
         }

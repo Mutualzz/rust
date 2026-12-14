@@ -24,8 +24,8 @@ pub type DeleteHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 const ROW_HEIGHT: f32 = 40.0;
 const ROW_RADIUS: f32 = 6.0;
 const ROW_FONT_SIZE: f32 = 14.0;
-const ROW_PADDING_LEFT: f32 = 16.0;
-const ROW_PADDING_RIGHT: f32 = 12.0;
+const ROW_PADDING_LEFT: f32 = 4.0;
+const ROW_PADDING_RIGHT: f32 = 3.0;
 const ROW_DELETE_PADDING_RIGHT: f32 = 40.0;
 const ROW_BORDER_ALPHA: f32 = 0.16;
 const ACCENT_WIDTH: f32 = 5.0;
@@ -34,8 +34,8 @@ const RING_WIDTH: f32 = 2.0;
 const RING_OFFSET: f32 = 1.0;
 const DELETE_RIGHT: f32 = 6.0;
 const COLUMN_MIN_WIDTH: f32 = 190.0;
-pub const GRID_GAP: f32 = 10.0;
-const LIST_PADDING: f32 = 4.0;
+pub const GRID_GAP: f32 = 2.5;
+const LIST_PADDING: f32 = 1.0;
 const SEARCH_MIN_WIDTH: f32 = 180.0;
 const BASE_THEME_IDS: [&str; 2] = ["baseDark", "baseLight"];
 const DETAIL_MAX_WIDTH: f32 = 0.5;
@@ -252,9 +252,9 @@ pub fn theme_row(
     let on_select = Rc::new(on_select);
     let key_select = on_select.clone();
     let padding_right = if delete.is_some() {
-        ROW_DELETE_PADDING_RIGHT
+        px(ROW_DELETE_PADDING_RIGHT)
     } else {
-        ROW_PADDING_RIGHT
+        theme_spacing(ROW_PADDING_RIGHT)
     };
     let button_row = surface(
         div()
@@ -262,11 +262,11 @@ pub fn theme_row(
             .flex_row()
             .items_center()
             .relative()
-            .gap(px(8.0))
+            .gap(theme_spacing(2.0))
             .w_full()
             .h(px(ROW_HEIGHT))
-            .pl(px(ROW_PADDING_LEFT))
-            .pr(px(padding_right))
+            .pl(theme_spacing(ROW_PADDING_LEFT))
+            .pr(padding_right)
             .overflow_hidden()
             .border_1()
             .border_color(app_text.opacity(ROW_BORDER_ALPHA))
@@ -444,14 +444,15 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
         |_window, _cx| ThemeListState::default(),
     );
     let query_is_empty = state.read(cx).search.trim().is_empty();
-    let inner_width = width - LIST_PADDING * 2.0;
+    let grid_gap = f32::from(theme_spacing(GRID_GAP));
+    let inner_width = width - f32::from(theme_spacing(LIST_PADDING)) * 2.0;
     let columns =
-        (((inner_width + GRID_GAP) / (COLUMN_MIN_WIDTH + GRID_GAP)).floor() as u16).max(1);
+        (((inner_width + grid_gap) / (COLUMN_MIN_WIDTH + grid_gap)).floor() as u16).max(1);
     let grid = |rows: Vec<AnyElement>| {
         div()
             .grid()
             .grid_cols(columns)
-            .gap(px(GRID_GAP))
+            .gap(theme_spacing(GRID_GAP))
             .children(rows)
             .into_any_element()
     };
@@ -612,7 +613,7 @@ fn theme_list(props: ThemeListProps, window: &mut Window, cx: &mut App) -> AnyEl
                 .w_full()
                 .max_w(relative(1.0))
                 .gap(theme_spacing(5.0))
-                .p(px(LIST_PADDING))
+                .p(theme_spacing(LIST_PADDING))
                 .when_some(max_height, |list, max_height| {
                     list.max_h(px(max_height)).overflow_y_scroll()
                 })

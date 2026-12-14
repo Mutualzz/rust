@@ -38,9 +38,9 @@ use crate::stores::query_client;
 
 const COMPOSE: &str = "new";
 const BODY_ROWS: usize = 10;
-const PANE_PADDING: f32 = 20.0;
-const GRID_GAP: f32 = 24.0;
-const NEW_BUTTON_MARGIN: f32 = 8.0;
+const PANE_PADDING: f32 = 5.0;
+const GRID_GAP: f32 = 6.0;
+const NEW_BUTTON_MARGIN: f32 = 2.0;
 const CARD_MAX_WIDTH: f32 = 600.0;
 const CARD_RADIUS: f32 = 20.0;
 const CARD_ELEVATION: i8 = 3;
@@ -292,7 +292,7 @@ impl StaffChangelogs {
             .flex()
             .flex_col()
             .flex_none()
-            .mb(px(NEW_BUTTON_MARGIN))
+            .mb(theme_spacing(NEW_BUTTON_MARGIN))
             .child(
                 Button::new(
                     "staff-changelog-new",
@@ -608,13 +608,13 @@ impl StaffChangelogs {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .p(px(PANE_PADDING))
+            .p(theme_spacing(PANE_PADDING))
             .child(
                 div()
                     .flex()
                     .w_full()
                     .items_start()
-                    .gap(px(GRID_GAP))
+                    .gap(theme_spacing(GRID_GAP))
                     .map(|grid| {
                         if breakpoint >= Breakpoint::Lg {
                             grid.flex_row()
@@ -697,7 +697,7 @@ impl StaffChangelogs {
                     .min_h_0()
                     .overflow_y_scroll()
                     .items_center()
-                    .p(px(PANE_PADDING))
+                    .p(theme_spacing(PANE_PADDING))
                     .child(self.card(cx).child(detail)),
             )
             .into_any_element()

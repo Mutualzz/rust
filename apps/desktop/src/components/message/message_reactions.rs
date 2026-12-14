@@ -176,9 +176,6 @@ pub fn message_reactions(
     client_state: &Entity<ClientState>,
     cx: &App,
 ) -> impl IntoElement {
-    let colors = cx.theme().colors;
-    let text_colors = cx.theme().typography.colors;
-    let surface = colors.surface.solid();
     let state = client_state.read(cx);
     let space_id = state
         .channels
@@ -192,105 +189,142 @@ pub fn message_reactions(
         .gap(theme_spacing(0.75))
         .mt(theme_spacing(1.5))
         .children(reactions.iter().map(|reaction| {
-            let active = reaction.me;
-            let emoji = reaction.emoji.clone();
-            let on_toggle = on_toggle.clone();
-            let hover_background = if active {
-                with_alpha(colors.primary, ACTIVE_HOVER_ALPHA)
-            } else {
-                with_alpha(colors.neutral, IDLE_HOVER_ALPHA)
-            };
-            let element_id = format!("reaction-{message_id}-{}", reaction_key(&reaction.emoji));
-            let users_key = reaction_users_key(message_id, &reaction.emoji);
-            let names = query_client::data::<ReactionUsers>(&users_key, cx).map(|loaded| {
-                loaded
-                    .users
-                    .iter()
-                    .map(|user| {
-                        space_id
-                            .and_then(|space_id| state.known_member_nickname(space_id, &user.id))
-                            .unwrap_or(user.display_name())
-                            .to_owned()
-                    })
-                    .collect::<Vec<_>>()
-            });
-            let load_rest = rest.clone();
-            let load_channel_id = channel_id.to_owned();
-            let load_message_id = message_id.to_owned();
-            let load_emoji = reaction.emoji.clone();
-            let count = reaction.count;
-
-            Tooltip::new(
-                SharedString::from(format!("{element_id}-tooltip")),
-                TooltipProps {
-                    typography_level: TypographyLevel::BodySm,
-                    ..crate::components::tooltip::props("")
+            message_reaction_pill(
+                ReactionPillContext {
+                    channel_id,
+                    message_id,
+                    space_id,
+                    on_toggle: on_toggle.clone(),
                 },
-            )
-            .content(reaction_tooltip_content(&element_id, reaction, names, rest))
-            .on_open_change(move |open, cx| {
-                if open {
-                    load_reaction_users(
-                        &users_key,
-                        &load_rest,
-                        &load_channel_id,
-                        &load_message_id,
-                        &load_emoji,
-                        count,
-                        cx,
-                    );
-                }
-            })
-            .child(
-                div()
-                    .id(SharedString::from(element_id))
-                    .role(gpui::accesskit::Role::Button)
-                    .aria_label(t_args(
-                        "chat:a11y.toggleReaction",
-                        &[("value", &reaction.count)],
-                    ))
-                    .transition_properties(
-                        &[
-                            gpui::TransitionProperty::Background,
-                            gpui::TransitionProperty::BorderColor,
-                        ],
-                        std::time::Duration::from_millis(120),
-                        gpui::css_ease,
-                    )
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(theme_spacing(PILL_GAP))
-                    .h(px(PILL_HEIGHT))
-                    .px(theme_spacing(PILL_PADDING_INLINE))
-                    .rounded(px(PILL_RADIUS))
-                    .border_1()
-                    .border_color(if active {
-                        colors.primary
-                    } else {
-                        with_alpha(colors.neutral, IDLE_BORDER_ALPHA)
-                    })
-                    .bg(if active {
-                        with_alpha(colors.primary, ACTIVE_BACKGROUND_ALPHA)
-                    } else {
-                        with_alpha(surface, IDLE_BACKGROUND_ALPHA)
-                    })
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(hover_background))
-                    .child(message_reaction_emoji(&reaction.emoji, EMOJI_SIZE, rest))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(if active {
-                                text_colors.primary
-                            } else {
-                                text_colors.muted
-                            })
-                            .child(reaction.count.to_string()),
-                    )
-                    .on_click(move |_event, window, cx| on_toggle(emoji.clone(), window, cx)),
+                reaction,
+                rest,
+                state,
+                cx,
             )
         }))
+}
+
+pub struct ReactionPillContext<'context> {
+    pub channel_id: &'context str,
+    pub message_id: &'context str,
+    pub space_id: Option<&'context str>,
+    pub on_toggle: ReactionToggleHandler,
+}
+
+pub fn message_reaction_pill(
+    context: ReactionPillContext,
+    reaction: &MessageReaction,
+    rest: &RestClient,
+    state: &ClientState,
+    cx: &App,
+) -> AnyElement {
+    let ReactionPillContext {
+        channel_id,
+        message_id,
+        space_id,
+        on_toggle,
+    } = context;
+    let colors = cx.theme().colors;
+    let text_colors = cx.theme().typography.colors;
+    let surface = colors.surface.solid();
+    let active = reaction.me;
+    let emoji = reaction.emoji.clone();
+    let hover_background = if active {
+        with_alpha(colors.primary, ACTIVE_HOVER_ALPHA)
+    } else {
+        with_alpha(colors.neutral, IDLE_HOVER_ALPHA)
+    };
+    let element_id = format!("reaction-{message_id}-{}", reaction_key(&reaction.emoji));
+    let users_key = reaction_users_key(message_id, &reaction.emoji);
+    let names = query_client::data::<ReactionUsers>(&users_key, cx).map(|loaded| {
+        loaded
+            .users
+            .iter()
+            .map(|user| {
+                space_id
+                    .and_then(|space_id| state.known_member_nickname(space_id, &user.id))
+                    .unwrap_or(user.display_name())
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    });
+    let load_rest = rest.clone();
+    let load_channel_id = channel_id.to_owned();
+    let load_message_id = message_id.to_owned();
+    let load_emoji = reaction.emoji.clone();
+    let count = reaction.count;
+
+    Tooltip::new(
+        SharedString::from(format!("{element_id}-tooltip")),
+        TooltipProps {
+            typography_level: TypographyLevel::BodySm,
+            ..crate::components::tooltip::props("")
+        },
+    )
+    .content(reaction_tooltip_content(&element_id, reaction, names, rest))
+    .on_open_change(move |open, cx| {
+        if open {
+            load_reaction_users(
+                &users_key,
+                &load_rest,
+                &load_channel_id,
+                &load_message_id,
+                &load_emoji,
+                count,
+                cx,
+            );
+        }
+    })
+    .child(
+        div()
+            .id(SharedString::from(element_id))
+            .role(gpui::accesskit::Role::Button)
+            .aria_label(t_args(
+                "chat:a11y.toggleReaction",
+                &[("value", &reaction.count)],
+            ))
+            .transition_properties(
+                &[
+                    gpui::TransitionProperty::Background,
+                    gpui::TransitionProperty::BorderColor,
+                ],
+                std::time::Duration::from_millis(120),
+                gpui::css_ease,
+            )
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(PILL_GAP))
+            .h(px(PILL_HEIGHT))
+            .px(theme_spacing(PILL_PADDING_INLINE))
+            .rounded(px(PILL_RADIUS))
+            .border_1()
+            .border_color(if active {
+                colors.primary
+            } else {
+                with_alpha(colors.neutral, IDLE_BORDER_ALPHA)
+            })
+            .bg(if active {
+                with_alpha(colors.primary, ACTIVE_BACKGROUND_ALPHA)
+            } else {
+                with_alpha(surface, IDLE_BACKGROUND_ALPHA)
+            })
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover_background))
+            .child(message_reaction_emoji(&reaction.emoji, EMOJI_SIZE, rest))
+            .child(
+                div()
+                    .typography(TypographyLevel::BodyXs)
+                    .text_color(if active {
+                        text_colors.primary
+                    } else {
+                        text_colors.muted
+                    })
+                    .child(reaction.count.to_string()),
+            )
+            .on_click(move |_event, window, cx| on_toggle(emoji.clone(), window, cx)),
+    )
+    .into_any_element()
 }
 
 #[cfg(test)]

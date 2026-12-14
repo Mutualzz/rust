@@ -47,7 +47,7 @@ const LAYOUTS: [(&str, &str); 6] = [
         "settings:profile.inspector.gallery.layouts.slideshow",
     ),
 ];
-const GRID_GAP: f32 = 6.0;
+const GRID_GAP: f32 = 1.5;
 const LAYOUT_COLUMNS: usize = 3;
 const THUMBNAIL_COLUMNS: usize = 4;
 const THUMBNAIL_RADIUS: f32 = 6.0;
@@ -233,7 +233,7 @@ fn grid(columns: usize, items: Vec<AnyElement>) -> AnyElement {
             div()
                 .flex()
                 .flex_row()
-                .gap(px(GRID_GAP))
+                .gap(theme_spacing(GRID_GAP))
                 .children(
                     row.into_iter()
                         .map(|item| div().flex_1().min_w_0().child(item)),
@@ -244,7 +244,7 @@ fn grid(columns: usize, items: Vec<AnyElement>) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(GRID_GAP))
+        .gap(theme_spacing(GRID_GAP))
         .children(rows)
         .into_any_element()
 }

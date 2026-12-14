@@ -139,7 +139,7 @@ fn shortcut_row(id: ShortcutId, cx: &App) -> AnyElement {
                             ButtonProps {
                                 size: SizeValue::Size(Size::Sm),
                                 variant: Variant::Plain,
-                                ..ButtonProps::default()
+                                ..crate::components::button::default_props()
                             },
                         )
                         .on_click(move |_event, window, cx| {
@@ -177,7 +177,7 @@ pub fn app_keybinds_settings(cx: &App) -> AnyElement {
                     ButtonProps {
                         size: SizeValue::Size(Size::Sm),
                         variant: Variant::Outlined,
-                        ..ButtonProps::default()
+                        ..crate::components::button::default_props()
                     },
                 )
                 .on_click(|_event, window, cx| {
