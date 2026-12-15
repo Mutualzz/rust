@@ -65,16 +65,16 @@ pub fn best_popover_placement(
     viewport: gpui::Size<Pixels>,
 ) -> PopoverPlacement {
     let offset = px(POPOVER_OFFSET);
-    if viewport.height - trigger.bottom() >= content.height + offset {
-        PopoverPlacement::Bottom
-    } else if trigger.top() >= content.height + offset {
+    if trigger.top() >= content.height + offset {
         PopoverPlacement::Top
+    } else if viewport.height - trigger.bottom() >= content.height + offset {
+        PopoverPlacement::Bottom
     } else if viewport.width - trigger.right() >= content.width + offset {
         PopoverPlacement::Right
     } else if trigger.left() >= content.width + offset {
         PopoverPlacement::Left
     } else {
-        PopoverPlacement::Bottom
+        PopoverPlacement::Top
     }
 }
 
@@ -239,7 +239,7 @@ impl RenderOnce for Popover {
                         best_popover_placement(anchor_bounds, size, window.viewport_size()),
                         true,
                     ),
-                    (None, None) => (PopoverPlacement::Bottom, false),
+                    (None, None) => (PopoverPlacement::Top, false),
                 };
                 if !measured {
                     window.request_animation_frame();
@@ -358,16 +358,16 @@ mod tests {
     }
 
     #[test]
-    fn prefers_below_then_above_then_the_sides() {
+    fn prefers_above_then_below_then_the_sides() {
         let viewport = size(px(800.0), px(600.0));
         let content = size(px(200.0), px(100.0));
         assert_eq!(
-            best_popover_placement(trigger_at(300.0, 100.0), content, viewport),
-            PopoverPlacement::Bottom
-        );
-        assert_eq!(
             best_popover_placement(trigger_at(300.0, 500.0), content, viewport),
             PopoverPlacement::Top
+        );
+        assert_eq!(
+            best_popover_placement(trigger_at(300.0, 50.0), content, viewport),
+            PopoverPlacement::Bottom
         );
         let tall = size(px(200.0), px(560.0));
         assert_eq!(
@@ -381,12 +381,12 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_below_when_nothing_fits() {
+    fn falls_back_to_above_when_nothing_fits() {
         let viewport = size(px(300.0), px(300.0));
         let huge = size(px(400.0), px(400.0));
         assert_eq!(
             best_popover_placement(trigger_at(100.0, 100.0), huge, viewport),
-            PopoverPlacement::Bottom
+            PopoverPlacement::Top
         );
     }
 
