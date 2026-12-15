@@ -16,6 +16,7 @@ use super::BlockFrame;
 pub struct RotatedLayer {
     pub url: Option<String>,
     pub cover: bool,
+    pub crop: mutualzz_client::profile::image::ProfileImageCrop,
     pub background: Option<Hsla>,
     pub degrees: f32,
 }
@@ -61,7 +62,7 @@ fn render_all_frames(renderer: &RotatedBlockRenderer, source: &RenderImage) -> O
     Some(RenderImage::new(frames))
 }
 
-fn current_frame(image: &RenderImage, elapsed: Duration) -> usize {
+pub(super) fn current_frame(image: &RenderImage, elapsed: Duration) -> usize {
     let delays: Vec<Duration> = (0..image.frame_count())
         .map(|frame_index| Duration::from(image.delay(frame_index)))
         .collect();
@@ -172,6 +173,7 @@ fn cached_rotation(
         box_width,
         box_height,
         cover: layer.cover,
+        crop: layer.crop,
         background: layer.background.map(rgba),
         radius: f32::from(frame.radius()) * scale,
         border,
@@ -182,6 +184,11 @@ fn cached_rotation(
     (
         layer.url.as_deref(),
         input.cover,
+        (
+            input.crop.focus_x.to_bits(),
+            input.crop.focus_y.to_bits(),
+            input.crop.zoom.to_bits(),
+        ),
         input.background,
         input.degrees.to_bits(),
         box_width.to_bits(),

@@ -210,6 +210,10 @@ pub struct ProfileEditorState {
     pub(crate) gallery_sortable: crate::components::sortable::SortableList,
     pub(crate) badges_sortable: crate::components::sortable::SortableList,
     pub(crate) gallery_url_draft: String,
+    pub(crate) spotify_link_draft: String,
+    pub(crate) block_panel_collapsed: bool,
+    pub(crate) image_crop_pan:
+        Option<crate::components::profile::editor::profile_image_crop_inspector::ImageCropPan>,
     pub(crate) music_search:
         crate::components::profile::editor::profile_block_music_picker::MusicSearch,
     pub(crate) page_music_search:
@@ -272,6 +276,9 @@ impl ProfileEditorState {
             patch_messages: None,
             picker_modal: None,
             uploading_block_asset: None,
+            spotify_link_draft: String::new(),
+            block_panel_collapsed: false,
+            image_crop_pan: None,
             music_search: Default::default(),
             page_music_search: Default::default(),
             gallery_sortable:
@@ -1638,10 +1645,77 @@ fn rail(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+type PanelAction = Rc<dyn Fn(&mut Window, &mut App)>;
+
 fn side_panel(
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
+    content: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    collapsible_side_panel(title, description, on_close, None, content, cx)
+}
+
+fn panel_header_button(
+    id: SharedString,
+    tooltip: &str,
+    icon: IconName,
+    on_click: PanelAction,
+    cx: &App,
+) -> AnyElement {
+    mutualzz_ui::Tooltip::new(
+        SharedString::from(format!("{id}-tooltip")),
+        crate::components::tooltip::props(tooltip),
+    )
+    .child(
+        IconButton::new(
+            id,
+            Icon::new(icon),
+            IconButtonProps {
+                size: SizeValue::Size(ControlSize::Sm),
+                ..icon_button::default_props(cx)
+            },
+        )
+        .on_click(move |_event, window, cx| on_click(window, cx)),
+    )
+    .into_any_element()
+}
+
+fn collapsed_side_panel(on_expand: PanelAction, cx: &App) -> AnyElement {
+    panel_paper(cx)
+        .rounded(px(PANEL_RADIUS))
+        .p(mutualzz_ui_core::theme_spacing(0.5))
+        .child(
+            mutualzz_ui::Tooltip::new(
+                "profile-editor-panel-expand-tooltip",
+                mutualzz_ui::TooltipProps {
+                    placement: mutualzz_ui::TooltipPlacement::Left,
+                    ..crate::components::tooltip::props(t(
+                        "settings:profile.inspector.rail.expandPanel",
+                    ))
+                },
+            )
+            .child(
+                IconButton::new(
+                    "profile-editor-panel-expand",
+                    Icon::new(IconName::CaretLeft),
+                    IconButtonProps {
+                        size: SizeValue::Size(ControlSize::Sm),
+                        ..icon_button::default_props(cx)
+                    },
+                )
+                .on_click(move |_event, window, cx| on_expand(window, cx)),
+            ),
+        )
+        .into_any_element()
+}
+
+fn collapsible_side_panel(
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+    on_collapse: Option<PanelAction>,
     content: AnyElement,
     cx: &App,
 ) -> AnyElement {
@@ -1691,17 +1765,22 @@ fn side_panel(
                                 .child(description),
                         ),
                 )
-                .child(
-                    IconButton::new(
-                        SharedString::from(format!("profile-editor-panel-close-{title}")),
-                        Icon::new(IconName::X),
-                        IconButtonProps {
-                            size: SizeValue::Size(ControlSize::Sm),
-                            ..icon_button::default_props(cx)
-                        },
+                .children(on_collapse.map(|on_collapse| {
+                    panel_header_button(
+                        SharedString::from(format!("profile-editor-panel-collapse-{title}")),
+                        &t("settings:profile.inspector.rail.collapsePanel"),
+                        IconName::CaretRight,
+                        on_collapse,
+                        cx,
                     )
-                    .on_click(move |_event, window, cx| on_close(window, cx)),
-                ),
+                }))
+                .child(panel_header_button(
+                    SharedString::from(format!("profile-editor-panel-close-{title}")),
+                    &t("common:close"),
+                    IconName::X,
+                    Rc::new(on_close),
+                    cx,
+                )),
         )
         .child(content)
         .into_any_element()
@@ -2047,24 +2126,48 @@ pub fn profile_editor_page(
             t("settings:profile.inspector.rail.blockHint")
         };
         let deselect_state = state.clone();
+        let manipulating = state.read(cx).is_manipulating_block();
+        let collapsed = state.read(cx).block_panel_collapsed;
+        let collapse_state = state.clone();
+        let set_collapsed = move |collapsed: bool| -> PanelAction {
+            let collapse_state = collapse_state.clone();
+            Rc::new(move |_window: &mut Window, cx: &mut App| {
+                collapse_state.update(cx, |state, cx| {
+                    state.block_panel_collapsed = collapsed;
+                    cx.notify();
+                });
+            })
+        };
         div()
+            .id("profile-editor-block-panel")
             .absolute()
             .top(px(8.0))
             .right(px(8.0))
             .bottom(px(8.0))
-            .occlude()
-            .child(side_panel(
-                title,
-                description,
-                move |_window, cx| {
-                    deselect_state.update(cx, |state, cx| {
-                        state.selected_block_ids.clear();
-                        cx.notify();
-                    });
-                },
-                profile_block_inspector(&state, cx),
-                cx,
-            ))
+            .opacity(if manipulating { 0.0 } else { 1.0 })
+            .transition_properties(
+                &[gpui::TransitionProperty::Opacity],
+                mutualzz_ui::QUICK_TRANSITION,
+                gpui::css_ease,
+            )
+            .when(!manipulating, |panel| panel.occlude())
+            .child(if collapsed {
+                collapsed_side_panel(set_collapsed(false), cx)
+            } else {
+                collapsible_side_panel(
+                    title,
+                    description,
+                    move |_window, cx| {
+                        deselect_state.update(cx, |state, cx| {
+                            state.selected_block_ids.clear();
+                            cx.notify();
+                        });
+                    },
+                    Some(set_collapsed(true)),
+                    profile_block_inspector(&state, cx),
+                    cx,
+                )
+            })
     });
     if crate::nothing_focused(window, cx) {
         window.focus(&focus_handle, cx);

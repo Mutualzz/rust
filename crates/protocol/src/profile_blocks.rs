@@ -64,6 +64,12 @@ pub enum ProfileBlockContent {
         src: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_fit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus_x: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus_y: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zoom: Option<f64>,
     },
     Music {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +86,8 @@ pub enum ProfileBlockContent {
         track: Option<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         youtube_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spotify_url: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         audio_hash: Option<String>,
     },

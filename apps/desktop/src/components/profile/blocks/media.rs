@@ -1,10 +1,13 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{
-    App, ElementId, ImageSource, ObjectFit, Refineable, RenderImage, SharedString, StyleRefinement,
-    Window, div, img, prelude::*,
+    App, Bounds, Corners, ElementId, ImageSource, ObjectFit, Pixels, Refineable, RenderImage,
+    SharedString, StyleRefinement, Window, canvas, div, img, point, prelude::*, px, size,
 };
-use mutualzz_client::profile::image::is_profile_image_video_url;
+use mutualzz_client::profile::image::{
+    ProfileImageCrop, is_profile_image_video_url, profile_image_media_rect,
+};
 
 use crate::components::voice::video_view::{bgra_image, queue_dropped_image};
 use crate::utils::looping_video::LoopingVideo;
@@ -40,6 +43,7 @@ pub struct ProfileMedia {
     id: ElementId,
     url: SharedString,
     object_fit: ObjectFit,
+    crop: Option<(ProfileImageCrop, Pixels)>,
     style: StyleRefinement,
 }
 
@@ -49,8 +53,14 @@ impl ProfileMedia {
             id: id.into(),
             url: url.into(),
             object_fit: ObjectFit::Cover,
+            crop: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    pub fn crop(mut self, crop: ProfileImageCrop, radius: Pixels) -> Self {
+        self.crop = (!crop.is_default()).then_some((crop, radius));
+        self
     }
 
     pub fn object_fit(mut self, object_fit: ObjectFit) -> Self {
@@ -96,8 +106,93 @@ fn current_video_frame(
     state.read(cx).image.clone()
 }
 
+fn loaded_image(url: &SharedString, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+    let resource = gpui::Resource::Uri(gpui::SharedUri::from(url.to_string()));
+    window
+        .use_asset::<gpui::ImgResourceLoader>(&resource, cx)?
+        .ok()
+}
+
+pub fn profile_media_image(
+    id: impl Into<ElementId>,
+    url: &SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
+    if is_profile_image_video_url(url) {
+        current_video_frame(id.into(), url, window, cx)
+    } else {
+        loaded_image(url, window, cx)
+    }
+}
+
+fn cropped_media(
+    media: ProfileMedia,
+    crop: ProfileImageCrop,
+    radius: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    let image = profile_media_image(media.id.clone(), &media.url, window, cx);
+    let started_at = *window
+        .use_keyed_state((media.id.clone(), "crop-started"), cx, |_window, _cx| {
+            Instant::now()
+        })
+        .read(cx);
+    let mut container = div();
+    container.style().refine(&media.style);
+    let Some(image) = image else {
+        return container.into_any_element();
+    };
+    let animated = image.frame_count() > 1 && window.is_window_active() && !cx.reduce_motion();
+    container
+        .child(
+            canvas(
+                |_bounds, _window, _cx| {},
+                move |bounds: Bounds<Pixels>, _state, window, _cx| {
+                    let frame_index = if animated {
+                        window.request_animation_frame();
+                        super::rotated_layer::current_frame(&image, started_at.elapsed())
+                    } else {
+                        0
+                    };
+                    let natural = image.size(frame_index);
+                    let rect = profile_image_media_rect(
+                        (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+                        (natural.width.0 as f32, natural.height.0 as f32),
+                        true,
+                        crop,
+                    );
+                    let image_bounds = Bounds::new(
+                        point(
+                            bounds.origin.x + px(rect.left),
+                            bounds.origin.y + px(rect.top),
+                        ),
+                        size(px(rect.width), px(rect.height)),
+                    );
+                    let _ = window.paint_image(
+                        bounds,
+                        image_bounds,
+                        Corners::all(radius),
+                        image.clone(),
+                        frame_index,
+                        false,
+                    );
+                },
+            )
+            .size_full(),
+        )
+        .into_any_element()
+}
+
 impl RenderOnce for ProfileMedia {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if let Some((crop, radius)) = self
+            .crop
+            .filter(|_| matches!(self.object_fit, ObjectFit::Cover))
+        {
+            return cropped_media(self, crop, radius, window, cx);
+        }
         let source = if is_profile_image_video_url(&self.url) {
             match current_video_frame(self.id, &self.url, window, cx) {
                 Some(frame) => ImageSource::Render(frame),

@@ -45,6 +45,7 @@ pub fn sticker_block(
                 RotatedLayer {
                     url: Some(url),
                     cover: false,
+                    crop: Default::default(),
                     background,
                     degrees,
                 },

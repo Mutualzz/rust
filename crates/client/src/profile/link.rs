@@ -19,6 +19,7 @@ pub enum ProfileLinkKind {
     Tiktok,
     Linkedin,
     Reddit,
+    Linktree,
     Website,
 }
 
@@ -59,9 +60,10 @@ pub struct ResolvedProfileUrl {
     pub hostname: String,
     pub embed_url: Option<String>,
     pub embed_provider: Option<ProfileEmbedProvider>,
+    pub resource_id: Option<String>,
 }
 
-const GENERIC_LABELS: [&str; 19] = [
+const GENERIC_LABELS: [&str; 20] = [
     "",
     "my link",
     "new link",
@@ -81,6 +83,7 @@ const GENERIC_LABELS: [&str; 19] = [
     "tiktok",
     "linkedin",
     "reddit",
+    "linktree",
 ];
 
 const TWITCH_PARENT: &str = "localhost";
@@ -101,6 +104,7 @@ pub fn platform_color(kind: ProfileLinkKind) -> &'static str {
         ProfileLinkKind::Tiktok => "#EE1D52",
         ProfileLinkKind::Linkedin => "#0A66C2",
         ProfileLinkKind::Reddit => "#FF4500",
+        ProfileLinkKind::Linktree => "#43E55E",
         ProfileLinkKind::Website => "#6366F1",
     }
 }
@@ -119,8 +123,11 @@ static YOUTUBE_USER: LazyLock<Regex> = LazyLock::new(|| regex(r"^/user/([a-zA-Z0
 static TWITCH_VIDEO: LazyLock<Regex> = LazyLock::new(|| regex(r"^/videos/(\d+)"));
 static TWITCH_CLIP: LazyLock<Regex> = LazyLock::new(|| regex(r"^/clip/([\w-]+)"));
 static TWITCH_CHANNEL: LazyLock<Regex> = LazyLock::new(|| regex(r"^/([a-zA-Z0-9_]+)$"));
-static SPOTIFY_RESOURCE: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^/(track|album|playlist|artist|episode|show)/([a-zA-Z0-9]+)"));
+static SPOTIFY_RESOURCE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?i)^(?:/intl-[a-z]{2}(?:-[a-z]{2,4})?)?/(track|album|playlist|artist|episode|show)/([a-zA-Z0-9]+)",
+    )
+});
 static SOUNDCLOUD_SET: LazyLock<Regex> = LazyLock::new(|| regex(r"^/[\w-]+/sets/"));
 static SOUNDCLOUD_TRACK: LazyLock<Regex> = LazyLock::new(|| regex(r"^/[\w-]+/[\w-]+"));
 static SOUNDCLOUD_PROFILE: LazyLock<Regex> = LazyLock::new(|| regex(r"^/([\w-]+)$"));
@@ -208,6 +215,7 @@ fn build(
         hostname: hostname.to_owned(),
         embed_url,
         embed_provider,
+        resource_id: None,
     }
 }
 
@@ -363,23 +371,51 @@ fn parse_spotify(host: &str, path: &str) -> Option<ResolvedProfileUrl> {
             None,
         ));
     };
-    let resource = &captures[1];
+    let resource = captures[1].to_lowercase();
     let id = captures[2].to_owned();
-    let (label, resource_type) = match resource {
+    let (label, resource_type) = match resource.as_str() {
         "track" | "episode" => ("Spotify Track", Track),
         "album" | "show" => ("Spotify Album", Album),
         "playlist" => ("Spotify Playlist", Playlist),
         _ => ("Spotify Artist", Artist),
     };
     let embed = format!("https://open.spotify.com/embed/{resource}/{id}");
-    Some(build(
-        ProfileLinkKind::Spotify,
-        resource_type,
-        label,
-        host,
-        Some(id),
-        Some((ProfileEmbedProvider::Spotify, embed)),
-    ))
+    Some(ResolvedProfileUrl {
+        resource_id: Some(id),
+        ..build(
+            ProfileLinkKind::Spotify,
+            resource_type,
+            label,
+            host,
+            None,
+            Some((ProfileEmbedProvider::Spotify, embed)),
+        )
+    })
+}
+
+fn parse_linktree(host: &str, path: &str) -> Option<ResolvedProfileUrl> {
+    use ProfileUrlResourceType::{Page, Profile};
+    if host != "linktr.ee" {
+        return None;
+    }
+    match parts(path).first() {
+        Some(handle) => Some(build(
+            ProfileLinkKind::Linktree,
+            Profile,
+            "Linktree",
+            host,
+            Some(format!("@{handle}")),
+            None,
+        )),
+        None => Some(build(
+            ProfileLinkKind::Linktree,
+            Page,
+            "Linktree",
+            host,
+            None,
+            None,
+        )),
+    }
 }
 
 fn soundcloud_embed(href: &str) -> String {
@@ -760,6 +796,7 @@ pub fn resolve_profile_url(url: &str) -> Option<ResolvedProfileUrl> {
         .or_else(|| parse_tiktok(&host, &path))
         .or_else(|| parse_linkedin(&host, &path))
         .or_else(|| parse_reddit(&host, &path))
+        .or_else(|| parse_linktree(&host, &path))
         .or_else(|| {
             let first = host
                 .split('.')
@@ -786,6 +823,28 @@ pub fn format_profile_url_label(resolved: &ResolvedProfileUrl) -> String {
 
 pub fn is_generic_link_label(label: &str) -> bool {
     GENERIC_LABELS.contains(&label.trim().to_lowercase().as_str())
+}
+
+pub fn is_auto_profile_link_label(label: &str, resolved: &ResolvedProfileUrl) -> bool {
+    if is_generic_link_label(label) {
+        return true;
+    }
+    let normalized = label.trim().to_lowercase();
+    if normalized == resolved.label.to_lowercase()
+        || normalized == format_profile_url_label(resolved).to_lowercase()
+    {
+        return true;
+    }
+    resolved
+        .resource_id
+        .as_ref()
+        .is_some_and(|id| normalized == format!("{} \u{b7} {id}", resolved.label).to_lowercase())
+}
+
+pub fn needs_profile_link_title(label: &str, resolved: &ResolvedProfileUrl) -> bool {
+    resolved.kind == ProfileLinkKind::Spotify
+        && resolved.resource_id.is_some()
+        && is_auto_profile_link_label(label, resolved)
 }
 
 pub fn should_auto_update_link_label(current_label: &str, previous_url: Option<&str>) -> bool {
@@ -816,6 +875,7 @@ pub fn profile_link_kind_label(kind: ProfileLinkKind) -> &'static str {
         ProfileLinkKind::Tiktok => "TikTok",
         ProfileLinkKind::Linkedin => "LinkedIn",
         ProfileLinkKind::Reddit => "Reddit",
+        ProfileLinkKind::Linktree => "Linktree",
         ProfileLinkKind::Website => "Website",
     }
 }
@@ -848,7 +908,15 @@ mod tests {
         );
         assert_eq!(
             label("https://open.spotify.com/track/abc123"),
-            "Spotify Track \u{b7} abc123"
+            "Spotify Track"
+        );
+        assert_eq!(
+            label("https://open.spotify.com/intl-de/artist/abc123"),
+            "Spotify Artist"
+        );
+        assert_eq!(
+            label("https://linktr.ee/someone"),
+            "Linktree \u{b7} @someone"
         );
         assert_eq!(
             label("https://soundcloud.com/some-artist/cool-track"),

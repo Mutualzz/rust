@@ -64,6 +64,9 @@ fn default_content(kind: ProfileBlockKind) -> ProfileBlockContent {
         ProfileBlockKind::Image => ProfileBlockContent::Image {
             src: String::new(),
             object_fit: Some("cover".to_owned()),
+            focus_x: None,
+            focus_y: None,
+            zoom: None,
         },
         ProfileBlockKind::Music => ProfileBlockContent::Music {
             title: Some(t("settings:profile.widgets.defaults.musicTitle")),
@@ -73,6 +76,7 @@ fn default_content(kind: ProfileBlockKind) -> ProfileBlockContent {
             track_url: None,
             track: None,
             youtube_url: None,
+            spotify_url: None,
             audio_hash: None,
         },
         ProfileBlockKind::Links => ProfileBlockContent::Links {

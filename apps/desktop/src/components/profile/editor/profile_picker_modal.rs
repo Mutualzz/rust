@@ -85,11 +85,10 @@ impl ProfileEditorState {
                 );
                 match target {
                     GifTarget::ImageSrc => state.update_selected_block(cx, |block| {
-                        if let mutualzz_protocol::ProfileBlockContent::Image { src, .. } =
-                            &mut block.content
-                        {
-                            *src = next_src;
-                        }
+                        crate::components::profile::editor::profile_image_crop_inspector::set_image_src(
+                            &mut block.content,
+                            next_src,
+                        );
                     }),
                     GifTarget::GalleryAppend => state.append_gallery_src(next_src, cx),
                 }

@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, ObjectFit, Window, prelude::*, rgba};
 use mutualzz_client::profile::image::{
-    is_profile_image_video_url, resolve_profile_image_block_url,
+    ProfileImageCrop, is_profile_image_video_url, resolve_profile_image_block_url,
 };
 use mutualzz_ui_core::parse_css_color;
 
@@ -10,15 +10,25 @@ use super::{BlockContext, BlockFrame, element_key, full_block};
 
 const DEFAULT_BACKGROUND: u32 = 0x00000026;
 
+pub struct ImageFields<'a> {
+    pub source: &'a str,
+    pub object_fit: Option<&'a str>,
+    pub crop: ProfileImageCrop,
+}
+
 pub fn image_block(
-    source: &str,
-    object_fit: Option<&str>,
+    fields: ImageFields,
     background_color: Option<&str>,
     frame: &BlockFrame,
     context: &BlockContext,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    let ImageFields {
+        source,
+        object_fit,
+        crop,
+    } = fields;
     let url = resolve_profile_image_block_url(source, |hash, animated| {
         context
             .rest
@@ -36,6 +46,7 @@ pub fn image_block(
             RotatedLayer {
                 url: url.filter(|url| !is_profile_image_video_url(url)),
                 cover,
+                crop,
                 background: Some(background),
                 degrees,
             },
@@ -58,6 +69,7 @@ pub fn image_block(
         .children(url.map(|url| {
             ProfileMedia::new(element_key(context, "image-media"), url)
                 .object_fit(fit)
+                .crop(crop, frame.radius())
                 .rounded(frame.radius())
                 .size_full()
         }))

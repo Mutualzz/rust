@@ -71,19 +71,26 @@ fn apply_uploaded_page_asset(
 
 fn apply_uploaded_asset(content: &mut ProfileBlockContent, asset: BlockAsset, hash: &str) {
     match (asset, content) {
-        (BlockAsset::Image, ProfileBlockContent::Image { src, .. }) => *src = hash.to_owned(),
+        (BlockAsset::Image, content @ ProfileBlockContent::Image { .. }) => {
+            crate::components::profile::editor::profile_image_crop_inspector::set_image_src(
+                content,
+                hash.to_owned(),
+            );
+        }
         (
             BlockAsset::Music,
             ProfileBlockContent::Music {
                 audio_hash,
                 youtube_url,
                 track,
+                spotify_url,
                 ..
             },
         ) => {
             *audio_hash = Some(hash.to_owned());
             *youtube_url = None;
             *track = None;
+            *spotify_url = None;
         }
         (BlockAsset::GalleryImage, content) => append_gallery_image(content, hash.to_owned()),
         _ => {}

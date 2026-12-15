@@ -1615,19 +1615,47 @@ impl RestClient {
     pub async fn search_profile_music(
         &self,
         query: &str,
+    ) -> Result<crate::profile::music::MusicSearchResults> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/@me/profile/music/search", self.base_url),
+            [("q", query), ("limit", "20")],
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
+    pub async fn profile_music_artist_tracks(
+        &self,
+        artist_id: &str,
     ) -> Result<Vec<crate::profile::music::MusicTrack>> {
         #[derive(Deserialize)]
-        struct SearchResult {
+        struct ArtistTracks {
             #[serde(default)]
             tracks: Vec<crate::profile::music::MusicTrack>,
         }
+        let mut url = reqwest::Url::parse(&format!("{}/@me/profile/music/artists", self.base_url))?;
+        url.path_segments_mut()
+            .map_err(|_| anyhow::anyhow!("invalid base url"))?
+            .push(artist_id)
+            .push("tracks");
+        let response = self.http.get(url).send().await?;
+        let result: ArtistTracks = read_json(response).await?;
+        Ok(result.tracks)
+    }
+
+    pub async fn profile_link_title(&self, link_url: &str) -> Result<Option<String>> {
+        #[derive(Deserialize)]
+        struct LinkTitle {
+            #[serde(default)]
+            title: Option<String>,
+        }
         let url = reqwest::Url::parse_with_params(
-            &format!("{}/@me/profile/music/search", self.base_url),
-            [("q", query), ("limit", "8")],
+            &format!("{}/@me/profile/link-title", self.base_url),
+            [("url", link_url)],
         )?;
         let response = self.http.get(url).send().await?;
-        let result: SearchResult = read_json(response).await?;
-        Ok(result.tracks)
+        let result: LinkTitle = read_json(response).await?;
+        Ok(result.title)
     }
 
     pub async fn profile_music_preview(&self, source: &str, id: &str) -> Result<String> {

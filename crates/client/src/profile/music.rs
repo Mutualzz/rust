@@ -21,6 +21,49 @@ pub struct MusicTrack {
     pub preview_url: Option<String>,
     #[serde(default)]
     pub track_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicArtist {
+    pub source: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub genre: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicSearchResults {
+    #[serde(default)]
+    pub tracks: Vec<MusicTrack>,
+    #[serde(default)]
+    pub artists: Vec<MusicArtist>,
+}
+
+static SPOTIFY_TRACK_URL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(
+        r"(?i)^https://open\.spotify\.com/(?:intl-[a-z]{2}(?:-[a-z]{2,4})?/)?track/([A-Za-z0-9]{22})(?:[/?#].*)?$",
+    )
+    .expect("valid Spotify track pattern")
+});
+
+pub fn spotify_track_id(url: &str) -> Option<String> {
+    SPOTIFY_TRACK_URL
+        .captures(url.trim())
+        .and_then(|captures| captures.get(1))
+        .map(|id| id.as_str().to_owned())
+}
+
+pub fn spotify_track_embed_url(track_id: &str) -> String {
+    format!("https://open.spotify.com/embed/track/{track_id}")
+}
+
+pub fn spotify_track_url(track_id: &str) -> String {
+    format!("https://open.spotify.com/track/{track_id}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -562,5 +605,26 @@ mod tests {
         assert!((volume_to_gain(50) - 0.25).abs() < f32::EPSILON);
         assert_eq!(format_time(125.9), "2:05");
         assert_eq!(format_time(f64::NAN), "0:00");
+    }
+}
+
+#[cfg(test)]
+mod spotify_tests {
+    use super::spotify_track_id;
+
+    #[test]
+    fn reads_track_ids_from_spotify_links() {
+        assert_eq!(
+            spotify_track_id("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc"),
+            Some("4cOdK2wGLETKBW3PvgPWqT".to_owned())
+        );
+        assert_eq!(
+            spotify_track_id("https://open.spotify.com/intl-de/track/4cOdK2wGLETKBW3PvgPWqT"),
+            Some("4cOdK2wGLETKBW3PvgPWqT".to_owned())
+        );
+        assert_eq!(
+            spotify_track_id("https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"),
+            None
+        );
     }
 }

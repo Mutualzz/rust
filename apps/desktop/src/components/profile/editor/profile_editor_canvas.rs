@@ -98,6 +98,10 @@ fn block_bounds(block: &ProfileBlock, canvas: CanvasRect) -> PixelRect {
 }
 
 impl ProfileEditorState {
+    pub(crate) fn is_manipulating_block(&self) -> bool {
+        self.canvas.drag.as_ref().is_some_and(|drag| drag.active)
+    }
+
     pub(crate) fn current_blocks(&self) -> Vec<ProfileBlock> {
         self.canvas
             .display_blocks

@@ -30,6 +30,7 @@ pub struct RotatedBlockInput {
     pub box_width: f32,
     pub box_height: f32,
     pub cover: bool,
+    pub crop: super::image::ProfileImageCrop,
     pub background: Option<[u8; 4]>,
     pub radius: f32,
     pub border: Option<RotatedBorder>,
@@ -307,6 +308,7 @@ impl RotatedBlockRenderer {
             box_width,
             box_height,
             cover,
+            crop,
             background,
             radius,
             border,
@@ -325,17 +327,15 @@ impl RotatedBlockRenderer {
         }
         if let Some((bgra, image_width, image_height)) = image_bgra {
             let image = premultiplied_pixmap(bgra, image_width, image_height)?;
-            let horizontal = box_width / image_width as f32;
-            let vertical = box_height / image_height as f32;
-            let fit = if cover {
-                horizontal.max(vertical)
-            } else {
-                horizontal.min(vertical)
-            };
-            let drawn_width = image_width as f32 * fit;
-            let drawn_height = image_height as f32 * fit;
-            let offset_x = (box_width - drawn_width) / 2.0;
-            let offset_y = (box_height - drawn_height) / 2.0;
+            let media = super::image::profile_image_media_rect(
+                (box_width, box_height),
+                (image_width as f32, image_height as f32),
+                cover,
+                crop,
+            );
+            let fit = media.width / image_width as f32;
+            let (drawn_width, drawn_height) = (media.width, media.height);
+            let (offset_x, offset_y) = (media.left, media.top);
             let image_area = rounded_rect(offset_x, offset_y, drawn_width, drawn_height, 0.0)?;
             let mut clip = Mask::new(width, height)?;
             clip.fill_path(&self.shape, FillRule::Winding, true, transform);
@@ -419,6 +419,7 @@ mod tests {
             box_width: 20.0,
             box_height: 20.0,
             cover: true,
+            crop: crate::profile::image::ProfileImageCrop::default(),
             background: None,
             radius: 0.0,
             border: None,

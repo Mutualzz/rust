@@ -6,33 +6,38 @@ use gpui::{
     px,
 };
 use gpui_phosphor::{Icon, IconName};
-use mutualzz_client::profile::music::MusicTrack;
+use mutualzz_client::profile::music::{MusicArtist, MusicSearchResults, MusicTrack};
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_protocol::ProfileBlockContent;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, InputProps, PaperProps, PaperVariant, StyledTypography,
+    ActiveTheme, Button, ButtonProps, IconButton, IconButtonProps, InputProps, PaperProps,
+    PaperVariant, StyledTypography,
 };
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, theme_spacing, with_alpha};
+use mutualzz_ui_core::{
+    Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing, with_alpha,
+};
 
 use crate::components::controlled_input::{ControlledInput, ControlledInputKind};
+use crate::components::icon_button;
 use crate::components::paper::{self, paper};
 use crate::components::profile::editor::profile_editor_page::ProfileEditorState;
 use crate::components::profile::shared::apple_music_attribution::apple_music_attribution;
 use crate::stores::query_client;
 
-const SEARCH_DEBOUNCE: Duration = Duration::from_millis(650);
-const MIN_SEARCH_LENGTH: usize = 3;
-const SEARCH_STALE_TIME: Duration = Duration::from_secs(60);
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(350);
+const MIN_SEARCH_LENGTH: usize = 2;
+const SEARCH_STALE_TIME: Duration = Duration::from_secs(5 * 60);
 const ARTWORK_RADIUS: f32 = 8.0;
 const NEUTRAL_SOFT_ALPHA: u8 = 10;
 const OUTLINED_BORDER_ALPHA: u8 = 30;
-const RESULTS_MAX_HEIGHT: f32 = 280.0;
+const RESULTS_MAX_HEIGHT: f32 = 360.0;
 
 #[derive(Default)]
 pub struct MusicSearch {
     query: String,
     debounced: String,
     generation: usize,
+    open_artist: Option<MusicArtist>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +64,10 @@ impl MusicPickerTarget {
 
 fn search_key(target: MusicPickerTarget, query: &str) -> QueryKey {
     QueryKey::new([target.key_prefix(), query])
+}
+
+fn artist_tracks_key(artist_id: &str) -> QueryKey {
+    QueryKey::new(["profile-music-artist-tracks", artist_id])
 }
 
 fn query_length(query: &str) -> usize {
@@ -123,6 +132,7 @@ impl ProfileEditorState {
                     return;
                 }
                 search.debounced = trimmed;
+                search.open_artist = None;
                 state.ensure_music_search(target, cx);
                 cx.notify();
             });
@@ -135,7 +145,32 @@ impl ProfileEditorState {
         let search = self.music_search_mut(target);
         search.query.clear();
         search.debounced.clear();
+        search.open_artist = None;
         search.generation += 1;
+        cx.notify();
+    }
+
+    fn open_music_artist(
+        &mut self,
+        target: MusicPickerTarget,
+        artist: Option<MusicArtist>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(artist) = &artist {
+            let rest = self.rest().clone();
+            let artist_id = artist.id.clone();
+            query_client::ensure(
+                &artist_tracks_key(&artist_id),
+                QueryOptions::stale_after(SEARCH_STALE_TIME),
+                move || {
+                    let rest = rest.clone();
+                    let artist_id = artist_id.clone();
+                    async move { rest.profile_music_artist_tracks(&artist_id).await }
+                },
+                cx,
+            );
+        }
+        self.music_search_mut(target).open_artist = artist;
         cx.notify();
     }
 
@@ -159,10 +194,12 @@ impl ProfileEditorState {
                         image,
                         preview_url,
                         track_url,
+                        spotify_url,
                         ..
                     } = &mut block.content
                     {
                         *track = value;
+                        *spotify_url = None;
                         *title = None;
                         *artists = None;
                         *image = None;
@@ -238,10 +275,9 @@ fn track_meta(track: &MusicTrack) -> AnyElement {
             div()
                 .typography(TypographyLevel::BodySm)
                 .font_weight(FontWeight::SEMIBOLD)
-                .line_height(gpui::relative(1.25))
                 .overflow_hidden()
                 .text_ellipsis()
-                .line_clamp(2)
+                .whitespace_nowrap()
                 .child(track.name.clone().unwrap_or_default()),
         )
         .children(
@@ -256,14 +292,62 @@ fn track_meta(track: &MusicTrack) -> AnyElement {
                         .whitespace_nowrap()
                 }),
         )
-        .child(faded_text(
-            if track.preview_url.is_some() {
-                t("settings:profile.music.preview30s")
-            } else {
-                t("settings:profile.music.noPreview")
-            },
-            0.5,
-        ))
+        .children(
+            track
+                .album
+                .clone()
+                .filter(|album| !album.is_empty())
+                .map(|album| {
+                    faded_text(album, 0.5)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                }),
+        )
+        .into_any_element()
+}
+
+fn section_label(text: impl Into<SharedString>) -> AnyElement {
+    div()
+        .typography(TypographyLevel::BodyXs)
+        .font_weight(FontWeight::BOLD)
+        .opacity(0.6)
+        .px(theme_spacing(0.5))
+        .pt(theme_spacing(0.5))
+        .letter_spacing(gpui::LetterSpacing::Em(0.04))
+        .child(text.into().to_uppercase())
+        .into_any_element()
+}
+
+fn result_row(id: SharedString, neutral_soft: gpui::Hsla) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(theme_spacing(0.75))
+        .w_full()
+        .p(theme_spacing(0.75))
+        .rounded(px(8.0))
+        .cursor(CursorStyle::PointingHand)
+        .transition_properties(
+            &[gpui::TransitionProperty::Background],
+            std::time::Duration::from_millis(150),
+            gpui::css_ease,
+        )
+        .hover(move |style| style.bg(neutral_soft))
+}
+
+fn artist_avatar(cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(40.0))
+        .rounded_full()
+        .bg(with_alpha(cx.theme().colors.neutral, NEUTRAL_SOFT_ALPHA))
+        .child(Icon::new(IconName::MicrophoneStage).size(px(18.0)))
         .into_any_element()
 }
 
@@ -353,11 +437,33 @@ pub fn profile_music_picker(
     let query = search.query.clone();
     let trimmed = query.trim().to_owned();
     let debounced = search.debounced.clone();
+    let open_artist = search.open_artist.clone();
     let is_debouncing = query_length(&trimmed) >= MIN_SEARCH_LENGTH && trimmed != debounced;
     let show_results = query_length(&debounced) >= MIN_SEARCH_LENGTH;
     let key = search_key(target, &debounced);
-    let is_fetching = show_results && query_client::state(&key, cx).is_fetching;
-    let tracks = query_client::data::<Vec<MusicTrack>>(&key, cx).cloned();
+    let artist_key = open_artist
+        .as_ref()
+        .map(|artist| artist_tracks_key(&artist.id));
+    let is_fetching = match &artist_key {
+        Some(artist_key) => query_client::state(artist_key, cx).is_fetching,
+        None => show_results && query_client::state(&key, cx).is_fetching,
+    };
+    let results = query_client::data::<MusicSearchResults>(&key, cx).cloned();
+    let (tracks, artists): (Option<Vec<MusicTrack>>, Vec<MusicArtist>) = match &artist_key {
+        Some(artist_key) => (
+            query_client::data::<Vec<MusicTrack>>(artist_key, cx).cloned(),
+            Vec::new(),
+        ),
+        None => (
+            results.as_ref().map(|results| results.tracks.clone()),
+            results.map(|results| results.artists).unwrap_or_default(),
+        ),
+    };
+    let loading = if open_artist.is_some() {
+        is_fetching
+    } else {
+        is_debouncing || is_fetching
+    };
     let query_state = state.clone();
     let clear_state = state.clone();
 
@@ -406,75 +512,160 @@ pub fn profile_music_picker(
     if show_results {
         let neutral_soft = with_alpha(theme.colors.neutral, NEUTRAL_SOFT_ALPHA);
         let mut rows: Vec<AnyElement> = Vec::new();
-        if is_debouncing || is_fetching {
+        if let Some(artist) = &open_artist {
+            let back_state = state.clone();
+            rows.push(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(0.5))
+                    .child(
+                        mutualzz_ui::Tooltip::new(
+                            SharedString::from(format!(
+                                "{}-artist-back-tooltip",
+                                target.id_prefix()
+                            )),
+                            crate::components::tooltip::props(t(
+                                "settings:profile.music.backToResults",
+                            )),
+                        )
+                        .child(
+                            IconButton::new(
+                                SharedString::from(format!("{}-artist-back", target.id_prefix())),
+                                Icon::new(IconName::CaretLeft),
+                                IconButtonProps {
+                                    size: SizeValue::Size(Size::Sm),
+                                    variant: Variant::Plain,
+                                    ..icon_button::default_props(cx)
+                                },
+                            )
+                            .aria_label(t("settings:profile.music.backToResults"))
+                            .on_click(move |_event, _window, cx| {
+                                back_state.update(cx, |state, cx| {
+                                    state.open_music_artist(target, None, cx)
+                                });
+                            }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .font_weight(FontWeight::BOLD)
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(t_args(
+                                "settings:profile.music.songsBy",
+                                &[("artist", &artist.name)],
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if loading {
             rows.push(
                 faded_text(
-                    if is_debouncing {
+                    if is_debouncing && open_artist.is_none() {
                         t("settings:profile.music.waitingToType")
                     } else {
                         t("settings:profile.music.searching")
                     },
                     0.65,
                 )
-                .p(theme_spacing(0.25))
+                .p(theme_spacing(0.5))
                 .into_any_element(),
             );
-        } else if let Some(tracks) = &tracks {
-            for track in tracks {
-                let has_preview = track.preview_url.is_some();
-                let select_state = state.clone();
-                let selected = track.clone();
-                rows.push(
-                    div()
-                        .id(SharedString::from(format!(
-                            "{}-result-{}-{}",
-                            target.id_prefix(),
-                            track.source,
-                            track.id
-                        )))
-                        .flex()
-                        .flex_col()
-                        .gap(theme_spacing(0.75))
-                        .w_full()
-                        .p(theme_spacing(0.75))
-                        .rounded(px(8.0))
-                        .transition_properties(
-                            &[gpui::TransitionProperty::Background],
-                            std::time::Duration::from_millis(150),
-                            gpui::css_ease,
+        } else {
+            if !artists.is_empty() {
+                rows.push(section_label(t("settings:profile.music.artists")));
+                for artist in &artists {
+                    let open_state = state.clone();
+                    let opened = artist.clone();
+                    rows.push(
+                        result_row(
+                            SharedString::from(format!(
+                                "{}-artist-{}",
+                                target.id_prefix(),
+                                artist.id
+                            )),
+                            neutral_soft,
                         )
-                        .cursor(if has_preview {
-                            CursorStyle::PointingHand
-                        } else {
-                            CursorStyle::OperationNotAllowed
+                        .on_click(move |_event, _window, cx| {
+                            let opened = opened.clone();
+                            open_state.update(cx, |state, cx| {
+                                state.open_music_artist(target, Some(opened), cx)
+                            });
                         })
-                        .when(!has_preview, |row| row.opacity(0.45))
-                        .when(has_preview, |row| {
-                            row.hover(move |style| style.bg(neutral_soft))
-                        })
+                        .child(artist_avatar(cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(theme_spacing(0.25))
+                                .min_w_0()
+                                .flex_1()
+                                .child(
+                                    div()
+                                        .typography(TypographyLevel::BodySm)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(artist.name.clone()),
+                                )
+                                .children(
+                                    artist
+                                        .genre
+                                        .clone()
+                                        .filter(|genre| !genre.is_empty())
+                                        .map(|genre| faded_text(genre, 0.6)),
+                                ),
+                        )
+                        .child(
+                            Icon::new(IconName::CaretRight)
+                                .size(px(14.0))
+                                .text_color(with_alpha(theme.typography.colors.primary, 50)),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            let tracks = tracks.unwrap_or_default();
+            if !tracks.is_empty() {
+                if open_artist.is_none() {
+                    rows.push(section_label(t("settings:profile.music.songs")));
+                }
+                for track in &tracks {
+                    let select_state = state.clone();
+                    let selected = track.clone();
+                    rows.push(
+                        result_row(
+                            SharedString::from(format!(
+                                "{}-result-{}-{}",
+                                target.id_prefix(),
+                                track.source,
+                                track.id
+                            )),
+                            neutral_soft,
+                        )
                         .on_click(move |_event, _window, cx| {
                             let selected = selected.clone();
                             select_state.update(cx, |state, cx| {
                                 state.select_music_track(target, selected, cx)
                             });
                         })
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_start()
-                                .gap(theme_spacing(0.75))
-                                .w_full()
-                                .child(track_artwork(track.image.as_deref(), 40.0, cx))
-                                .child(track_meta(track)),
-                        )
+                        .child(track_artwork(track.image.as_deref(), 40.0, cx))
+                        .child(track_meta(track))
                         .into_any_element(),
-                );
+                    );
+                }
             }
-            if tracks.is_empty() {
+            if tracks.is_empty() && artists.is_empty() {
                 rows.push(
                     faded_text(t("settings:profile.music.noTracksFound"), 0.65)
-                        .p(theme_spacing(0.25))
+                        .p(theme_spacing(0.5))
                         .into_any_element(),
                 );
             } else {
@@ -495,7 +686,7 @@ pub fn profile_music_picker(
                 )))
                 .flex()
                 .flex_col()
-                .gap(theme_spacing(0.5))
+                .gap(theme_spacing(0.25))
                 .w_full()
                 .p(theme_spacing(0.75))
                 .rounded(px(10.0))

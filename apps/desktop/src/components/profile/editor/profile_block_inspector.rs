@@ -431,10 +431,22 @@ fn sticker_preview(
 
 fn image_content(
     state: &Entity<ProfileEditorState>,
-    src: &str,
+    block: &ProfileBlock,
     rest: &mutualzz_client::RestClient,
     cx: &App,
 ) -> Vec<AnyElement> {
+    let mutualzz_protocol::ProfileBlockContent::Image {
+        src,
+        object_fit,
+        focus_x,
+        focus_y,
+        zoom,
+        ..
+    } = &block.content
+    else {
+        return Vec::new();
+    };
+    let src = src.as_str();
     use mutualzz_client::profile::image::{
         is_profile_image_cdn_hash, resolve_profile_image_block_url,
     };
@@ -460,7 +472,20 @@ fn image_content(
     let upload_state = state.clone();
     let gif_state = state.clone();
     let mut children = Vec::new();
-    if let Some(preview_url) = preview_url {
+    let croppable =
+        mutualzz_client::profile::image::is_profile_image_croppable(object_fit.as_deref());
+    if let Some(preview_url) = preview_url.clone().filter(|_| croppable) {
+        children.push(
+            crate::components::profile::editor::profile_image_crop_inspector::ProfileImageCropInspector::new(
+                state,
+                preview_url,
+                mutualzz_client::profile::image::ProfileImageCrop::from_block(*focus_x, *focus_y, *zoom),
+                (block.width, block.height),
+            )
+            .into_any_element(),
+        );
+    }
+    if let Some(preview_url) = preview_url.filter(|_| !croppable) {
         children.push(
             div()
                 .flex()
@@ -498,11 +523,10 @@ fn image_content(
         .on_change(move |value, _window, cx| {
             src_state.update(cx, |state, cx| {
                 state.update_selected_block(cx, |block| {
-                    if let mutualzz_protocol::ProfileBlockContent::Image { src, .. } =
-                        &mut block.content
-                    {
-                        *src = value.to_string();
-                    }
+                    crate::components::profile::editor::profile_image_crop_inspector::set_image_src(
+                        &mut block.content,
+                        value.to_string(),
+                    );
                 });
             });
         })
@@ -565,6 +589,7 @@ struct MusicFields {
     track: Option<serde_json::Value>,
     youtube_url: Option<String>,
     audio_hash: Option<String>,
+    spotify_url: Option<String>,
 }
 
 fn update_music(
@@ -580,6 +605,8 @@ fn update_music(
                 image,
                 youtube_url,
                 audio_hash,
+                track,
+                spotify_url,
                 ..
             } = &mut block.content
             {
@@ -589,6 +616,8 @@ fn update_music(
                     image,
                     youtube_url,
                     audio_hash,
+                    track,
+                    spotify_url,
                 });
             }
         });
@@ -601,6 +630,8 @@ struct MusicFieldsMut<'block> {
     image: &'block mut Option<String>,
     youtube_url: &'block mut Option<String>,
     audio_hash: &'block mut Option<String>,
+    track: &'block mut Option<serde_json::Value>,
+    spotify_url: &'block mut Option<String>,
 }
 
 fn status_row(
@@ -710,6 +741,15 @@ fn music_content(
             ),
         ];
     }
+    if fields.spotify_url.is_some() {
+        let remove_state = state.clone();
+        return vec![status_row(
+            "inspector-music-spotify-remove",
+            &t("settings:profile.inspector.spotifyLinked"),
+            true,
+            move |cx| update_music(&remove_state, cx, |music| *music.spotify_url = None),
+        )];
+    }
     if fields.youtube_url.is_some() {
         let remove_state = state.clone();
         return vec![status_row(
@@ -751,10 +791,12 @@ fn music_content(
                 update_music(&youtube_state, cx, |music| {
                     *music.youtube_url = Some(value);
                     *music.audio_hash = None;
+                    *music.spotify_url = None;
                 });
             })
             .into_any_element(),
         );
+        children.push(spotify_link_input(state, cx));
         children.push(
             div()
                 .flex()
@@ -789,6 +831,65 @@ fn music_content(
         );
     }
     children
+}
+
+fn spotify_link_input(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
+    let draft = state.read(cx).spotify_link_draft.clone();
+    let trimmed = draft.trim();
+    let invalid =
+        !trimmed.is_empty() && mutualzz_client::profile::music::spotify_track_id(trimmed).is_none();
+    let input_state = state.clone();
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme_spacing(0.5))
+        .child(
+            crate::components::controlled_input::ControlledInput::new(
+                "inspector-music-spotify",
+                crate::components::controlled_input::ControlledInputKind::Single(
+                    mutualzz_ui::InputProps {
+                        color: if invalid {
+                            Color::Danger.into()
+                        } else {
+                            mutualzz_ui::InputProps::default().color
+                        },
+                        ..mutualzz_ui::InputProps::default()
+                    },
+                ),
+            )
+            .value(draft)
+            .placeholder(t("settings:profile.inspector.spotifyLink"))
+            .on_change(move |text, _window, cx| {
+                let next = text.to_string();
+                let spotify_url = mutualzz_client::profile::music::spotify_track_id(&next)
+                    .map(|track_id| mutualzz_client::profile::music::spotify_track_url(&track_id));
+                input_state.update(cx, |state, cx| {
+                    state.spotify_link_draft = if spotify_url.is_some() {
+                        String::new()
+                    } else {
+                        next
+                    };
+                    cx.notify();
+                });
+                if let Some(spotify_url) = spotify_url {
+                    update_music(&input_state, cx, |music| {
+                        *music.spotify_url = Some(spotify_url);
+                        *music.youtube_url = None;
+                        *music.audio_hash = None;
+                        *music.track = None;
+                    });
+                }
+            }),
+        )
+        .when(invalid, |field| {
+            field.child(
+                div()
+                    .typography(TypographyLevel::BodyXs)
+                    .text_color(cx.theme().colors.danger)
+                    .child(t("settings:profile.inspector.spotifyLinkInvalid")),
+            )
+        })
+        .into_any_element()
 }
 
 const DRAW_PREVIEW_HEIGHT: f32 = 80.0;
@@ -909,6 +1010,7 @@ fn content_tab(
             track,
             youtube_url,
             audio_hash,
+            spotify_url,
             ..
         } => {
             children.extend(music_content(
@@ -920,12 +1022,13 @@ fn content_tab(
                     track: track.clone(),
                     youtube_url: youtube_url.clone(),
                     audio_hash: audio_hash.clone(),
+                    spotify_url: spotify_url.clone(),
                 },
                 cx,
             ));
         }
-        mutualzz_protocol::ProfileBlockContent::Image { src, .. } => {
-            children.extend(image_content(state, src, &rest, cx));
+        mutualzz_protocol::ProfileBlockContent::Image { .. } => {
+            children.extend(image_content(state, block, &rest, cx));
         }
         mutualzz_protocol::ProfileBlockContent::Draw { svg_data, .. } => {
             children.push(draw_content(

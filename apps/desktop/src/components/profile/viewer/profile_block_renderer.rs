@@ -27,7 +27,7 @@ use crate::components::profile::blocks::draw::draw_block;
 use crate::components::profile::blocks::embed::embed_block;
 use crate::components::profile::blocks::gallery::gallery_block;
 use crate::components::profile::blocks::header::{HeaderContent, header_block};
-use crate::components::profile::blocks::image::image_block;
+use crate::components::profile::blocks::image::{ImageFields, image_block};
 use crate::components::profile::blocks::links::links_block;
 use crate::components::profile::blocks::music::{MusicFields, music_block};
 use crate::components::profile::blocks::mutual::mutual_block;
@@ -100,9 +100,21 @@ fn block_content(
             window,
             cx,
         ),
-        ProfileBlockContent::Image { src, object_fit } => image_block(
+        ProfileBlockContent::Image {
             src,
-            object_fit.as_deref(),
+            object_fit,
+            focus_x,
+            focus_y,
+            zoom,
+            ..
+        } => image_block(
+            ImageFields {
+                source: src,
+                object_fit: object_fit.as_deref(),
+                crop: mutualzz_client::profile::image::ProfileImageCrop::from_block(
+                    *focus_x, *focus_y, *zoom,
+                ),
+            },
             block.background_color.as_deref(),
             frame,
             context,
@@ -190,6 +202,28 @@ fn block_content(
             track,
             youtube_url,
             audio_hash,
+            spotify_url: Some(spotify_url),
+            ..
+        } if audio_hash.is_none() && track.is_none() && youtube_url.is_none() => {
+            return embed_block(
+                "spotify",
+                Some(spotify_url.as_str()),
+                block.background_color.as_deref(),
+                frame,
+                context,
+                cx,
+            );
+        }
+        ProfileBlockContent::Music {
+            title,
+            artists,
+            image,
+            preview_url,
+            track_url,
+            track,
+            youtube_url,
+            audio_hash,
+            ..
         } => music_block(
             MusicFields {
                 title: title.as_deref(),

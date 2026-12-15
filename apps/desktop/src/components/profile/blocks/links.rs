@@ -4,13 +4,19 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::profile::link::{
-    ProfileLinkKind, format_profile_url_label, platform_color, resolve_profile_url,
+    ProfileLinkKind, ResolvedProfileUrl, format_profile_url_label, needs_profile_link_title,
+    platform_color, resolve_profile_url,
 };
+use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_i18n::t;
 use mutualzz_protocol::ProfileLinkItem;
 use mutualzz_ui_core::parse_css_color;
 
 use super::{BlockContext, BlockFrame, block_surface, element_key};
+use crate::stores::query_client;
+
+const LINK_TITLE_QUERY: &str = "profile-link-title";
+const LINK_TITLE_GC: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 const PAPER_ELEVATION: i8 = 1;
 const EMPTY_OPACITY: f32 = 0.55;
@@ -46,6 +52,7 @@ pub(crate) fn kind_icon(kind: ProfileLinkKind) -> IconName {
         ProfileLinkKind::Tiktok => IconName::TiktokLogo,
         ProfileLinkKind::Linkedin => IconName::LinkedinLogo,
         ProfileLinkKind::Reddit => IconName::RedditLogo,
+        ProfileLinkKind::Linktree => IconName::LinktreeLogo,
         ProfileLinkKind::Website => IconName::Globe,
     }
 }
@@ -55,9 +62,11 @@ fn link_row(
     link: &ProfileLinkItem,
     frame: &BlockFrame,
     context: &BlockContext,
+    cx: &mut App,
 ) -> AnyElement {
     let scale = frame.scale;
     let resolved = resolve_profile_url(&link.url);
+    let label = link_display_label(link, resolved.as_ref(), context, cx);
     let kind = resolved
         .as_ref()
         .map_or(ProfileLinkKind::Website, |resolved| resolved.kind);
@@ -124,7 +133,7 @@ fn link_row(
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
-                        .child(SharedString::from(link.label.clone())),
+                        .child(SharedString::from(label)),
                 )
                 .children(subtitle.map(|subtitle| {
                     div()
@@ -146,6 +155,40 @@ fn link_row(
         .into_any_element()
 }
 
+fn link_display_label(
+    link: &ProfileLinkItem,
+    resolved: Option<&ResolvedProfileUrl>,
+    context: &BlockContext,
+    cx: &mut App,
+) -> String {
+    let Some(resolved) =
+        resolved.filter(|resolved| needs_profile_link_title(&link.label, resolved))
+    else {
+        return link.label.clone();
+    };
+    let key = QueryKey::new([LINK_TITLE_QUERY, link.url.as_str()]);
+    let rest = context.rest.clone();
+    let url = link.url.clone();
+    query_client::ensure(
+        &key,
+        QueryOptions {
+            stale_time: std::time::Duration::MAX,
+            gc_time: LINK_TITLE_GC,
+            retry: 0,
+            refetch_after_error: false,
+        },
+        move || {
+            let rest = rest.clone();
+            let url = url.clone();
+            async move { rest.profile_link_title(&url).await }
+        },
+        cx,
+    );
+    query_client::data::<Option<String>>(&key, cx)
+        .and_then(Clone::clone)
+        .unwrap_or_else(|| resolved.label.clone())
+}
+
 pub fn links_block(
     links: &[ProfileLinkItem],
     background_color: Option<&str>,
@@ -161,7 +204,7 @@ pub fn links_block(
     let rows: Vec<AnyElement> = visible
         .iter()
         .enumerate()
-        .map(|(index, link)| link_row(index, link, frame, context))
+        .map(|(index, link)| link_row(index, link, frame, context, cx))
         .collect();
     block_surface(frame, background_color, PAPER_ELEVATION, cx)
         .child(

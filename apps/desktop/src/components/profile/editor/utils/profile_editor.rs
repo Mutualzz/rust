@@ -157,6 +157,7 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
             image: music.image.clone(),
             preview_url: music.preview_url.clone(),
             track_url: Some(music.url.clone()),
+            album: None,
         });
     let uploaded = music.as_ref().filter(|music| music.audio_hash.is_some());
     let music_url = music.as_ref().and_then(|music| {

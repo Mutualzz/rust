@@ -85,6 +85,158 @@ pub fn blurred_backdrop(bytes: &[u8], target_width: u32, sigma: f32) -> Option<B
     })
 }
 
+pub const PROFILE_IMAGE_DEFAULT_FOCUS: f32 = 50.0;
+pub const PROFILE_IMAGE_MAX_ZOOM: f32 = 4.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProfileImageCrop {
+    pub focus_x: f32,
+    pub focus_y: f32,
+    pub zoom: f32,
+}
+
+impl Default for ProfileImageCrop {
+    fn default() -> Self {
+        Self {
+            focus_x: PROFILE_IMAGE_DEFAULT_FOCUS,
+            focus_y: PROFILE_IMAGE_DEFAULT_FOCUS,
+            zoom: 1.0,
+        }
+    }
+}
+
+impl ProfileImageCrop {
+    pub fn from_block(focus_x: Option<f64>, focus_y: Option<f64>, zoom: Option<f64>) -> Self {
+        let percent = |value: Option<f64>| {
+            value
+                .filter(|value| value.is_finite())
+                .map_or(PROFILE_IMAGE_DEFAULT_FOCUS, |value| {
+                    (value as f32).clamp(0.0, 100.0)
+                })
+        };
+        Self {
+            focus_x: percent(focus_x),
+            focus_y: percent(focus_y),
+            zoom: zoom.filter(|value| value.is_finite()).map_or(1.0, |value| {
+                (value as f32).clamp(1.0, PROFILE_IMAGE_MAX_ZOOM)
+            }),
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+pub fn is_profile_image_croppable(object_fit: Option<&str>) -> bool {
+    object_fit.unwrap_or("cover") == "cover"
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProfileImageRect {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+pub fn profile_image_media_rect(
+    box_size: (f32, f32),
+    image_size: (f32, f32),
+    cover: bool,
+    crop: ProfileImageCrop,
+) -> ProfileImageRect {
+    let (box_width, box_height) = box_size;
+    let (image_width, image_height) = image_size;
+    if image_width <= 0.0 || image_height <= 0.0 {
+        return ProfileImageRect {
+            left: 0.0,
+            top: 0.0,
+            width: box_width,
+            height: box_height,
+        };
+    }
+    let horizontal = box_width / image_width;
+    let vertical = box_height / image_height;
+    let fit = if cover {
+        horizontal.max(vertical)
+    } else {
+        horizontal.min(vertical)
+    };
+    let drawn_width = image_width * fit;
+    let drawn_height = image_height * fit;
+    let crop = if cover {
+        crop
+    } else {
+        ProfileImageCrop::default()
+    };
+    let left = (box_width - drawn_width) * crop.focus_x / 100.0;
+    let top = (box_height - drawn_height) * crop.focus_y / 100.0;
+    let origin_x = box_width * crop.focus_x / 100.0;
+    let origin_y = box_height * crop.focus_y / 100.0;
+    ProfileImageRect {
+        left: origin_x + (left - origin_x) * crop.zoom,
+        top: origin_y + (top - origin_y) * crop.zoom,
+        width: drawn_width * crop.zoom,
+        height: drawn_height * crop.zoom,
+    }
+}
+
+#[cfg(test)]
+mod crop_tests {
+    use super::{ProfileImageCrop, profile_image_media_rect};
+
+    #[test]
+    fn centers_by_default() {
+        let rect = profile_image_media_rect(
+            (100.0, 100.0),
+            (200.0, 100.0),
+            true,
+            ProfileImageCrop::default(),
+        );
+        assert_eq!(
+            (rect.left, rect.top, rect.width, rect.height),
+            (-50.0, 0.0, 200.0, 100.0)
+        );
+    }
+
+    #[test]
+    fn moves_to_the_focus_point() {
+        let crop = ProfileImageCrop::from_block(Some(0.0), None, None);
+        let rect = profile_image_media_rect((100.0, 100.0), (200.0, 100.0), true, crop);
+        assert_eq!(rect.left, 0.0);
+        let crop = ProfileImageCrop::from_block(Some(100.0), None, None);
+        let rect = profile_image_media_rect((100.0, 100.0), (200.0, 100.0), true, crop);
+        assert_eq!(rect.left, -100.0);
+    }
+
+    #[test]
+    fn zooms_around_the_focus_point() {
+        let crop = ProfileImageCrop::from_block(None, None, Some(2.0));
+        let rect = profile_image_media_rect((100.0, 100.0), (100.0, 100.0), true, crop);
+        assert_eq!(
+            (rect.left, rect.top, rect.width, rect.height),
+            (-50.0, -50.0, 200.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn ignores_the_crop_when_contained() {
+        let crop = ProfileImageCrop::from_block(Some(0.0), Some(0.0), Some(3.0));
+        let rect = profile_image_media_rect((100.0, 100.0), (200.0, 100.0), false, crop);
+        assert_eq!(
+            (rect.left, rect.top, rect.width, rect.height),
+            (0.0, 25.0, 100.0, 50.0)
+        );
+    }
+
+    #[test]
+    fn clamps_block_values() {
+        let crop = ProfileImageCrop::from_block(Some(150.0), Some(-5.0), Some(9.0));
+        assert_eq!((crop.focus_x, crop.focus_y, crop.zoom), (100.0, 0.0, 4.0));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

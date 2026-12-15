@@ -35,6 +35,10 @@ const BACKDROP_OVERSCAN: f32 = 0.04;
 const BUTTON_FONT_SIZE: f32 = 12.0;
 const SEEK_STEP: f32 = 0.25;
 const PANEL_RADIUS: f32 = 10.0;
+const MUSIC_BASE_WIDTH: f32 = 260.0;
+const MUSIC_MIN_SCALE: f32 = 0.3;
+const MUSIC_MAX_SCALE: f32 = 3.0;
+const MUSIC_SCALE_STEP: f32 = 0.02;
 const UNKNOWN_DURATION: &str = "\u{2014}:\u{2014}\u{2014}";
 const PREVIEW_DURATION_LABEL: &str = "0:30";
 
@@ -272,6 +276,32 @@ fn times_text(text: String, scale: super::BlockScale) -> gpui::Div {
         .child(text)
 }
 
+#[derive(Default)]
+struct MusicFit {
+    fit: f32,
+    frame_size: std::cell::Cell<Option<gpui::Size<gpui::Pixels>>>,
+}
+
+fn fit_scale(
+    frame_size: gpui::Size<gpui::Pixels>,
+    content_height: f32,
+    base_scale: f32,
+    current_fit: f32,
+) -> Option<f32> {
+    let unit_scale = base_scale * current_fit;
+    if content_height <= 0.0 || unit_scale <= 0.0 || base_scale <= 0.0 {
+        return None;
+    }
+    let width_units = f32::from(frame_size.width) / base_scale;
+    let height_units = f32::from(frame_size.height) / base_scale;
+    let content_units = content_height / unit_scale;
+    Some(
+        (width_units / MUSIC_BASE_WIDTH)
+            .min(height_units / content_units)
+            .clamp(MUSIC_MIN_SCALE, MUSIC_MAX_SCALE),
+    )
+}
+
 pub fn music_block(
     fields: MusicFields,
     background_color: Option<&str>,
@@ -280,7 +310,16 @@ pub fn music_block(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let scale = frame.scale;
+    let base_scale = frame.scale.0;
+    let fit_state: Entity<MusicFit> =
+        window.use_keyed_state(element_key(context, "music-fit"), cx, |_window, _cx| {
+            MusicFit {
+                fit: 1.0,
+                ..MusicFit::default()
+            }
+        });
+    let fit = fit_state.read(cx).fit;
+    let scale = super::BlockScale(base_scale * fit);
     let owner_id = context.owner_id.to_owned();
     let display = music_block_display(
         MusicBlockFields {
@@ -631,42 +670,88 @@ pub fn music_block(
             linear_color_stop(black(0.15), 0.0),
             linear_color_stop(black(0.45), 1.0),
         )))
-        .child(
+        .child({
+            let frame_fit = fit_state.clone();
+            let content_fit = fit_state.clone();
             div()
-                .id(SharedString::from(format!("{}-music-content", context.key)))
-                .relative()
+                .absolute()
+                .inset_0()
                 .flex()
                 .flex_col()
-                .justify_between()
-                .gap(scale.spacing(2.5))
-                .p(scale.spacing(1.25))
-                .h_full()
-                .min_w_0()
-                .max_w_full()
-                .overflow_x_hidden()
-                .overflow_y_scroll()
+                .justify_center()
+                .overflow_hidden()
                 .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(scale.spacing(1.25))
-                        .min_w_0()
-                        .child(artwork)
-                        .child(details),
+                    gpui::canvas(
+                        move |bounds, _window, cx| {
+                            frame_fit.read(cx).frame_size.set(Some(bounds.size));
+                        },
+                        |_bounds, (), _window, _cx| {},
+                    )
+                    .absolute()
+                    .size_full(),
                 )
-                .children(scrubber)
                 .child(
                     div()
+                        .id(SharedString::from(format!("{}-music-content", context.key)))
+                        .relative()
                         .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(scale.spacing(0.75))
-                        .children(play_button)
-                        .children(open_button)
-                        .children(attribution.map(|badge| div().ml_auto().child(badge))),
-                ),
-        )
+                        .flex_col()
+                        .gap(scale.spacing(2.5))
+                        .p(scale.spacing(1.25))
+                        .min_w_0()
+                        .max_w_full()
+                        .flex_none()
+                        .child(
+                            gpui::canvas(
+                                move |bounds, window, cx| {
+                                    let (current_fit, frame_size) = {
+                                        let state = content_fit.read(cx);
+                                        (state.fit, state.frame_size.get())
+                                    };
+                                    let Some(frame_size) = frame_size else {
+                                        return;
+                                    };
+                                    let Some(next_fit) = fit_scale(
+                                        frame_size,
+                                        f32::from(bounds.size.height),
+                                        base_scale,
+                                        current_fit,
+                                    ) else {
+                                        return;
+                                    };
+                                    if (next_fit - current_fit).abs() > MUSIC_SCALE_STEP {
+                                        content_fit.update(cx, |state, _cx| state.fit = next_fit);
+                                        window.refresh();
+                                    }
+                                },
+                                |_bounds, (), _window, _cx| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(scale.spacing(1.25))
+                                .min_w_0()
+                                .child(artwork)
+                                .child(details),
+                        )
+                        .children(scrubber)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(scale.spacing(0.75))
+                                .children(play_button)
+                                .children(open_button)
+                                .children(attribution.map(|badge| div().ml_auto().child(badge))),
+                        ),
+                )
+        })
         .into_any_element()
 }

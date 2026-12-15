@@ -16,6 +16,7 @@ pub mod profile_editor_page;
 pub mod profile_editor_popover;
 pub mod profile_embed_inspector;
 pub mod profile_gallery_inspector;
+pub mod profile_image_crop_inspector;
 pub mod profile_inspector_field;
 pub mod profile_layers_panel;
 pub mod profile_markdown_field;
