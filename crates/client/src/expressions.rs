@@ -1,6 +1,10 @@
-use mutualzz_protocol::{EXPRESSION_TYPE_STICKER, Expression};
+use mutualzz_protocol::{
+    EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_SOUND, EXPRESSION_TYPE_STICKER, Expression,
+};
 
-pub const EXPRESSION_LIMIT: usize = 100;
+pub const EMOJI_LIMIT: usize = 50;
+pub const STICKER_LIMIT: usize = 50;
+pub const SOUND_LIMIT: usize = 25;
 pub const EXPRESSION_NAME_MAX_LENGTH: usize = 32;
 pub const EXPRESSION_MIN_ZOOM: f64 = 0.5;
 pub const EXPRESSION_MAX_ZOOM: f64 = 5.0;
@@ -8,7 +12,15 @@ pub const EXPRESSION_ZOOM_STEP: f64 = 0.1;
 pub const EXPRESSION_ZOOM_SPEED: f64 = 0.1;
 pub const EXPRESSION_CROP_SIZE: f64 = 256.0;
 
-pub fn sanitize_emoji_name(value: &str) -> String {
+pub fn expression_limit(expression_type: u8) -> usize {
+    match expression_type {
+        EXPRESSION_TYPE_STICKER => STICKER_LIMIT,
+        EXPRESSION_TYPE_SOUND => SOUND_LIMIT,
+        _ => EMOJI_LIMIT,
+    }
+}
+
+pub fn sanitize_emoji_name_input(value: &str) -> String {
     let mut collapsed = String::new();
     let mut in_separator_run = false;
     for character in value.to_lowercase().chars() {
@@ -35,7 +47,13 @@ pub fn sanitize_emoji_name(value: &str) -> String {
         }
         deduplicated.push(character);
     }
-    deduplicated.trim_matches('_').to_owned()
+    deduplicated.trim_start_matches('_').to_owned()
+}
+
+pub fn sanitize_emoji_name(value: &str) -> String {
+    sanitize_emoji_name_input(value)
+        .trim_end_matches('_')
+        .to_owned()
 }
 
 fn unsafe_name_character(character: char) -> bool {
@@ -43,7 +61,7 @@ fn unsafe_name_character(character: char) -> bool {
         || matches!(character, '\u{200B}'..='\u{200D}' | '\u{FEFF}')
 }
 
-pub fn sanitize_sticker_name(value: &str) -> String {
+pub fn sanitize_sticker_name_input(value: &str) -> String {
     let safe: String = value
         .chars()
         .filter(|character| !unsafe_name_character(*character))
@@ -61,14 +79,27 @@ pub fn sanitize_sticker_name(value: &str) -> String {
         in_whitespace = false;
         collapsed.push(character);
     }
-    collapsed.trim().to_owned()
+    collapsed.trim_start().to_owned()
+}
+
+pub fn sanitize_sticker_name(value: &str) -> String {
+    sanitize_sticker_name_input(value).trim_end().to_owned()
 }
 
 pub fn sanitize_expression_name(value: &str, expression_type: u8) -> String {
-    let sanitized = if expression_type == EXPRESSION_TYPE_STICKER {
-        sanitize_sticker_name(value)
+    let typed = sanitize_expression_name_input(value, expression_type);
+    if expression_type != EXPRESSION_TYPE_EMOJI {
+        sanitize_sticker_name(&typed)
     } else {
-        sanitize_emoji_name(value)
+        sanitize_emoji_name(&typed)
+    }
+}
+
+pub fn sanitize_expression_name_input(value: &str, expression_type: u8) -> String {
+    let sanitized = if expression_type != EXPRESSION_TYPE_EMOJI {
+        sanitize_sticker_name_input(value)
+    } else {
+        sanitize_emoji_name_input(value)
     };
     let mut kept = String::new();
     let mut units = 0;
@@ -80,6 +111,13 @@ pub fn sanitize_expression_name(value: &str, expression_type: u8) -> String {
         kept.push(character);
     }
     kept
+}
+
+pub fn file_stem_name(filename: &str) -> &str {
+    match filename.rfind('.') {
+        Some(index) if index > 0 => &filename[..index],
+        _ => filename,
+    }
 }
 
 pub fn default_expression_name(filename: &str) -> &str {
@@ -122,9 +160,48 @@ pub fn can_use_sticker(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum TopEmoji {
+    Unicode { value: String },
+    Expression { id: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct TopExpressions {
+    #[serde(default)]
+    pub emojis: Vec<TopEmoji>,
+    #[serde(default)]
+    pub stickers: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn top_expressions_decode_both_emoji_kinds() {
+        let top: TopExpressions = serde_json::from_value(serde_json::json!({
+            "emojis": [
+                { "type": "unicode", "value": "🔥" },
+                { "type": "expression", "id": "42" }
+            ],
+            "stickers": ["7"]
+        }))
+        .expect("decodes");
+        assert_eq!(
+            top.emojis,
+            vec![
+                TopEmoji::Unicode {
+                    value: "🔥".to_owned()
+                },
+                TopEmoji::Expression {
+                    id: "42".to_owned()
+                }
+            ]
+        );
+        assert_eq!(top.stickers, vec!["7".to_owned()]);
+    }
 
     fn sticker(space_id: Option<&str>, author_id: &str) -> Expression {
         serde_json::from_value(serde_json::json!({
@@ -176,6 +253,23 @@ mod tests {
             "My Cool Sticker"
         );
         assert_eq!(sanitize_sticker_name("a\\b\u{7}c"), "abc");
+    }
+
+    #[test]
+    fn typing_keeps_a_trailing_space_or_underscore() {
+        assert_eq!(sanitize_expression_name_input("my ", 1), "my ");
+        assert_eq!(sanitize_expression_name_input("  my  cool", 1), "my cool");
+        assert_eq!(sanitize_expression_name_input("my ", 0), "my_");
+        assert_eq!(sanitize_expression_name_input("_my", 0), "my");
+        assert_eq!(sanitize_expression_name("my ", 1), "my");
+        assert_eq!(sanitize_expression_name("my_", 0), "my");
+    }
+
+    #[test]
+    fn limits_are_per_type() {
+        assert_eq!(expression_limit(0), EMOJI_LIMIT);
+        assert_eq!(expression_limit(EXPRESSION_TYPE_STICKER), STICKER_LIMIT);
+        assert_eq!(expression_limit(EXPRESSION_TYPE_SOUND), SOUND_LIMIT);
     }
 
     #[test]

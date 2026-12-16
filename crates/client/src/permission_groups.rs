@@ -214,6 +214,18 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 description: "Allow members to speak using voice activity detection. Without this permission, members must use push-to-talk.",
             },
             PermissionItem {
+                flag: "UseSoundboard",
+                bit: 17592186044416,
+                label: "Use Soundboard",
+                description: "Allow members to play sounds from the soundboard in voice channels.",
+            },
+            PermissionItem {
+                flag: "UseExternalSounds",
+                bit: 68719476736,
+                label: "Use External Sounds",
+                description: "Allow members to play sounds from other spaces and their personal sounds.",
+            },
+            PermissionItem {
                 flag: "MuteMembers",
                 bit: 4096,
                 label: "Mute Members",
@@ -391,6 +403,18 @@ pub const CHANNEL_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 2199023255552,
                 label: "Use Voice Activity",
                 description: "Allow members to speak using voice activity detection. Without this permission, members must use push-to-talk.",
+            },
+            PermissionItem {
+                flag: "UseSoundboard",
+                bit: 17592186044416,
+                label: "Use Soundboard",
+                description: "Allow members to play sounds from the soundboard in voice channels.",
+            },
+            PermissionItem {
+                flag: "UseExternalSounds",
+                bit: 68719476736,
+                label: "Use External Sounds",
+                description: "Allow members to play sounds from other spaces and their personal sounds.",
             },
             PermissionItem {
                 flag: "MuteMembers",

@@ -5,13 +5,14 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::RestClient;
 use mutualzz_client::expressions::own_expressions;
-use mutualzz_i18n::{t, t_count};
+use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::{EXPRESSION_TYPE_STICKER, Expression};
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, InputState, StyledTypography, surface,
 };
 use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, theme_spacing};
 
+use crate::components::expression::top_expressions::{ensure_top_expressions, top_expressions};
 use crate::components::icon_button;
 use crate::components::space::space_icon::space_icon;
 use crate::stores::account_settings_store;
@@ -28,6 +29,7 @@ const CLEAR_ICON_SIZE: f32 = 12.0;
 const LABEL_FONT_SIZE: f32 = 11.0;
 const SPACE_ICON_SIZE: f32 = 16.0;
 const EMPTY_PADDING: f32 = 6.0;
+const TOP_STICKERS_SHOWN: usize = 10;
 
 pub enum StickerPickerEvent {
     Selected(Expression),
@@ -76,6 +78,13 @@ impl StickerPicker {
     }
 
     pub fn set_current_channel(&mut self, channel_id: Option<String>, cx: &mut Context<Self>) {
+        let top_space_id = channel_id
+            .as_ref()
+            .and_then(|channel_id| self.client_state.read(cx).channels.get(channel_id))
+            .and_then(|channel| channel.space_id.clone());
+        if let Some(space_id) = top_space_id.as_deref() {
+            ensure_top_expressions(&self.rest, space_id, cx);
+        }
         self.current_channel = channel_id;
         cx.notify();
     }
@@ -336,6 +345,27 @@ impl Render for StickerPicker {
                     .cloned()
             })
             .collect();
+        let top_space = current_space
+            .and_then(|(space_id, _permissions)| {
+                state.spaces.iter().find(|space| space.id == space_id)
+            })
+            .map(|space| (space.id.clone(), space.name.clone()));
+        let top_stickers: Vec<Expression> = top_space
+            .as_ref()
+            .and_then(|(space_id, _name)| top_expressions(space_id, cx))
+            .map(|top| {
+                top.stickers
+                    .iter()
+                    .filter_map(|id| {
+                        all_stickers
+                            .iter()
+                            .find(|sticker| &sticker.id == id)
+                            .cloned()
+                    })
+                    .take(TOP_STICKERS_SHOWN)
+                    .collect()
+            })
+            .unwrap_or_default();
         let theme = cx.theme().clone();
         let needle = search.trim().to_lowercase();
 
@@ -375,6 +405,18 @@ impl Render for StickerPicker {
                     section_label(t("chat:picker.favorites").to_uppercase(), cx).into_any_element(),
                 );
                 content.push(self.grid(&favorites, "favorites", cx));
+            }
+            if let Some((_space_id, space_name)) = top_space.as_ref()
+                && !top_stickers.is_empty()
+            {
+                content.push(
+                    section_label(
+                        t_args("chat:picker.topStickers", &[("space", space_name)]).to_uppercase(),
+                        cx,
+                    )
+                    .into_any_element(),
+                );
+                content.push(self.grid(&top_stickers, "top", cx));
             }
             if !my_stickers.is_empty() {
                 content.push(

@@ -225,6 +225,13 @@ pub fn call_controls(
             .render(chat, |chat, cx| chat.toggle_screen_share_audio(cx), cx),
         );
     }
+    buttons.push(super::soundboard_picker::soundboard_picker(
+        super::soundboard_picker::SoundboardPlacement::Call,
+        !connected || data.deafened,
+        &data.soundboard,
+        window,
+        cx,
+    ));
     let mut hang_up = Control::new(
         "call-hang-up",
         "chat:voice.connection.disconnect",

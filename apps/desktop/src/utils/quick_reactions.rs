@@ -6,7 +6,7 @@ use mutualzz_protocol::{Expression, ReactionEmoji};
 use crate::stores::expression_store::{self, ExpressionLookup};
 use crate::stores::recent_emoji_store::RecentEmoji;
 use crate::utils::emojis::emoji_picker_data::PickerEmoji;
-use crate::utils::emojis::{find_emoji, sheet_position, unified_for, unified_to_emoji};
+use crate::utils::emojis::{find_emoji_by_unified, sheet_position, unified_for, unified_to_emoji};
 
 pub const TOOLBAR_QUICK_REACTION_LIMIT: usize = 3;
 pub const MENU_QUICK_REACTION_LIMIT: usize = 4;
@@ -55,7 +55,7 @@ fn skin_tone_for(emoji: &PickerEmoji, tone: &str) -> Option<&'static str> {
 }
 
 fn standard_item(unified: &str, tone: Option<&str>) -> Option<QuickReactionItem> {
-    let emoji = find_emoji(unified)?;
+    let (emoji, _variation_tone) = find_emoji_by_unified(unified)?;
     let tone = tone.and_then(|tone| skin_tone_for(emoji, tone));
     let (sheet_x, sheet_y) = sheet_position(emoji, tone);
     Some(QuickReactionItem {

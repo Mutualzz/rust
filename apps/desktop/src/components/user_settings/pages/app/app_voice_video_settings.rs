@@ -34,6 +34,7 @@ const QUALITY_HIGH: &str = "high";
 pub enum VoiceVideoAction {
     SetMicrophoneVolume(f32),
     SetSpeakerVolume(f32),
+    SetSoundboardVolume(f32),
     SetInputMode(VoiceInputMode),
     SetSensitivityAuto(bool),
     SetSensitivity(f32),
@@ -90,6 +91,7 @@ pub struct VoiceVideoValues {
     pub can_use_vad: bool,
     pub effective_input_mode: VoiceInputMode,
     pub recording_push_to_talk_key: bool,
+    pub soundboard_volume: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,6 +158,7 @@ fn volume_slider(
     id: &'static str,
     title: String,
     value: u32,
+    max: u32,
     on_change: impl Fn(f32, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
@@ -172,7 +175,7 @@ fn volume_slider(
                 description: None,
                 value: value as f32,
                 min: 0.0,
-                max: MAX_VOICE_VOLUME as f32,
+                max: max as f32,
                 step: 1.0,
                 format_value: format_percent,
                 commit_debounce: SLIDER_COMMIT_DEBOUNCE,
@@ -253,6 +256,7 @@ fn voice_section(
 
     let microphone_action = on_action.clone();
     let speaker_action = on_action.clone();
+    let soundboard_action = on_action.clone();
     let volume_row = div()
         .flex()
         .flex_col()
@@ -266,6 +270,7 @@ fn voice_section(
                     "voice-microphone-volume",
                     t("settings:voice.microphoneVolume"),
                     settings.microphone_volume,
+                    MAX_VOICE_VOLUME,
                     move |value, cx| {
                         microphone_action(VoiceVideoAction::SetMicrophoneVolume(value), cx)
                     },
@@ -276,10 +281,29 @@ fn voice_section(
                     "voice-speaker-volume",
                     t("settings:voice.speakerVolume"),
                     settings.speaker_volume,
+                    MAX_VOICE_VOLUME,
                     move |value, cx| speaker_action(VoiceVideoAction::SetSpeakerVolume(value), cx),
                     window,
                     cx,
                 )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .gap(theme_spacing(7.5))
+                .child(volume_slider(
+                    "voice-soundboard-volume",
+                    t("settings:voice.soundboardVolume"),
+                    values.soundboard_volume,
+                    mutualzz_client::soundboard::MAX_SOUNDBOARD_VOLUME,
+                    move |value, cx| {
+                        soundboard_action(VoiceVideoAction::SetSoundboardVolume(value), cx)
+                    },
+                    window,
+                    cx,
+                ))
+                .child(div().flex().flex_col().flex_1().min_w_0()),
         )
         .child(
             div()

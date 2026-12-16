@@ -21,6 +21,7 @@ mod relationships;
 mod removed_selection;
 mod settings;
 mod shortcuts;
+mod soundboard;
 mod space_drag;
 mod space_menu;
 mod space_settings;
@@ -41,6 +42,7 @@ pub use channel_menu::{
 pub use inbox::open_inbox;
 pub use message_search::SearchSelect;
 pub use pins::{ensure_channel_pins, invalidate_channel_pins};
+pub use soundboard::{merge_soundboard_sounds, with_sound_bytes};
 pub use space_menu::{
     SpaceMenuAnchor, custom_emoji_context, open_context_entries, open_group_dm_add_recipient,
     open_group_dm_menu, open_space_create, open_space_invite, open_space_menu,
@@ -228,8 +230,9 @@ pub struct ChatView {
         gpui::Subscription,
     )>,
     role_delete: Option<space_settings::RoleDeleteState>,
-    space_expression_editor:
-        Option<crate::components::expression::expression_editor::PendingExpression>,
+    space_expression_editor: Option<
+        crate::components::settings::expressions::expressions_settings_page::ExpressionEditorTarget,
+    >,
     role_add_members: Option<(
         Entity<crate::components::space_settings::role_add_members::SpaceRoleAddMembersModal>,
         gpui::Subscription,
@@ -2583,7 +2586,6 @@ impl Render for ChatView {
                 let discord_chat = cx.weak_entity();
                 layout.child(UserSettingsModal {
                     initial_address: self.user_settings_initial_address,
-                    expressions: self.state.read(cx).expressions.clone(),
                     client_state: self.state.clone(),
                     on_run_discord_import: {
                         let import_chat = cx.weak_entity();

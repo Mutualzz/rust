@@ -17,7 +17,7 @@ use mutualzz_client::avatar::{
 };
 use mutualzz_client::expressions::{
     EXPRESSION_CROP_SIZE, EXPRESSION_MAX_ZOOM, EXPRESSION_MIN_ZOOM, EXPRESSION_ZOOM_SPEED,
-    EXPRESSION_ZOOM_STEP, sanitize_expression_name,
+    EXPRESSION_ZOOM_STEP, sanitize_expression_name, sanitize_expression_name_input,
 };
 use mutualzz_client::{AvatarFile, RestClient};
 use mutualzz_protocol::EXPRESSION_TYPE_STICKER;
@@ -126,7 +126,7 @@ impl ExpressionEditorState {
             window,
             move |_state, input, _event: &InputStateEvent, window, cx| {
                 let text = input.read(cx).text().to_owned();
-                let sanitized = sanitize_expression_name(&text, expression_type);
+                let sanitized = sanitize_expression_name_input(&text, expression_type);
                 if sanitized != text {
                     input.update(cx, |input, cx| input.set_content(sanitized, window, cx));
                 }
@@ -323,8 +323,9 @@ impl ExpressionEditorState {
         let Some(area) = self.cropped_area(container) else {
             return;
         };
-        let name = self.name.read(cx).text().to_owned();
-        if name.trim().is_empty() {
+        let name =
+            sanitize_expression_name(self.name.read(cx).text(), self.pending.expression_type);
+        if name.is_empty() {
             self.name_error = Some(t("settings:expressions.nameEmpty").into());
             cx.notify();
             return;

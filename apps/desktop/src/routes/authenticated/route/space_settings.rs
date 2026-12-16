@@ -226,20 +226,19 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut elements = Vec::new();
-        if let Some(pending) = self.space_expression_editor.clone() {
+        if let Some(target) = self.space_expression_editor.clone() {
             let close = cx.weak_entity();
             elements.push(
-                crate::components::expression::expression_editor::expression_editor(
-                    crate::components::expression::expression_editor::ExpressionEditorProps {
-                        pending,
-                        rest: self.rest.clone(),
-                        on_close: Rc::new(move |_window, cx| {
-                            let _ = close.update(cx, |chat, cx| {
-                                chat.space_expression_editor = None;
-                                cx.notify();
-                            });
-                        }),
-                    },
+                crate::components::settings::expressions::expressions_settings_page::expression_editor_modal(
+                    target,
+                    self.rest.clone(),
+                    self.state.clone(),
+                    Rc::new(move |_window, cx| {
+                        let _ = close.update(cx, |chat, cx| {
+                            chat.space_expression_editor = None;
+                            cx.notify();
+                        });
+                    }),
                     window,
                     cx,
                 ),

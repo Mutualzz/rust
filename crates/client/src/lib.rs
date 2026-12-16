@@ -56,6 +56,8 @@ pub mod roles;
 pub mod settings;
 pub mod slowmode;
 mod snowflake;
+pub mod sound_editing;
+pub mod soundboard;
 pub mod space_flags;
 pub mod space_profile;
 pub mod staff;
@@ -84,7 +86,8 @@ pub use preferences::{
     CHAT_FONT_SCALE_MAX, CHAT_FONT_SCALE_MIN, CHAT_FONT_SCALE_STEP, DEFAULT_IDLE_THRESHOLD_MINUTES,
     IDLE_THRESHOLD_MINUTES, MESSAGE_DISPLAY_OPTIONS, MessagePreferences, NotificationPreferences,
     PRIVACY_OPTIONS, PrivacyPreferences, QUICK_REACTION_SLOTS, TIMESTAMP_FORMAT_OPTIONS,
-    favorite_emoji_key, parse_favorite_emoji_key, toggle_favorite, toggle_favorite_gif,
+    favorite_emoji_key, is_favorite_emoji, normalize_favorite_emoji_key, parse_favorite_emoji_key,
+    toggle_favorite, toggle_favorite_emoji, toggle_favorite_gif,
 };
 pub use rest::cosmetics::{
     COSMETIC_LIBRARY_PAGE_SIZE, CosmeticBody, CosmeticEquipValue, CosmeticLibraryPage,

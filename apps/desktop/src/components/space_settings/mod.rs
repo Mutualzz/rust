@@ -30,13 +30,18 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::staff::VANITY_MAX_LENGTH;
 use mutualzz_client::{ClientState, RestClient};
-use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, Space, SpaceBan};
+use mutualzz_protocol::{
+    EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_SOUND, EXPRESSION_TYPE_STICKER, Space, SpaceBan,
+};
 use mutualzz_ui::{Button, ButtonProps, HorizontalAlign, InputState, InputStateEvent};
 use mutualzz_ui_core::{Color, Variant};
 
 use crate::components::button;
 use crate::components::image_cropper::ImageCropperState;
 use crate::components::settings::SettingsAction;
+use crate::components::settings::expressions::expressions_settings_page::{
+    ExpressionEditorTarget, ExpressionsPageState,
+};
 use crate::components::settings::settings_identity_card::{
     SettingsIdentityCardProps, settings_identity_card,
 };
@@ -46,7 +51,6 @@ use crate::components::settings::settings_modal_frame::{
 use crate::components::settings::state::{SettingsState, begin_frame, navigate};
 use crate::components::settings::types::{SettingsLocation, resolve_settings_location};
 use crate::components::space::space_icon::space_icon;
-use crate::components::user_settings::pages::user::expressions::user_expressions_settings::ExpressionsPageState;
 use space_settings_categories::space_settings_categories;
 
 const IDENTITY_ICON_SIZE: f32 = 44.0;
@@ -68,7 +72,7 @@ pub enum SpaceSettingsEvent {
     AddRoleMembers {
         role_id: String,
     },
-    EditExpression(Box<crate::components::expression::expression_editor::PendingExpression>),
+    EditExpression(Box<ExpressionEditorTarget>),
 }
 
 pub struct SpaceSettingsModal {
@@ -479,6 +483,7 @@ impl SpaceSettingsModal {
             "theme" => self.theme_page(window, cx),
             "expressions/emojis" => self.expressions_page(EXPRESSION_TYPE_EMOJI, window, cx),
             "expressions/stickers" => self.expressions_page(EXPRESSION_TYPE_STICKER, window, cx),
+            "expressions/sounds" => self.expressions_page(EXPRESSION_TYPE_SOUND, window, cx),
             "roles" => self.roles_page(window, cx),
             "invites" => self.invites_page(window, cx),
             "bans" => self.bans_page(window, cx),

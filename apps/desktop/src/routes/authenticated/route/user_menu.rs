@@ -967,12 +967,55 @@ impl ChatView {
         .detach();
     }
 
+    fn user_soundboard_mute_entry(
+        &self,
+        user_id: &str,
+        cx: &mut Context<Self>,
+    ) -> ContextMenuEntry {
+        let chat = cx.weak_entity();
+        let user_id = user_id.to_owned();
+        ContextMenuEntry::Element(std::rc::Rc::new(move |menu, cx| {
+            let muted = cx.global::<VoiceStore>().soundboard.is_user_muted(&user_id);
+            let chat = chat.clone();
+            let toggle_user_id = user_id.clone();
+            voice_mix_item("context-voice-mute-soundboard", cx)
+                .content(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_1()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .typography(TypographyLevel::BodyXs)
+                                .child(t("chat:voice.controls.muteSoundboard")),
+                        )
+                        .child(mutualzz_ui::Checkbox::new(
+                            "context-voice-mute-soundboard-check",
+                            mutualzz_ui::CheckboxProps {
+                                color: mutualzz_ui_core::ColorValue::Theme(Color::Neutral),
+                                checked: muted,
+                                ..mutualzz_ui::CheckboxProps::default()
+                            },
+                        )),
+                )
+                .on_click(move |_event, _window, cx| {
+                    let _ = chat.update(cx, |chat, cx| {
+                        chat.toggle_user_soundboard_muted(&toggle_user_id, cx)
+                    });
+                    menu.update(cx, |_menu, cx| cx.notify());
+                })
+                .into_any_element()
+        }))
+    }
+
     fn user_voice_mix_entries(
         &self,
         user_id: &str,
         stream: bool,
         cx: &mut Context<Self>,
-    ) -> [ContextMenuEntry; 2] {
+    ) -> Vec<ContextMenuEntry> {
         let mute_chat = cx.weak_entity();
         let mute_user_id = user_id.to_owned();
         let mute_row = ContextMenuEntry::Element(std::rc::Rc::new(move |menu, cx| {
@@ -1150,7 +1193,15 @@ impl ChatView {
                 )
                 .into_any_element()
         }));
-        [mute_row, volume_row]
+        if stream {
+            vec![mute_row, volume_row]
+        } else {
+            vec![
+                mute_row,
+                self.user_soundboard_mute_entry(user_id, cx),
+                volume_row,
+            ]
+        }
     }
 
     fn roles_submenu(

@@ -470,6 +470,8 @@ pub struct MessagePreferencesPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub favorite_stickers: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorite_sounds: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_emoji_picker: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_gif_picker: Option<bool>,
@@ -1704,7 +1706,7 @@ pub enum ReactionEmoji {
     Expression { expression: Expression },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Expression {
     pub id: String,
@@ -1715,10 +1717,70 @@ pub struct Expression {
     pub author_id: Option<String>,
     pub space_id: Option<String>,
     pub animated: bool,
+    #[serde(flatten)]
+    pub details: Box<ExpressionDetails>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpressionDetails {
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub tags: Option<String>,
+    #[serde(default)]
+    pub volume: Option<serde_json::Number>,
+    #[serde(default)]
+    pub emoji_id: Option<String>,
+    #[serde(default)]
+    pub emoji_name: Option<String>,
+    #[serde(default)]
+    pub duration_ms: Option<u64>,
+}
+
+impl Expression {
+    pub fn sound_volume(&self) -> f32 {
+        self.details
+            .volume
+            .as_ref()
+            .and_then(serde_json::Number::as_f64)
+            .map_or(1.0, |volume| volume.clamp(0.0, 1.0) as f32)
+    }
 }
 
 pub const EXPRESSION_TYPE_EMOJI: u8 = 0;
 pub const EXPRESSION_TYPE_STICKER: u8 = 1;
+pub const EXPRESSION_TYPE_SOUND: u8 = 2;
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceChannelEffectSound {
+    pub id: String,
+    pub name: String,
+    pub asset_hash: String,
+    #[serde(default)]
+    pub volume: Option<f32>,
+    #[serde(default)]
+    pub emoji_id: Option<String>,
+    #[serde(default)]
+    pub emoji_name: Option<String>,
+}
+
+impl VoiceChannelEffectSound {
+    pub fn clamped_volume(&self) -> f32 {
+        self.volume.unwrap_or(1.0).clamp(0.0, 1.0)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceChannelEffectSendPayload {
+    pub channel_id: String,
+    #[serde(default)]
+    pub space_id: Option<String>,
+    pub user_id: String,
+    pub sound: VoiceChannelEffectSound,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

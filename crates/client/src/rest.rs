@@ -17,8 +17,10 @@ mod bridges;
 mod changelogs;
 pub mod cosmetics;
 mod discovery;
+mod expressions;
 mod fonts;
 mod role_members;
+mod soundboard;
 mod staff;
 mod support;
 pub mod theme_library;
@@ -350,6 +352,10 @@ impl RestClient {
             "{}/expressions/{expression_id}/{asset_hash}.webp?format=webp&size=64{animated_query}",
             self.cdn_url
         )
+    }
+
+    pub fn sound_url(&self, sound_id: &str, asset_hash: &str) -> String {
+        format!("{}/expressions/{sound_id}/{asset_hash}.mp3", self.cdn_url)
     }
 
     pub fn expression_url(&self, expression: &Expression) -> String {
@@ -902,6 +908,41 @@ impl RestClient {
         }
         if let Some(crop) = crop {
             form = form.text("crop", serde_json::to_string(&crop)?);
+        }
+        let response = self
+            .http
+            .put(format!("{}/expressions", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn update_expression(
+        &self,
+        expression_id: &str,
+        patch: &serde_json::Value,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .patch(format!("{}/expressions/{expression_id}", self.base_url))
+            .json(patch)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn upload_expression(
+        &self,
+        file: AvatarFile,
+        fields: Vec<(&'static str, String)>,
+    ) -> Result<()> {
+        let part = reqwest::multipart::Part::bytes(file.bytes)
+            .file_name(file.filename)
+            .mime_str(&file.content_type)?;
+        let mut form = reqwest::multipart::Form::new().part("expression", part);
+        for (key, value) in fields {
+            form = form.text(key, value);
         }
         let response = self
             .http

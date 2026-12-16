@@ -1,6 +1,8 @@
 use gpui::{AnyElement, App, Empty, Entity, Window, div, prelude::*};
 use mutualzz_client::{MessagePreferences, RestClient};
-use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, Expression, User};
+use mutualzz_protocol::{
+    EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_SOUND, EXPRESSION_TYPE_STICKER, User,
+};
 use mutualzz_ui_core::theme_spacing;
 
 use crate::components::avatar::avatar_editor::avatar_editor_page::OpenAvatarStudio;
@@ -44,9 +46,7 @@ use crate::components::user_settings::pages::app::app_voice_video_settings::{
 use crate::components::user_settings::pages::user::discord_import_settings::{
     DiscordImportData, discord_import_settings,
 };
-use crate::components::user_settings::pages::user::expressions::user_expressions_settings::{
-    ExpressionsProps, user_expressions_settings,
-};
+use crate::components::user_settings::pages::user::expressions::user_expressions_settings::user_expressions_settings;
 use crate::components::user_settings::pages::user::space_profiles_settings::{
     SpaceProfilesData, space_profiles_settings,
 };
@@ -88,7 +88,6 @@ pub struct UserSettingsPageData {
     pub on_open_cosmetic_creator: OpenCosmeticCreator,
     pub on_run_setup: SettingsAction,
     pub on_discord_unlinked: DiscordUnlinked,
-    pub expressions: Vec<Expression>,
     pub discord_import: DiscordImportData,
     pub space_profiles: SpaceProfilesData,
     pub client_state: Entity<mutualzz_client::ClientState>,
@@ -127,16 +126,6 @@ impl UserSettingsPageData {
             values: self.appearance.clone(),
             content_width: settings_page_width(window),
             on_action: self.on_appearance_action.clone(),
-        }
-    }
-
-    fn expressions_props(&self, expression_type: u8) -> ExpressionsProps<'_> {
-        ExpressionsProps {
-            rest: &self.rest,
-            expressions: &self.expressions,
-            author_id: self.current_user.as_ref().map(|user| user.id.clone()),
-            expression_type,
-            settings: &self.settings,
         }
     }
 }
@@ -182,12 +171,27 @@ pub fn user_settings_page(
             cx,
         ),
         "profile/spaces" => space_profiles_settings(data.space_profiles.clone(), cx),
-        "expressions/emojis" => {
-            user_expressions_settings(data.expressions_props(EXPRESSION_TYPE_EMOJI), window, cx)
-        }
-        "expressions/stickers" => {
-            user_expressions_settings(data.expressions_props(EXPRESSION_TYPE_STICKER), window, cx)
-        }
+        "expressions/emojis" => user_expressions_settings(
+            EXPRESSION_TYPE_EMOJI,
+            &data.client_state,
+            &data.rest,
+            window,
+            cx,
+        ),
+        "expressions/stickers" => user_expressions_settings(
+            EXPRESSION_TYPE_STICKER,
+            &data.client_state,
+            &data.rest,
+            window,
+            cx,
+        ),
+        "expressions/sounds" => user_expressions_settings(
+            EXPRESSION_TYPE_SOUND,
+            &data.client_state,
+            &data.rest,
+            window,
+            cx,
+        ),
         "account" => match data.current_user.clone() {
             Some(account) => user_account_settings(
                 AccountProps {

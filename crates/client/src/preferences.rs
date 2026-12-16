@@ -32,6 +32,7 @@ pub struct MessagePreferences {
     pub favorite_emojis: Vec<String>,
     pub favorite_gifs: Vec<String>,
     pub favorite_stickers: Vec<String>,
+    pub favorite_sounds: Vec<String>,
     pub show_emoji_picker: bool,
     pub show_gif_picker: bool,
     pub show_sticker_picker: bool,
@@ -57,6 +58,7 @@ impl Default for MessagePreferences {
             favorite_emojis: Vec::new(),
             favorite_gifs: Vec::new(),
             favorite_stickers: Vec::new(),
+            favorite_sounds: Vec::new(),
             show_emoji_picker: true,
             show_gif_picker: true,
             show_sticker_picker: true,
@@ -84,6 +86,7 @@ impl MessagePreferences {
             favorite_emojis,
             favorite_gifs,
             favorite_stickers,
+            favorite_sounds,
             show_emoji_picker,
             show_gif_picker,
             show_sticker_picker,
@@ -110,6 +113,9 @@ impl MessagePreferences {
         }
         if let Some(value) = favorite_stickers {
             self.favorite_stickers = value;
+        }
+        if let Some(value) = favorite_sounds {
+            self.favorite_sounds = value;
         }
         let flags = [
             (
@@ -250,6 +256,41 @@ pub fn toggle_favorite(favorites: &[String], key: &str) -> Vec<String> {
     }
 }
 
+pub fn normalize_favorite_emoji_key(key: &str) -> String {
+    if key.starts_with("custom:") {
+        key.to_owned()
+    } else {
+        key.to_uppercase().replace("-FE0F", "")
+    }
+}
+
+fn favorite_emoji_position(favorites: &[String], key: &str) -> Option<usize> {
+    let wanted = normalize_favorite_emoji_key(key);
+    favorites
+        .iter()
+        .position(|favorite| normalize_favorite_emoji_key(favorite) == wanted)
+}
+
+pub fn is_favorite_emoji(favorites: &[String], key: &str) -> bool {
+    favorite_emoji_position(favorites, key).is_some()
+}
+
+pub fn toggle_favorite_emoji(favorites: &[String], key: &str) -> Vec<String> {
+    match favorite_emoji_position(favorites, key) {
+        Some(index) => favorites
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| *position != index)
+            .map(|(_, favorite)| favorite.clone())
+            .collect(),
+        None => favorites
+            .iter()
+            .cloned()
+            .chain(std::iter::once(key.to_owned()))
+            .collect(),
+    }
+}
+
 pub fn parse_favorite_emoji_key(key: &str) -> Option<(&str, Option<&str>)> {
     if key.starts_with("custom:") {
         return None;
@@ -296,6 +337,22 @@ mod tests {
         let added = toggle_favorite(&[], "a");
         assert_eq!(added, vec!["a".to_owned()]);
         assert!(toggle_favorite(&added, "a").is_empty());
+    }
+
+    #[test]
+    fn favorite_emojis_match_with_or_without_variation_selectors() {
+        let from_mobile = vec!["2764:".to_owned(), "custom:9".to_owned()];
+        assert!(is_favorite_emoji(&from_mobile, "2764-FE0F:"));
+        assert!(is_favorite_emoji(&from_mobile, "custom:9"));
+        assert!(!is_favorite_emoji(&from_mobile, "2764-FE0F:1F3FB"));
+        assert_eq!(
+            toggle_favorite_emoji(&from_mobile, "2764-FE0F:"),
+            vec!["custom:9".to_owned()]
+        );
+        assert_eq!(
+            toggle_favorite_emoji(&["custom:9".to_owned()], "1F44F:"),
+            vec!["custom:9".to_owned(), "1F44F:".to_owned()]
+        );
     }
 
     #[test]

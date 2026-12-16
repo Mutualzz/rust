@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use gpui::{App, Global};
+use mutualzz_client::soundboard::SoundboardSettings;
 use mutualzz_client::voice::{ScreenStreamMixes, UserVoiceMixes};
 use mutualzz_voice::session::UserAudioMix;
 use mutualzz_voice::{DEFAULT_DEVICE_ID, DeviceOption};
@@ -17,6 +18,8 @@ pub struct PersistedVoiceStore {
     mixes: UserVoiceMixes,
     #[serde(flatten)]
     screen_mixes: ScreenStreamMixes,
+    #[serde(flatten)]
+    soundboard: SoundboardSettings,
     current_input_device_id: Option<String>,
     current_output_device_id: Option<String>,
     current_camera_device_id: Option<String>,
@@ -26,6 +29,7 @@ pub struct PersistedVoiceStore {
 pub struct VoiceStore {
     pub mixes: UserVoiceMixes,
     pub screen_mixes: ScreenStreamMixes,
+    pub soundboard: SoundboardSettings,
     pub recording_push_to_talk_key: bool,
     pub current_input_device_id: Option<String>,
     pub current_output_device_id: Option<String>,
@@ -136,6 +140,7 @@ impl VoiceStore {
             &PersistedVoiceStore {
                 mixes: self.mixes.clone(),
                 screen_mixes: self.screen_mixes.clone(),
+                soundboard: self.soundboard.clone(),
                 current_input_device_id: self.current_input_device_id.clone(),
                 current_output_device_id: self.current_output_device_id.clone(),
                 current_camera_device_id: self.current_camera_device_id.clone(),
@@ -149,6 +154,7 @@ pub fn init(cx: &mut App) {
     cx.set_global(VoiceStore {
         mixes: persisted.mixes,
         screen_mixes: persisted.screen_mixes,
+        soundboard: persisted.soundboard,
         current_input_device_id: persisted.current_input_device_id,
         current_output_device_id: persisted.current_output_device_id,
         current_camera_device_id: persisted.current_camera_device_id,
@@ -191,5 +197,18 @@ mod tests {
         assert!(parsed.mixes.is_muted("7"));
         assert_eq!(parsed.current_input_device_id.as_deref(), Some("default"));
         assert_eq!(parsed.current_output_device_id, None);
+        assert_eq!(parsed.soundboard.soundboard_volume, 100);
+    }
+
+    #[test]
+    fn soundboard_settings_round_trip_with_the_store() {
+        let parsed: PersistedVoiceStore = serde_json::from_str(
+            r#"{"soundboardVolume":40,"soundboardMutedByUser":["3"],"soundboardRecentPlays":["9"]}"#,
+        )
+        .expect("parses");
+        assert_eq!(parsed.soundboard.soundboard_volume, 40);
+        assert!(parsed.soundboard.is_user_muted("3"));
+        let saved = serde_json::to_value(&parsed).expect("serializes");
+        assert_eq!(saved["soundboardRecentPlays"], serde_json::json!(["9"]));
     }
 }

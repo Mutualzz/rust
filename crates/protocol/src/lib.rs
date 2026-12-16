@@ -53,8 +53,9 @@ pub use models::{
     USER_FLAG_VERIFIED, UserProfile,
 };
 pub use models::{
-    EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_STICKER, ExpressionDeletePayload, MemberRoleChange,
-    SpaceMember,
+    EXPRESSION_TYPE_EMOJI, EXPRESSION_TYPE_SOUND, EXPRESSION_TYPE_STICKER, ExpressionDeletePayload,
+    ExpressionDetails, MemberRoleChange, SpaceMember, VoiceChannelEffectSendPayload,
+    VoiceChannelEffectSound,
 };
 pub use models::{InviteDetails, InviteSpace, InviteSpaceMember};
 pub use models::{

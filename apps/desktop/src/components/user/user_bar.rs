@@ -82,6 +82,7 @@ pub struct VoicePill {
     pub noise_suppression: bool,
     pub noise_suppression_pending: bool,
     pub on_set_noise_suppression: UserBarToggle,
+    pub soundboard: crate::components::call::stage::soundboard_picker::SoundboardPickerData,
 }
 
 fn media_control(
@@ -115,7 +116,7 @@ fn media_control(
     }
 }
 
-fn media_row(pill: &VoicePill, cx: &App) -> gpui::Div {
+fn media_row(pill: &VoicePill, soundboard: Option<AnyElement>, cx: &App) -> gpui::Div {
     let theme = cx.theme();
     let success = theme.colors.success;
     let primary = theme.typography.colors.primary;
@@ -167,6 +168,7 @@ fn media_row(pill: &VoicePill, cx: &App) -> gpui::Div {
             pill.on_toggle_screen_share.clone(),
             cx,
         ))
+        .children(soundboard)
         .when(
             pill.screen_share_enabled && pill.screen_share_supports_audio,
             |row| {
@@ -194,9 +196,10 @@ fn voice_pill(
     pill: VoicePill,
     now: Option<i64>,
     channel_name_element: Option<AnyElement>,
+    soundboard: Option<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    let row = media_row(&pill, cx);
+    let row = media_row(&pill, soundboard, cx);
     let noise = (pill.status == VoiceConnectionStatus::Connected).then(|| noise_popover(&pill, cx));
     let theme = cx.theme();
     let (title, title_color) = match pill.status {
@@ -411,6 +414,16 @@ impl RenderOnce for UserBar {
                 clock.read(cx);
                 crate::components::channel::channel_list::now_millis()
             });
+        let soundboard_deafened = self.voice.effective_self_deaf;
+        let soundboard = self.voice.pill.as_ref().map(|pill| {
+            crate::components::call::stage::soundboard_picker::soundboard_picker(
+                crate::components::call::stage::soundboard_picker::SoundboardPlacement::UserBar,
+                soundboard_deafened,
+                &pill.soundboard,
+                window,
+                cx,
+            )
+        });
         let channel_name_element = self
             .voice
             .pill
@@ -610,7 +623,9 @@ impl RenderOnce for UserBar {
             .mb(theme_spacing(2.0))
             .ml(theme_spacing(1.0))
             .w(relative(USER_BAR_WIDTH_FRACTION))
-            .children(pill.map(|pill| voice_pill(pill, pill_now, channel_name_element, cx)))
+            .children(
+                pill.map(|pill| voice_pill(pill, pill_now, channel_name_element, soundboard, cx)),
+            )
             .child(
                 paper(bar_props, cx)
                     .flex_row()

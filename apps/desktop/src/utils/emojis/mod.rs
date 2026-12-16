@@ -27,6 +27,35 @@ pub fn find_emoji(unified: &str) -> Option<&'static PickerEmoji> {
     all_emojis().find(|emoji| emoji.unified == unified)
 }
 
+fn normalize_unified(unified: &str) -> String {
+    unified.to_uppercase().replace("-FE0F", "")
+}
+
+pub fn find_emoji_by_native(native: &str) -> Option<(&'static PickerEmoji, Option<&'static str>)> {
+    let unified = native
+        .chars()
+        .map(|character| format!("{:04X}", u32::from(character)))
+        .collect::<Vec<_>>()
+        .join("-");
+    find_emoji_by_unified(&unified)
+}
+
+pub fn find_emoji_by_unified(
+    unified: &str,
+) -> Option<(&'static PickerEmoji, Option<&'static str>)> {
+    let wanted = normalize_unified(unified);
+    all_emojis().find_map(|emoji| {
+        if normalize_unified(emoji.unified) == wanted {
+            return Some((emoji, None));
+        }
+        emoji
+            .skin_variations
+            .iter()
+            .find(|variation| normalize_unified(variation.unified) == wanted)
+            .map(|variation| (emoji, Some(variation.tone)))
+    })
+}
+
 pub fn sheet_position(emoji: &PickerEmoji, skin_tone: Option<&str>) -> (u16, u16) {
     skin_tone
         .and_then(|tone| {
@@ -91,6 +120,21 @@ mod tests {
                 .any(|emoji| emoji.unified == "1F44F")
         );
         assert!(search_emojis("  ").is_empty());
+    }
+
+    #[test]
+    fn native_emojis_resolve_with_or_without_variation_selectors() {
+        let (heart, tone) = find_emoji_by_native("❤️").expect("heart exists");
+        assert_eq!(heart.unified, "2764-FE0F");
+        assert_eq!(tone, None);
+        let (plain_heart, _tone) = find_emoji_by_native("\u{2764}").expect("plain heart exists");
+        assert_eq!(plain_heart.unified, "2764-FE0F");
+        let (clap, tone) = find_emoji_by_native("👏🏽").expect("toned clap exists");
+        assert_eq!(clap.unified, "1F44F");
+        assert_eq!(tone, Some("1F3FD"));
+        assert!(find_emoji_by_native("a").is_none());
+        let (heart_by_code, _tone) = find_emoji_by_unified("2764").expect("heart by code");
+        assert_eq!(heart_by_code.unified, "2764-FE0F");
     }
 
     #[test]

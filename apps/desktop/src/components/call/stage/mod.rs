@@ -7,6 +7,7 @@ pub mod call_stream_volume;
 pub mod call_tile;
 pub mod call_tile_controls;
 pub mod call_tile_name;
+pub mod soundboard_picker;
 pub mod stage_view;
 
 use gpui::{ClickEvent, Context, Hsla, WeakEntity, Window};
@@ -62,6 +63,7 @@ pub struct CallControlsData {
     pub sharing: bool,
     pub stream_supports_audio: bool,
     pub stream_audio_on: bool,
+    pub soundboard: soundboard_picker::SoundboardPickerData,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -55,6 +55,7 @@ pub fn space_settings_categories(permissions: u64, is_owner: bool) -> Vec<Settin
                 .subcategories(vec![
                     SettingsSubcategory::new("emojis", "settings:expressions.emojis"),
                     SettingsSubcategory::new("stickers", "settings:expressions.stickers"),
+                    SettingsSubcategory::new("sounds", "settings:expressions.sounds"),
                 ]),
                 &[PERMISSION_MANAGE_EXPRESSIONS, PERMISSION_CREATE_EXPRESSIONS],
             )

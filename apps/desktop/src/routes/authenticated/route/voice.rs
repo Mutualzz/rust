@@ -432,6 +432,7 @@ impl ChatView {
                 }
                 VoiceEffect::StopKeepAlive => self.voice_runtime.keep_alive = None,
                 VoiceEffect::Teardown => {
+                    sound_store::stop_soundboard(cx);
                     self.voice_runtime.connect_task = None;
                     self.voice_runtime.events_task = None;
                     self.voice_runtime.camera_task = None;
@@ -472,6 +473,9 @@ impl ChatView {
                     space_mute,
                     mic_test,
                 } => {
+                    if self_deaf {
+                        sound_store::stop_soundboard(cx);
+                    }
                     if let Some(session) = self.current_voice_session(None) {
                         Tokio::spawn(cx, async move {
                             session.set_space_mute(space_mute).await;
@@ -514,6 +518,9 @@ impl ChatView {
                     },
                     cx,
                 ),
+                VoiceEffect::PlaySoundboardSound(payload) => {
+                    self.play_soundboard_effect(payload, cx);
+                }
                 VoiceEffect::SaveSettings(patch) => {
                     let rest = self.rest.clone();
                     Tokio::spawn(cx, async move {
@@ -692,6 +699,7 @@ impl ChatView {
                             .update(cx, |chat, cx| chat.set_noise_suppression(enabled, cx));
                     })
                 },
+                soundboard: self.soundboard_picker_data(state, cx.weak_entity()),
             }
         });
         let mute_chat = cx.weak_entity();
@@ -881,6 +889,7 @@ impl ChatView {
             can_use_vad: state.can_use_vad_in_current_channel(),
             effective_input_mode: state.effective_voice_input_mode(),
             recording_push_to_talk_key: cx.global::<VoiceStore>().recording_push_to_talk_key,
+            soundboard_volume: cx.global::<VoiceStore>().soundboard.soundboard_volume,
         }
     }
 
@@ -899,6 +908,9 @@ impl ChatView {
                 self.update_voice_settings(cx, |settings| {
                     settings.speaker_volume = account_settings_store::clamp_voice_volume(value)
                 })
+            }
+            VoiceVideoAction::SetSoundboardVolume(value) => {
+                self.set_soundboard_volume(value, true, cx)
             }
             VoiceVideoAction::SetInputMode(mode) => {
                 self.update_voice_settings(cx, |settings| settings.voice_input_mode = mode)
@@ -967,7 +979,7 @@ impl ChatView {
             .clone()
     }
 
-    fn resolved_devices(cx: &App) -> (Option<String>, Option<String>) {
+    pub(super) fn resolved_devices(cx: &App) -> (Option<String>, Option<String>) {
         let store = cx.global::<VoiceStore>();
         (
             resolve_device_id(store.current_input_device_id.as_deref(), true),
@@ -2284,6 +2296,7 @@ impl ChatView {
             sharing: voice.screen_share_enabled,
             stream_supports_audio: voice.screen_share_supports_audio,
             stream_audio_on: voice.screen_share_audio_enabled,
+            soundboard: self.soundboard_picker_data(state, chat.clone()),
         });
         let join = if state.calls.is_ringing_for_me(channel_id, &self_id) {
             Some(CallJoin::Answer)
@@ -2370,8 +2383,8 @@ impl ChatView {
                 .and_then(|user| user.accent_color.as_deref())
                 .and_then(mutualzz_ui_core::parse_color),
             speaking: is_participant
-                && voice.is_user_speaking(user_id)
-                && !(is_self && voice.effective_self_mute()),
+                && (voice.is_user_speaking(user_id) && !(is_self && voice.effective_self_mute())
+                    || sound_store::is_user_playing_sound(user_id, cx)),
             connecting: is_participant
                 && is_self
                 && voice.status == mutualzz_client::voice::VoiceConnectionStatus::Connecting,
@@ -2693,7 +2706,8 @@ impl ChatView {
                     screen_on,
                     can_drag,
                     speaking: state.voice.is_user_speaking(&voice_state.user_id)
-                        && !(is_own && state.voice.effective_self_mute()),
+                        && !(is_own && state.voice.effective_self_mute())
+                        || sound_store::is_user_playing_sound(&voice_state.user_id, cx),
                     state: voice_state.clone(),
                     user,
                     display_name,

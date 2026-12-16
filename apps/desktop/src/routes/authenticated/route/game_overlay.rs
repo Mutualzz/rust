@@ -56,13 +56,13 @@ pub(super) fn install_game_overlay(
 ) {
     overlay::install(cx.weak_entity(), rest.clone(), cx);
     cx.set_global(OverlayChatFeed::default());
-    let initial_voice = game_overlay_voice_snapshot(state.read(cx));
+    let initial_voice = game_overlay_voice_snapshot(state.read(cx), cx);
     let mut previous_roster = voice_roster(state.read(cx), &initial_voice);
     overlay::set_voice(initial_voice, cx);
     sync_overlay_chat(state, &rest, cx);
     let observed_rest = rest.clone();
     cx.observe(state, move |_chat, state, cx| {
-        let voice = game_overlay_voice_snapshot(state.read(cx));
+        let voice = game_overlay_voice_snapshot(state.read(cx), cx);
         let roster = voice_roster(state.read(cx), &voice);
         let own_user_id = state
             .read(cx)
@@ -77,6 +77,12 @@ pub(super) fn install_game_overlay(
     .detach();
     cx.observe(state, |chat, _state, cx| chat.sync_global_push_to_talk(cx))
         .detach();
+    let playback_state = state.clone();
+    cx.observe_global::<crate::stores::sound_store::SoundboardPlayback>(move |_chat, cx| {
+        let voice = game_overlay_voice_snapshot(playback_state.read(cx), cx);
+        overlay::set_voice(voice, cx);
+    })
+    .detach();
     cx.observe_global::<crate::stores::account_settings_store::AccountSettingsStore>(|chat, cx| {
         chat.sync_global_push_to_talk(cx)
     })
@@ -460,7 +466,7 @@ fn overlay_chat_snapshot(state: &ClientState, cx: &App) -> OverlayChatSnapshot {
     }
 }
 
-fn game_overlay_voice_snapshot(state: &ClientState) -> OverlayVoiceSnapshot {
+fn game_overlay_voice_snapshot(state: &ClientState, cx: &App) -> OverlayVoiceSnapshot {
     let voice = &state.voice;
     let Some(channel_id) = voice.current_channel_id() else {
         return OverlayVoiceSnapshot::default();
@@ -512,7 +518,8 @@ fn game_overlay_voice_snapshot(state: &ClientState) -> OverlayVoiceSnapshot {
                 name,
                 name_color,
                 speaking: voice.is_user_speaking(&voice_state.user_id)
-                    && !(is_self && voice.effective_self_mute()),
+                    && !(is_self && voice.effective_self_mute())
+                    || crate::stores::sound_store::is_user_playing_sound(&voice_state.user_id, cx),
                 self_muted: if is_self {
                     voice.self_mute
                 } else {

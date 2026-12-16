@@ -7,7 +7,7 @@ use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::emoji_autocomplete::{EmojiUsage, can_use_custom_emoji};
 use mutualzz_client::permissions::PERMISSION_USE_EXTERNAL_EMOJIS;
 use mutualzz_client::{ClientState, RestClient};
-use mutualzz_i18n::{t, t_count};
+use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, Expression};
 use mutualzz_ui::StyledTypography;
 use mutualzz_ui::{
@@ -18,12 +18,15 @@ use mutualzz_ui_core::{ColorLike, SizeValue, Variant, theme_spacing};
 
 use crate::components::expression::gif_picker::{GifPicker, GifPickerEvent};
 use crate::components::expression::sticker_picker::{StickerPicker, StickerPickerEvent};
+use crate::components::expression::top_expressions::{ensure_top_expressions, top_expressions};
 use crate::components::icon_button;
 use crate::components::paper::{self, paper};
 use crate::stores::recent_emoji_store::RecentEmojiStore;
 use crate::utils::emojis::emoji_picker_data::{PICKER_CATEGORIES, PickerEmoji};
 use crate::utils::emojis::emoji_sprite::sprite_emoji;
-use crate::utils::emojis::{find_emoji, search_emojis, sheet_position};
+use crate::utils::emojis::{
+    find_emoji, find_emoji_by_native, find_emoji_by_unified, search_emojis, sheet_position,
+};
 
 pub const PICKER_WIDTH: f32 = 500.0;
 pub const PICKER_HEIGHT: f32 = 500.0;
@@ -57,6 +60,7 @@ const CLAP_UNIFIED: &str = "1F44F";
 const SKIN_TONES: [&str; 5] = ["1F3FB", "1F3FC", "1F3FD", "1F3FE", "1F3FF"];
 const RECENT_CATEGORY: &str = "recent";
 const FAVORITES_CATEGORY: &str = "favorites";
+const TOP_CATEGORY: &str = "top";
 const MY_EMOJIS_CATEGORY: &str = "my-emojis";
 const CUSTOM_IMAGE_RADIUS: f32 = 4.0;
 const SIDEBAR_SPACE_ICON_SIZE: f32 = 22.0;
@@ -166,6 +170,7 @@ type RowsKey = (
     Vec<crate::stores::recent_emoji_store::RecentEmoji>,
     Vec<String>,
     Vec<String>,
+    Vec<mutualzz_client::expressions::TopEmoji>,
 );
 
 impl EventEmitter<EmojiPickerEvent> for EmojiPicker {}
@@ -244,6 +249,13 @@ impl EmojiPicker {
     ) -> Self {
         cx.observe(&client_state, |_picker, _state, cx| cx.notify())
             .detach();
+        let top_space_id = channel_id
+            .as_ref()
+            .and_then(|channel_id| client_state.read(cx).channels.get(channel_id))
+            .and_then(|channel| channel.space_id.clone());
+        if let Some(space_id) = top_space_id.as_deref() {
+            ensure_top_expressions(&rest, space_id, cx);
+        }
         self.custom_source = Some(CustomSource {
             rest,
             client_state,
@@ -318,6 +330,18 @@ impl EmojiPicker {
         CustomEmojis { mine, spaces }
     }
 
+    fn top_space(&self, cx: &App) -> Option<(String, String)> {
+        let source = self.custom_source.as_ref()?;
+        let state = source.client_state.read(cx);
+        let space_id = state
+            .channels
+            .get(source.channel_id.as_ref()?)?
+            .space_id
+            .clone()?;
+        let space = state.spaces.iter().find(|space| space.id == space_id)?;
+        Some((space_id, space.name.clone()))
+    }
+
     fn custom_cell(&self, expression: &Expression) -> Option<PickerCell> {
         let source = self.custom_source.as_ref()?;
         Some(PickerCell::Custom {
@@ -374,6 +398,12 @@ impl EmojiPicker {
             .favorite_emojis
             .clone();
         let custom = self.custom_emojis(cx);
+        let top_space = self.top_space(cx);
+        let top_emojis = top_space
+            .as_ref()
+            .and_then(|(space_id, _name)| top_expressions(space_id, cx))
+            .map(|top| top.emojis.clone())
+            .unwrap_or_default();
         let custom_ids: Vec<String> = custom
             .all()
             .map(|expression| expression.id.clone())
@@ -384,6 +414,7 @@ impl EmojiPicker {
             recents.clone(),
             favorites.clone(),
             custom_ids,
+            top_emojis.clone(),
         );
         if self.rows_key.as_ref() == Some(&key) {
             return;
@@ -442,7 +473,7 @@ impl EmojiPicker {
                         return self.custom_cell(expression);
                     }
                     let (unified, tone) = mutualzz_client::parse_favorite_emoji_key(key)?;
-                    let emoji = find_emoji(unified)?;
+                    let (emoji, _variation_tone) = find_emoji_by_unified(unified)?;
                     let tone = tone
                         .and_then(|tone| SKIN_TONES.iter().copied().find(|known| *known == tone));
                     Some(PickerCell::Standard { emoji, tone })
@@ -471,6 +502,7 @@ impl EmojiPicker {
                                         author_id: None,
                                         space_id: None,
                                         animated: recent_custom.animated,
+                                        ..Expression::default()
                                     }),
                             ),
                             url: recent_custom.url.clone(),
@@ -489,6 +521,29 @@ impl EmojiPicker {
                 category_rows.push((RECENT_CATEGORY.into(), rows.len()));
                 rows.push(PickerRow::Label(t("chat:picker.recentlyUsed").into()));
                 chunk_cells(recent_cells, per_row, &mut rows);
+            }
+            let top_cells: Vec<PickerCell> = top_emojis
+                .iter()
+                .filter_map(|top_emoji| match top_emoji {
+                    mutualzz_client::expressions::TopEmoji::Unicode { value } => {
+                        let (emoji, tone) = find_emoji_by_native(value)?;
+                        Some(PickerCell::Standard { emoji, tone })
+                    }
+                    mutualzz_client::expressions::TopEmoji::Expression { id } => {
+                        let expression =
+                            all_custom.iter().find(|expression| &expression.id == id)?;
+                        self.custom_cell(expression)
+                    }
+                })
+                .collect();
+            if let Some((_space_id, space_name)) = top_space.as_ref()
+                && !top_cells.is_empty()
+            {
+                category_rows.push((TOP_CATEGORY.into(), rows.len()));
+                rows.push(PickerRow::Label(
+                    t_args("chat:picker.topEmojis", &[("space", space_name)]).into(),
+                ));
+                chunk_cells(top_cells, per_row, &mut rows);
             }
             if !custom.mine.is_empty() {
                 category_rows.push((MY_EMOJIS_CATEGORY.into(), rows.len()));
@@ -891,6 +946,11 @@ impl EmojiPicker {
             .category_rows
             .iter()
             .any(|(category, _row)| category.as_ref() == FAVORITES_CATEGORY);
+        let has_top = self
+            .category_rows
+            .iter()
+            .any(|(category, _row)| category.as_ref() == TOP_CATEGORY);
+        let top_space = self.top_space(cx);
         let custom = self.custom_emojis(cx);
         enum SidebarIcon {
             Phosphor(IconName, f32),
@@ -909,6 +969,15 @@ impl EmojiPicker {
                 RECENT_CATEGORY.into(),
                 t("chat:picker.recentlyUsed").into(),
                 SidebarIcon::Phosphor(IconName::Clock, RECENT_ICON_SIZE),
+            )));
+        }
+        if let Some((_space_id, space_name)) = top_space.as_ref()
+            && has_top
+        {
+            items.push(Some((
+                TOP_CATEGORY.into(),
+                t_args("chat:picker.topEmojis", &[("space", space_name)]).into(),
+                SidebarIcon::Phosphor(IconName::TrendUp, RECENT_ICON_SIZE),
             )));
         }
         if !custom.mine.is_empty() {
@@ -1088,7 +1157,7 @@ fn open_favorite_menu(
             )
         }
     };
-    let is_favorited = favorites.contains(&key);
+    let is_favorited = mutualzz_client::is_favorite_emoji(&favorites, &key);
     let mut item = ContextItem::new(
         if is_favorited {
             t("chat:favorites.remove")
@@ -1096,7 +1165,7 @@ fn open_favorite_menu(
             t("chat:favorites.add")
         },
         move |_window, cx| {
-            let next = mutualzz_client::toggle_favorite(&favorites, &key);
+            let next = mutualzz_client::toggle_favorite_emoji(&favorites, &key);
             crate::routes::authenticated::patch_message_preferences(
                 mutualzz_protocol::MessagePreferencesPatch {
                     favorite_emojis: Some(next),

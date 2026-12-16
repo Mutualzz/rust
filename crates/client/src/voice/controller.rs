@@ -1,5 +1,7 @@
 use mutualzz_i18n::{t, t_args};
-use mutualzz_protocol::{VOICE_CLIENT_MINECRAFT, VoiceServerUpdatePayload, VoiceState};
+use mutualzz_protocol::{
+    VOICE_CLIENT_MINECRAFT, VoiceChannelEffectSendPayload, VoiceServerUpdatePayload, VoiceState,
+};
 use serde_json::Value;
 
 use super::{
@@ -43,6 +45,7 @@ pub enum VoiceEffect {
     RestartMic,
     SetPushToTalkPressed(bool),
     PlaySound(VoiceSound),
+    PlaySoundboardSound(VoiceChannelEffectSendPayload),
     SaveSettings(Value),
     ShowSpaceModerated(SpaceModeration),
     ShowError(String),
@@ -71,6 +74,16 @@ pub enum SpaceModeration {
 impl ClientState {
     pub fn take_voice_effects(&mut self) -> Vec<VoiceEffect> {
         std::mem::take(&mut self.pending_voice_effects)
+    }
+
+    pub(crate) fn on_voice_channel_effect_send(&mut self, payload: VoiceChannelEffectSendPayload) {
+        if self.voice.status != VoiceConnectionStatus::Connected
+            || self.voice.current_channel_id() != Some(payload.channel_id.as_str())
+            || self.voice.effective_self_deaf()
+        {
+            return;
+        }
+        self.push_voice_effect(VoiceEffect::PlaySoundboardSound(payload));
     }
 
     pub(crate) fn own_user_id(&self) -> Option<String> {

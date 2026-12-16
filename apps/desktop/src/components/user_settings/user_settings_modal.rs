@@ -72,7 +72,6 @@ pub struct UserSettingsModal {
     pub on_open_support: SettingsAction,
     pub on_discord_unlinked: DiscordUnlinked,
     pub initial_address: &'static str,
-    pub expressions: Vec<mutualzz_protocol::Expression>,
     pub client_state: gpui::Entity<mutualzz_client::ClientState>,
     pub on_open_space_profile: OpenSpaceProfile,
     pub on_run_discord_import: RunDiscordImport,
@@ -164,7 +163,6 @@ impl RenderOnce for UserSettingsModal {
             on_open_cosmetic_creator: self.on_open_cosmetic_creator,
             on_run_setup: self.on_run_setup,
             on_discord_unlinked: self.on_discord_unlinked,
-            expressions: self.expressions,
         };
         let sections = location
             .iter()

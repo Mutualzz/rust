@@ -556,3 +556,42 @@ fn mic_test_isolation_mutes_and_deafens_then_restores() {
     state.voice_end_mic_test_isolation();
     assert!(state.take_voice_effects().is_empty());
 }
+
+fn soundboard_effect(channel_id: &str) -> GatewayEvent {
+    dispatch(
+        "VOICE_CHANNEL_EFFECT_SEND",
+        json!({
+            "channelId": channel_id,
+            "spaceId": "50",
+            "userId": "2",
+            "sound": { "id": "9", "name": "airhorn", "assetHash": "hash", "volume": 0.5, "emojiId": null, "emojiName": "📯" },
+        }),
+    )
+}
+
+#[test]
+fn soundboard_sounds_play_only_in_the_connected_channel() {
+    let mut idle = ready_state(json!({}));
+    idle.apply(soundboard_effect("60")).expect("effect");
+    assert!(idle.take_voice_effects().is_empty());
+
+    let (mut state, _generation) = connected_state();
+    state.apply(soundboard_effect("61")).expect("effect");
+    assert!(state.take_voice_effects().is_empty());
+
+    state.apply(soundboard_effect("60")).expect("effect");
+    let effects = state.take_voice_effects();
+    let [VoiceEffect::PlaySoundboardSound(payload)] = effects.as_slice() else {
+        panic!("expected a soundboard effect, got {effects:?}");
+    };
+    assert_eq!(payload.user_id, "2");
+    assert_eq!(payload.sound.clamped_volume(), 0.5);
+}
+
+#[test]
+fn soundboard_sounds_stay_silent_while_deafened() {
+    let (mut state, _generation) = connected_state();
+    state.voice.self_deaf = true;
+    state.apply(soundboard_effect("60")).expect("effect");
+    assert!(state.take_voice_effects().is_empty());
+}

@@ -48,6 +48,7 @@ pub fn user_settings_categories() -> Vec<SettingsCategory> {
                 .subcategories(vec![
                     SettingsSubcategory::new("emojis", "settings:expressions.emojis"),
                     SettingsSubcategory::new("stickers", "settings:expressions.stickers"),
+                    SettingsSubcategory::new("sounds", "settings:expressions.sounds"),
                 ]),
             ],
         ),

@@ -563,6 +563,10 @@ impl ClientState {
                 self.change_member_role(change, false);
             }
             "EXPRESSION_CREATE" => self.add_expression(serde_json::from_value(data)?),
+            "EXPRESSION_UPDATE" => self.update_expression(serde_json::from_value(data)?),
+            "VOICE_CHANNEL_EFFECT_SEND" => {
+                self.on_voice_channel_effect_send(serde_json::from_value(data)?)
+            }
             "MESSAGE_BOOKMARK_CREATE" => {
                 let bookmark: mutualzz_protocol::MessageBookmark = serde_json::from_value(data)?;
                 self.inbox.bookmarks.mark_added(&bookmark.message_id);
@@ -2294,7 +2298,7 @@ impl ClientState {
         }
     }
 
-    fn add_expression(&mut self, expression: Expression) {
+    pub(crate) fn add_expression(&mut self, expression: Expression) {
         let known_space = expression
             .space_id
             .as_deref()
@@ -2308,6 +2312,24 @@ impl ClientState {
         self.expressions
             .retain(|existing| existing.id != expression.id);
         self.expressions.push(expression);
+    }
+
+    fn update_expression(&mut self, expression: Expression) {
+        let expressions = match expression.space_id.as_deref() {
+            Some(space_id) => self
+                .spaces
+                .iter_mut()
+                .find(|space| space.id == space_id)
+                .and_then(|space| space.expressions.as_mut()),
+            None => Some(&mut self.expressions),
+        };
+        if let Some(existing) = expressions.and_then(|expressions| {
+            expressions
+                .iter_mut()
+                .find(|existing| existing.id == expression.id)
+        }) {
+            *existing = expression;
+        }
     }
 
     fn add_space(&mut self, mut space: Space) {
@@ -3466,6 +3488,36 @@ mod tests {
             .map(|expression| expression.id.as_str())
             .collect();
         assert_eq!(remaining, vec!["11"]);
+    }
+
+    #[test]
+    fn expression_updates_replace_only_known_expressions() {
+        let mut state = ClientState::default();
+        let sound = |name: &str, volume: f64| {
+            json!({
+                "id": "30", "type": 2, "name": name, "assetHash": "hash", "authorId": "1",
+                "spaceId": null, "animated": false, "volume": volume, "emojiName": "📯",
+                "durationMs": 1200
+            })
+        };
+        state
+            .apply(dispatch("EXPRESSION_UPDATE", sound("ghost", 0.4)))
+            .unwrap();
+        assert!(state.expressions.is_empty());
+        state
+            .apply(dispatch("EXPRESSION_CREATE", sound("airhorn", 1.0)))
+            .unwrap();
+        state
+            .apply(dispatch("EXPRESSION_UPDATE", sound("horn", 0.4)))
+            .unwrap();
+        assert_eq!(state.expressions.len(), 1);
+        assert_eq!(state.expressions[0].name, "horn");
+        assert_eq!(state.expressions[0].sound_volume(), 0.4);
+        assert_eq!(
+            state.expressions[0].details.emoji_name.as_deref(),
+            Some("📯")
+        );
+        assert_eq!(state.expressions[0].details.duration_ms, Some(1200));
     }
 
     #[test]

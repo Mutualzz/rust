@@ -1,3 +1,4 @@
+pub mod expressions;
 mod motion;
 pub mod settings_card;
 mod settings_content;
