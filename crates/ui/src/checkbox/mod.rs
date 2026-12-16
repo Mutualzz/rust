@@ -196,7 +196,13 @@ impl RenderOnce for Checkbox {
             .items_center()
             .text_size(px(size))
             .when(props.disabled, |root| root.opacity(DISABLED_OPACITY))
-            .when(!props.disabled, |root| root.cursor_pointer())
+            .map(|root| {
+                if props.disabled {
+                    root.cursor_not_allowed()
+                } else {
+                    root.cursor_pointer()
+                }
+            })
             .child(indicator)
             .children(
                 self.label

@@ -112,9 +112,14 @@ impl RenderOnce for ButtonGroup {
                         separator: separator_color,
                     };
                     button_index += 1;
-                    (*button).join(join).into_any_element()
+                    (*button)
+                        .join(join)
+                        .disabled_by_group(props.disabled)
+                        .into_any_element()
                 }
-                ButtonGroupItem::Button(button) => button.into_any_element(),
+                ButtonGroupItem::Button(button) => (*button)
+                    .disabled_by_group(props.disabled)
+                    .into_any_element(),
                 ButtonGroupItem::Element(element) => element,
             })
             .collect();

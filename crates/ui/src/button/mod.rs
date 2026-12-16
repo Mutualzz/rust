@@ -133,6 +133,11 @@ impl Button {
         self
     }
 
+    pub(crate) fn disabled_by_group(mut self, group_disabled: bool) -> Self {
+        self.props.disabled |= group_disabled;
+        self
+    }
+
     pub fn start_decorator(mut self, icon: Icon) -> Self {
         self.start_decorator = Some(icon);
         self
