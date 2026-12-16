@@ -146,7 +146,7 @@ pub fn small_activity_status(
     if let Some(line) = summary
         .lyric_line
         .clone()
-        .filter(|_| !options.hide_custom_status)
+        .filter(|_| !options.hide_custom_status && !options.custom_only)
     {
         let accent = cx.theme().typography.colors.accent;
         return Some(
