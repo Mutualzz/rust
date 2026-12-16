@@ -15,7 +15,8 @@ use mutualzz_ui_core::{
 use crate::assets::RANDOM_COLOR_ICON;
 use crate::button::ButtonColor;
 use crate::color_picker::{
-    ColorPicker, GradientColorPicker, is_gradient_value, random_linear_gradient,
+    ColorPicker, add_recent_colors, first_color_hex, gradient_stop_hexes, is_gradient_value,
+    random_linear_gradient,
 };
 use crate::icon_button::{IconButton, IconButtonProps};
 use crate::input::{Input, InputProps};
@@ -37,8 +38,8 @@ const POPOVER_PADDING: f32 = 2.0;
 const POPOVER_RADIUS: f32 = 4.0;
 const POPOVER_ELEVATION: i8 = 5;
 const POPOVER_PRIORITY: usize = 5;
-const PICKER_ESTIMATED_HEIGHT: f32 = 232.0;
-const GRADIENT_PICKER_ESTIMATED_HEIGHT: f32 = 420.0;
+const PICKER_ESTIMATED_HEIGHT: f32 = 340.0;
+const GRADIENT_PICKER_ESTIMATED_HEIGHT: f32 = 480.0;
 const MAX_GRADIENT_ANGLE: u32 = 361;
 const REOPEN_GUARD: Duration = Duration::from_millis(200);
 
@@ -73,7 +74,9 @@ struct InputColorState {
     invalid: bool,
     was_focused: bool,
     open: bool,
-    focused_stop: usize,
+    allow_gradient: bool,
+    opened_value: Option<SharedString>,
+    latest_value: SharedString,
     closed_at: Option<Instant>,
     swatch_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     on_change: Option<ChangeHandler>,
@@ -128,18 +131,28 @@ fn gradient_stop_colors(value: &str) -> Vec<Hsva> {
         .unwrap_or_default()
 }
 
-fn display_text(value: &str, allow_gradient: bool, focused_stop: usize) -> SharedString {
-    if allow_gradient {
-        let stops = gradient_stop_colors(value);
-        if let Some(stop) = stops.get(focused_stop).or_else(|| stops.first()) {
-            return stop.to_hex().into();
-        }
+fn display_text(value: &str, allow_gradient: bool) -> SharedString {
+    if allow_gradient
+        && is_gradient_value(value)
+        && let Some(hex) = first_color_hex(value)
+    {
+        return hex.into();
     }
     SharedString::from(value.to_owned())
 }
 
-fn gradient_sync_key(value: &str, focused_stop: usize) -> SharedString {
-    format!("{value}#{focused_stop}").into()
+fn should_emit(text: &str, allow_gradient: bool) -> bool {
+    is_valid_hex(text) || (allow_gradient && is_gradient_value(text))
+}
+
+fn recent_entries(value: &str) -> Vec<String> {
+    if is_gradient_value(value) {
+        gradient_stop_hexes(value)
+    } else {
+        Hsva::from_hex(value)
+            .map(|hsva| vec![hsva.to_hex()])
+            .unwrap_or_default()
+    }
 }
 
 fn random_gradient_angle() -> u32 {
@@ -160,10 +173,13 @@ impl RenderOnce for InputColor {
                     if *event != InputStateEvent::Edited {
                         return;
                     }
-                    let text: SharedString = input.read(cx).text().to_owned().into();
-                    if is_valid_hex(&text) {
-                        state.invalid = false;
+                    let text: SharedString = input.read(cx).text().trim().to_owned().into();
+                    if !should_emit(&text, state.allow_gradient) {
+                        cx.notify();
+                        return;
                     }
+                    state.invalid = false;
+                    state.synced_value = text.clone();
                     if let Some(on_change) = state.on_change.clone() {
                         on_change(text, window, cx);
                     }
@@ -176,7 +192,9 @@ impl RenderOnce for InputColor {
                 invalid: false,
                 was_focused: false,
                 open: false,
-                focused_stop: 0,
+                allow_gradient: false,
+                opened_value: None,
+                latest_value: SharedString::default(),
                 closed_at: None,
                 swatch_bounds: Rc::new(Cell::new(None)),
                 on_change: None,
@@ -189,21 +207,15 @@ impl RenderOnce for InputColor {
         let input = state.read(cx).input.clone();
         let focused = input.read(cx).is_focused(window);
         let on_change = self.on_change.clone();
-        let focused_stop = state.read(cx).focused_stop;
-        let sync_key: SharedString = if is_gradient {
-            gradient_sync_key(&value, focused_stop)
-        } else {
-            value.clone()
-        };
-        let needs_sync = state.read(cx).synced_value != sync_key && !focused;
+        let needs_sync = state.read(cx).synced_value != value && !focused;
         let blurred = state.read(cx).was_focused && !focused;
         if needs_sync {
-            let shown_text = display_text(&value, is_gradient, focused_stop);
+            let shown_text = display_text(&value, allow_gradient);
             input.update(cx, |input, cx| input.set_content(shown_text, window, cx));
         }
         if blurred {
             let text = input.read(cx).text().trim().to_owned();
-            let valid = is_valid_hex(&text) || (allow_gradient && is_gradient_value(&text));
+            let valid = should_emit(&text, allow_gradient);
             if let (true, Some(hsva)) = (valid, Hsva::from_hex(&text)) {
                 let normalized = hsva.to_hex();
                 if normalized != text {
@@ -214,9 +226,11 @@ impl RenderOnce for InputColor {
         }
         state.update(cx, |state, _cx| {
             state.on_change = on_change;
+            state.allow_gradient = allow_gradient;
+            state.latest_value = value.clone();
             state.was_focused = focused;
             if needs_sync {
-                state.synced_value = sync_key.clone();
+                state.synced_value = value.clone();
             }
         });
 
@@ -273,6 +287,7 @@ impl RenderOnce for InputColor {
                                 .closed_at
                                 .is_some_and(|closed_at| closed_at.elapsed() < REOPEN_GUARD);
                             state.open = !state.open && !recently_closed;
+                            state.opened_value = state.open.then(|| state.latest_value.clone());
                             cx.notify();
                         });
                     }),
@@ -300,12 +315,6 @@ impl RenderOnce for InputColor {
                 let picker_state = state.clone();
                 let picker_change = self.on_change.clone();
                 let picker_input = input.clone();
-                let hsva = Hsva::from_hex(&value).unwrap_or(Hsva {
-                    h: 0.0,
-                    s: 0.0,
-                    v: 0.0,
-                    alpha: 1.0,
-                });
                 deferred(
                     anchored()
                         .position(point(center_x, top))
@@ -329,66 +338,44 @@ impl RenderOnce for InputColor {
                             .rounded(px(POPOVER_RADIUS))
                             .occlude()
                             .on_mouse_down_out(move |_event, _window, cx| {
-                                close_state.update(cx, |state, cx| {
-                                    if state.open {
-                                        state.open = false;
-                                        state.closed_at = Some(Instant::now());
-                                        cx.notify();
+                                let changed = close_state.update(cx, |state, cx| {
+                                    if !state.open {
+                                        return None;
                                     }
+                                    state.open = false;
+                                    state.closed_at = Some(Instant::now());
+                                    cx.notify();
+                                    let opened = state.opened_value.take()?;
+                                    (opened != state.latest_value)
+                                        .then(|| state.latest_value.clone())
                                 });
+                                if let Some(value) = changed {
+                                    add_recent_colors(&recent_entries(&value), cx);
+                                }
                             })
                             .child(crate::occluder::occluder())
-                            .child(if allow_gradient {
-                                let stop_state = state.clone();
-                                GradientColorPicker::new(
+                            .child(
+                                ColorPicker::new(
                                     ElementId::from((self.id.clone(), "picker")),
                                     value.clone(),
                                 )
-                                .allow_gradient(true)
-                                .on_stop_change(move |index, _window, cx| {
-                                    stop_state.update(cx, |state, cx| {
-                                        state.focused_stop = index;
-                                        cx.notify();
-                                    });
-                                })
-                                .on_change(move |next, window, cx| {
-                                    let next_is_gradient = is_gradient_value(&next);
-                                    let focused_stop = picker_state.read(cx).focused_stop;
-                                    let shown_text =
-                                        display_text(&next, next_is_gradient, focused_stop);
-                                    picker_input.update(cx, |input, cx| {
-                                        input.set_content(shown_text, window, cx);
-                                    });
-                                    picker_state.update(cx, |state, _cx| {
-                                        state.invalid = false;
-                                        state.synced_value = if next_is_gradient {
-                                            gradient_sync_key(&next, focused_stop)
-                                        } else {
-                                            next.clone()
-                                        };
-                                    });
-                                    if let Some(on_change) = &picker_change {
-                                        on_change(next, window, cx);
-                                    }
-                                })
-                                .into_any_element()
-                            } else {
-                                ColorPicker::new(ElementId::from((self.id.clone(), "picker")), hsva)
-                                    .on_change(move |next, window, cx| {
-                                        let hex: SharedString = next.to_hex().into();
+                                .allow_gradient(allow_gradient)
+                                .on_change(
+                                    move |next, window, cx| {
+                                        let shown_text = display_text(&next, allow_gradient);
                                         picker_input.update(cx, |input, cx| {
-                                            input.set_content(hex.clone(), window, cx);
+                                            input.set_content(shown_text, window, cx);
                                         });
                                         picker_state.update(cx, |state, _cx| {
                                             state.invalid = false;
-                                            state.synced_value = hex.clone();
+                                            state.synced_value = next.clone();
                                         });
                                         if let Some(on_change) = &picker_change {
-                                            on_change(hex, window, cx);
+                                            on_change(next, window, cx);
                                         }
-                                    })
-                                    .into_any_element()
-                            }),
+                                    },
+                                ),
+                            ),
                         ),
                 )
                 .with_priority(POPOVER_PRIORITY)
@@ -424,17 +411,11 @@ impl RenderOnce for InputColor {
                 } else {
                     random_hex_color().into()
                 };
-                let next_is_gradient = is_gradient_value(&next);
-                let shown_text = display_text(&next, next_is_gradient, 0);
+                let shown_text = display_text(&next, true);
                 random_input.update(cx, |input, cx| input.set_content(shown_text, window, cx));
                 random_state.update(cx, |state, _cx| {
                     state.invalid = false;
-                    state.focused_stop = 0;
-                    state.synced_value = if next_is_gradient {
-                        gradient_sync_key(&next, 0)
-                    } else {
-                        next.clone()
-                    };
+                    state.synced_value = next.clone();
                 });
                 if let Some(on_change) = &random_change {
                     on_change(next, window, cx);
@@ -476,5 +457,15 @@ mod tests {
         assert!(is_valid_hex(" #abc "));
         assert!(!is_valid_hex("ed4245"));
         assert!(!is_valid_hex("#zzzzzz"));
+    }
+
+    #[test]
+    fn gradients_show_their_first_stop_and_feed_every_stop_to_recents() {
+        let gradient = "linear-gradient(90deg, #ff0000 0%, #0000ff 100%)";
+        assert_eq!(display_text(gradient, true).as_ref(), "#ff0000");
+        assert_eq!(display_text(gradient, false).as_ref(), gradient);
+        assert_eq!(recent_entries(gradient).len(), 2);
+        assert!(!should_emit("#12", false));
+        assert!(should_emit(gradient, true));
     }
 }

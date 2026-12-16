@@ -14,8 +14,8 @@ use crate::components::toast;
 use crate::main_process::{updater, windows};
 use crate::stores::{
     account_settings_store, app_store, channel_store, custom_status_store, draft_store, game_store,
-    inbox_store, navigation_store, persisted, profile_music_store, recent_emoji_store, space_store,
-    voice_store, zoom_store,
+    inbox_store, navigation_store, persisted, profile_music_store, recent_color_store,
+    recent_emoji_store, space_store, voice_store, zoom_store,
 };
 
 const HANDOFF_FILE: &str = "runtime-handoff.json";
@@ -31,6 +31,7 @@ const PROFILE_MUSIC_VOLUME_KEY: &str = "mutualzz.profile-music-volume";
 const GAME_PREFERENCES_KEY: &str = "mutualzz.gamePreferences";
 const CUSTOM_GAME_CATALOG_KEY: &str = "mutualzz.customGameCatalog";
 const RECENT_EMOJI_KEY: &str = "RecentEmojiStore";
+const RECENT_COLORS_KEY: &str = "mz-recent-colors";
 const MENTION_FILTERS_KEY: &str = "inbox:mentionFilters";
 
 #[derive(Clone, Copy)]
@@ -344,6 +345,21 @@ fn export_recent_emojis() -> Option<Value> {
     ))
 }
 
+fn recent_color_list(colors: &Value) -> Option<Vec<String>> {
+    let colors: Vec<String> = colors
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    Some(mutualzz_ui_core::merge_recent_colors(&[], &colors))
+}
+
+fn export_recent_colors() -> Option<Value> {
+    let colors = recent_color_list(load_file(recent_color_store::STORE_FILE).get("colors")?)?;
+    Some(json!(colors))
+}
+
 fn values_size(values: &Map<String, Value>) -> usize {
     serde_json::to_vec(values).map_or(usize::MAX, |bytes| bytes.len())
 }
@@ -398,6 +414,9 @@ pub fn export_handoff_values() -> Map<String, Value> {
     }
     if let Some(recent_emojis) = export_recent_emojis() {
         values.insert(RECENT_EMOJI_KEY.to_owned(), recent_emojis);
+    }
+    if let Some(recent_colors) = export_recent_colors() {
+        values.insert(RECENT_COLORS_KEY.to_owned(), recent_colors);
     }
     let mention_filters = load_file(inbox_store::MENTION_FILTERS_FILE);
     if mention_filters.is_object() {
@@ -756,6 +775,10 @@ fn import_raw_values(values: &Map<String, Value>) {
         );
     }
 
+    if let Some(colors) = values.get(RECENT_COLORS_KEY).and_then(recent_color_list) {
+        persisted::save(recent_color_store::STORE_FILE, &json!({ "colors": colors }));
+    }
+
     if let Some(filters) = values
         .get(MENTION_FILTERS_KEY)
         .filter(|filters| fits::<MentionFilters>(filters))
@@ -927,6 +950,15 @@ mod tests {
         );
         assert_eq!(file.object.get("microphoneVolume"), Some(&json!(88)));
         assert_eq!(file.object.get("voiceInputSensitivity"), Some(&json!(41.5)));
+    }
+
+    #[test]
+    fn recent_colors_keep_valid_hexes_in_order() {
+        assert_eq!(
+            recent_color_list(&json!(["#a31ee6", 7, "nope", "#A31EE6", "#00ff00"])),
+            Some(vec!["#A31EE6".to_owned(), "#00FF00".to_owned()])
+        );
+        assert_eq!(recent_color_list(&json!({ "colors": [] })), None);
     }
 
     #[test]

@@ -77,7 +77,9 @@ pub use checkbox::{Checkbox, CheckboxProps, CheckboxStyles, resolve_checkbox_sty
 pub use checkbox_group::{CheckboxGroup, CheckboxGroupProps, toggle_group_value};
 pub use circular_progress::{CircularProgress, CircularProgressProps};
 pub use color_picker::{
-    ColorPicker, GradientColorPicker, first_color_hex, is_gradient_value, random_linear_gradient,
+    COLOR_PICKER_WIDTH, ColorPicker, add_recent_colors, first_color_hex, gradient_stop_hexes,
+    is_gradient_value, on_recent_colors_change, random_linear_gradient, recent_colors,
+    set_recent_colors,
 };
 pub use divider::{
     DividerColor, DividerInset, DividerOrientation, DividerProps, DividerText, DividerVariant,

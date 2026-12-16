@@ -1,4 +1,5 @@
 pub mod breakpoints;
+pub mod color_picker;
 pub mod color_utils;
 pub mod css_gradient;
 pub mod hsva;
@@ -11,6 +12,10 @@ pub mod surface;
 pub mod ui_density;
 
 pub use breakpoints::{Breakpoint, Responsive, breakpoint_for_width};
+pub use color_picker::{
+    ColorFieldValues, ColorValueFormat, MAX_RECENT_COLORS, channels_to_hsva, hsva_to_field_values,
+    merge_recent_colors, normalize_hex, parse_hex_field,
+};
 pub use color_utils::{
     darken, dynamic_elevation, dynamic_elevation_color_like, hex, is_light, lighten, negate,
     parse_color, random_hex_color, with_alpha,

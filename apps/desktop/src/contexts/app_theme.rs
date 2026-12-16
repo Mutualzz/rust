@@ -26,6 +26,18 @@ pub fn sync_ui_labels(cx: &mut App) {
         minutes: t("datePicker.minutes").into(),
         day_period: t("datePicker.dayPeriod").into(),
         done: t("datePicker.done").into(),
+        color_solid: t("colorPicker.solid").into(),
+        color_gradient: t("colorPicker.gradient").into(),
+        color_stop: t("colorPicker.colorStop").into(),
+        add_color_stop: t("colorPicker.addColor").into(),
+        remove_color_stop: t("colorPicker.removeColor").into(),
+        stop_position: t("colorPicker.position").into(),
+        gradient_angle: t("colorPicker.angle").into(),
+        theme_colors: t("colorPicker.theme").into(),
+        recent_colors: t("colorPicker.recent").into(),
+        hue: t("colorPicker.hue").into(),
+        saturation: t("colorPicker.saturation").into(),
+        change_color_format: t("colorPicker.changeFormat").into(),
     };
     let locale = SharedString::from(mutualzz_i18n::current_locale());
     mutualzz_ui::set_ui_labels(labels, Some(locale), cx);

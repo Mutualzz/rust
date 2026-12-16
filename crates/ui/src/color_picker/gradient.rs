@@ -5,7 +5,6 @@ const MIN_STOP_GAP_PERCENT: f64 = 1.0;
 const DEFAULT_SOLID_ANGLE: f32 = 90.0;
 const DEFAULT_GRADIENT_ANGLE: f32 = 180.0;
 const ADDED_STOP_HUE_SHIFT: f32 = 40.0;
-const POSITION_SNAP: f64 = 0.1;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GradientStop {
@@ -111,7 +110,9 @@ pub fn js_to_fixed_one(value: f64) -> String {
 }
 
 pub fn to_linear_gradient(rotation: f32, stops: &[GradientStop]) -> String {
-    let parts: Vec<String> = stops
+    let mut sorted = stops.to_vec();
+    sort_stops_stable(&mut sorted);
+    let parts: Vec<String> = sorted
         .iter()
         .map(|stop| {
             format!(
@@ -128,27 +129,15 @@ pub fn to_linear_gradient(rotation: f32, stops: &[GradientStop]) -> String {
     )
 }
 
-pub fn sort_stops(stops: &mut [GradientStop]) {
-    stops.sort_by(|left, right| {
-        left.position
-            .total_cmp(&right.position)
-            .then(left.id.cmp(&right.id))
-    });
-}
-
 pub fn sort_stops_stable(stops: &mut [GradientStop]) {
     stops.sort_by(|left, right| left.position.total_cmp(&right.position));
 }
 
-pub fn snap_position(value: f64) -> f64 {
-    ((value / POSITION_SNAP).round() * POSITION_SNAP).clamp(0.0, 100.0)
-}
-
-pub fn enforce_min_gap(stops: &[GradientStop], active_id: u64, desired: f64) -> f64 {
+pub fn clamp_stop_position(stops: &[GradientStop], active_id: u64, desired: f64) -> f64 {
     let mut sorted = stops.to_vec();
     sort_stops_stable(&mut sorted);
     let Some(index) = sorted.iter().position(|stop| stop.id == active_id) else {
-        return desired;
+        return desired.clamp(0.0, 100.0);
     };
     let min = index
         .checked_sub(1)
@@ -167,27 +156,66 @@ pub fn enforce_min_gap(stops: &[GradientStop], active_id: u64, desired: f64) -> 
     gapped.clamp(0.0, 100.0)
 }
 
-pub fn inserted_stop_position(stops: &[GradientStop], anchor_id: u64) -> f64 {
+pub fn insert_gradient_stop(
+    stops: &[GradientStop],
+    anchor_id: u64,
+    added_id: u64,
+) -> Option<Vec<GradientStop>> {
+    if stops.len() >= MAX_GRADIENT_STOPS {
+        return None;
+    }
     let mut sorted = stops.to_vec();
-    sorted.sort_by(|left, right| left.position.total_cmp(&right.position));
+    sort_stops_stable(&mut sorted);
     let anchor_index = sorted
         .iter()
         .position(|stop| stop.id == anchor_id)
         .unwrap_or(0);
-    let Some(current) = sorted.get(anchor_index) else {
-        return 50.0;
+    let anchor = *sorted.get(anchor_index)?;
+    let position = match (
+        sorted.get(anchor_index + 1),
+        anchor_index
+            .checked_sub(1)
+            .and_then(|index| sorted.get(index)),
+    ) {
+        (Some(next), _) => (anchor.position + next.position) / 2.0,
+        (None, Some(previous)) => (previous.position + anchor.position) / 2.0,
+        (None, None) if anchor.position >= 100.0 => 0.0,
+        (None, None) => 100.0,
     };
-    match sorted.get(anchor_index + 1) {
-        Some(next) => (current.position + next.position) / 2.0,
-        None => (current.position + (100.0 - current.position) / 2.0).min(100.0),
-    }
+    sorted.push(GradientStop {
+        id: added_id,
+        hsva: Hsva {
+            h: (anchor.hsva.h + ADDED_STOP_HUE_SHIFT) % 360.0,
+            alpha: 1.0,
+            ..anchor.hsva
+        },
+        position,
+    });
+    sort_stops_stable(&mut sorted);
+    Some(sorted)
 }
 
-pub fn added_stop_hsva(base: Hsva) -> Hsva {
-    Hsva {
-        h: (base.h + ADDED_STOP_HUE_SHIFT) % 360.0,
-        ..base
+pub fn remove_gradient_stop(
+    stops: &[GradientStop],
+    remove_id: u64,
+) -> Option<(Vec<GradientStop>, u64)> {
+    if stops.len() <= 1 {
+        return None;
     }
+    let mut sorted = stops.to_vec();
+    sort_stops_stable(&mut sorted);
+    let removed_index = sorted.iter().position(|stop| stop.id == remove_id)?;
+    sorted.remove(removed_index);
+    let selected = sorted.get(removed_index.min(sorted.len() - 1))?.id;
+    Some((sorted, selected))
+}
+
+pub fn gradient_stop_hexes(value: &str) -> Vec<String> {
+    parse_picker_value(value)
+        .colors
+        .into_iter()
+        .map(|(hsva, _position)| hsva.to_hex())
+        .collect()
 }
 
 pub fn random_linear_gradient(angle: u32) -> String {
@@ -248,38 +276,58 @@ mod tests {
     }
 
     #[test]
-    fn stops_keep_a_one_percent_gap_from_their_neighbours() {
+    fn stops_keep_a_one_percent_gap_from_their_neighbors() {
         let stops = vec![stop(1, 0.0), stop(2, 50.0), stop(3, 100.0)];
-        assert_eq!(enforce_min_gap(&stops, 2, 0.0), 1.0);
-        assert_eq!(enforce_min_gap(&stops, 2, 100.0), 99.0);
-        assert_eq!(enforce_min_gap(&stops, 2, 30.0), 30.0);
-        assert_eq!(enforce_min_gap(&stops, 1, 70.0), 49.0);
+        assert_eq!(clamp_stop_position(&stops, 2, 0.0), 1.0);
+        assert_eq!(clamp_stop_position(&stops, 2, 120.0), 99.0);
+        assert_eq!(clamp_stop_position(&stops, 2, 30.0), 30.0);
+        assert_eq!(clamp_stop_position(&stops, 1, 70.0), 49.0);
     }
 
     #[test]
-    fn positions_never_leave_zero_to_one_hundred() {
-        let crowded_end = vec![stop(1, 100.0), stop(2, 100.0)];
-        assert_eq!(enforce_min_gap(&crowded_end, 2, 100.0), 100.0);
-        let crowded_start = vec![stop(1, 0.0), stop(2, 0.0)];
-        assert_eq!(enforce_min_gap(&crowded_start, 1, 0.0), 0.0);
-        assert_eq!(snap_position(100.0), 100.0);
-        assert!(snap_position(99.96) <= 100.0);
-    }
-
-    #[test]
-    fn new_stops_go_halfway_to_the_next_stop_or_the_end() {
+    fn new_stops_go_between_the_anchor_and_its_neighbor() {
         let stops = vec![stop(1, 0.0), stop(2, 100.0)];
-        assert_eq!(inserted_stop_position(&stops, 1), 50.0);
-        assert_eq!(inserted_stop_position(&stops, 2), 100.0);
-        let single = vec![stop(1, 40.0)];
-        assert_eq!(inserted_stop_position(&single, 1), 70.0);
+        let after_first = insert_gradient_stop(&stops, 1, 9).expect("inserted");
+        assert_eq!(
+            after_first
+                .iter()
+                .find(|stop| stop.id == 9)
+                .map(|stop| stop.position),
+            Some(50.0)
+        );
+        let after_last = insert_gradient_stop(&stops, 2, 9).expect("inserted");
+        assert_eq!(
+            after_last
+                .iter()
+                .find(|stop| stop.id == 9)
+                .map(|stop| stop.position),
+            Some(50.0)
+        );
+        let single = insert_gradient_stop(&[stop(1, 0.0)], 1, 9).expect("inserted");
+        assert_eq!(single[1].position, 100.0);
+        let full: Vec<GradientStop> = (0..5)
+            .map(|index| stop(index, index as f64 * 20.0))
+            .collect();
+        assert!(insert_gradient_stop(&full, 0, 9).is_none());
     }
 
     #[test]
-    fn sorting_breaks_position_ties_by_id() {
-        let mut stops = vec![stop(3, 50.0), stop(1, 50.0), stop(2, 10.0)];
-        sort_stops(&mut stops);
-        let ids: Vec<u64> = stops.iter().map(|stop| stop.id).collect();
-        assert_eq!(ids, vec![2, 1, 3]);
+    fn removing_selects_the_next_stop_and_keeps_one() {
+        let stops = vec![stop(1, 0.0), stop(2, 50.0), stop(3, 100.0)];
+        let (remaining, selected) = remove_gradient_stop(&stops, 2).expect("removed");
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(selected, 3);
+        assert!(remove_gradient_stop(&[stop(1, 0.0)], 1).is_none());
+    }
+
+    #[test]
+    fn gradients_are_written_in_position_order() {
+        let mut blue = stop(2, 0.0);
+        blue.hsva = Hsva::from_hex("#0000ff").expect("hex");
+        let red = stop(1, 100.0);
+        assert_eq!(
+            to_linear_gradient(90.0, &[red, blue]),
+            "linear-gradient(90deg, #0000FF 0.0%, #FF0000 100.0%)"
+        );
     }
 }

@@ -1,59 +1,53 @@
+mod color_picker_fields;
+mod color_swatch_row;
 mod gradient;
+mod gradient_stop_bar;
+mod pointer;
+mod recent;
 
-pub use gradient::{first_color_hex, is_gradient_value, random_linear_gradient};
+pub use gradient::{
+    first_color_hex, gradient_stop_hexes, is_gradient_value, random_linear_gradient,
+};
+pub use recent::{add_recent_colors, on_recent_colors_change, recent_colors, set_recent_colors};
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, BoxShadow, Corners, CursorStyle, DispatchPhase, ElementId, Entity,
-    Hsla, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Window, canvas,
-    div, fill, hsla, linear_color_stop, linear_gradient, point, prelude::*, px, relative,
+    AnyElement, App, Bounds, Corners, CursorStyle, DispatchPhase, ElementId, Entity, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Subscription, Window, canvas, div,
+    fill, hsla, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
-use gpui_phosphor::{Icon, IconName, Weight};
+use gpui_phosphor::{Icon, IconName};
 use mutualzz_ui_core::{
-    Color, GradientFill, GradientFillStop, Hsva, Size, SizeValue, TypographyLevel, Variant, hex,
-    is_light, parse_linear_gradient, theme_spacing,
+    Color, ColorValueFormat, GradientFill, GradientFillStop, Hsva, Size, SizeValue, Variant, hex,
+    theme_spacing,
 };
 
 use crate::button::{Button, ButtonProps};
 use crate::icon_button::{IconButton, IconButtonProps};
-use crate::paper::{PaperProps, paper};
-use crate::slider::{Slider, SliderProps};
+use crate::input_base::{InputState, InputStateEvent};
 use crate::surface::{SurfaceLayers, surface};
-use crate::typography::StyledTypography;
+use crate::tooltip::{Tooltip, TooltipProps};
+use crate::ui_labels::ui_labels;
 use crate::use_theme::ActiveTheme;
+use color_picker_fields::{FieldInput, color_picker_fields, gradient_fields, handle_field_edit};
+use color_swatch_row::color_swatch_row;
 use gradient::{
-    GradientStop, MAX_GRADIENT_STOPS, added_stop_hsva, enforce_min_gap, inserted_stop_position,
-    parse_picker_value, snap_position, sort_stops, sort_stops_stable, to_linear_gradient,
+    GradientStop, MAX_GRADIENT_STOPS, insert_gradient_stop, parse_picker_value,
+    remove_gradient_stop, sort_stops_stable, to_linear_gradient,
 };
+use gradient_stop_bar::{gradient_stop_bar, stop_drag_listeners};
+use pointer::pointer;
 
-const PICKER_WIDTH: f32 = 200.0;
-const PICKER_GAP: f32 = 2.0;
+pub const COLOR_PICKER_WIDTH: f32 = 260.0;
+const PICKER_GAP: f32 = 1.5;
+const SATURATION_RATIO: f32 = 0.75;
 const CORNER_RADIUS: f32 = 8.0;
-const HUE_HEIGHT: f32 = 24.0;
-const HUE_ROW_GAP: f32 = 2.5;
-const POINTER_SIZE: f32 = 28.0;
-const POINTER_BORDER: f32 = 2.0;
-const POINTER_OFFSET: f32 = 16.0;
-const HUE_POINTER_OFFSET_Y: f32 = 3.0;
-const POINTER_SHADOW_ALPHA: f32 = 0.2;
-const GRADIENT_BAR_HEIGHT: f32 = 32.0;
-const GRADIENT_BAR_RADIUS: f32 = 10.0;
-const STOP_SIZE: f32 = 24.0;
-const STOP_RADIUS: f32 = 5.0;
-const STOP_LABEL_OFFSET: f32 = 32.0;
-const GRADIENT_BAR_TOP_SPACING: f32 = 7.0;
-const ADD_ROW_SPACING: f32 = 1.5;
-const STOP_LABEL_WIDTH: f32 = 124.0;
-const STOP_LABEL_PADDING_X: f32 = 2.0;
-const STOP_LABEL_PADDING_Y: f32 = 1.0;
-const STOP_LABEL_RADIUS: f32 = 4.0;
-const DRAG_THRESHOLD: f32 = 3.0;
+const HUE_HEIGHT: f32 = 14.0;
+const HUE_RADIUS: f32 = 7.0;
 const SATURATION_KEY_STEP: f32 = 1.0;
 const HUE_KEY_STEP: f32 = 3.6;
-const ROTATION_MAX: f32 = 360.0;
-const ADD_COLOR_LABEL: &str = "Add Color";
 const HUE_STOPS: [(&str, f32); 7] = [
     ("#ff0000", 0.0),
     ("#ffff00", 0.17),
@@ -63,41 +57,349 @@ const HUE_STOPS: [(&str, f32); 7] = [
     ("#ff00ff", 0.83),
     ("#ff0000", 1.0),
 ];
+const BLACK: Hsva = Hsva {
+    h: 0.0,
+    s: 0.0,
+    v: 0.0,
+    alpha: 1.0,
+};
 
-type ChangeHandler = Rc<dyn Fn(Hsva, &mut Window, &mut App)>;
 type ValueHandler = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
-type StopHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type BoundsCell = Rc<Cell<Option<Bounds<Pixels>>>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PickerMode {
+    Solid,
+    Gradient,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DragTarget {
     Saturation,
     Hue,
 }
 
-#[derive(Default)]
-struct PickerState {
+#[derive(Clone, Copy)]
+pub(crate) struct StopPointer {
+    pub stop_id: u64,
+    pub start_x: Pixels,
+    pub dragging: bool,
+}
+
+pub(crate) struct PickerState {
+    pub mode: PickerMode,
+    pub stops: Vec<GradientStop>,
+    pub angle: f32,
+    pub selected_id: u64,
+    next_id: u64,
+    last_value: SharedString,
+    saved_gradient: Option<Vec<GradientStop>>,
+    pub format: ColorValueFormat,
     dragging: Option<DragTarget>,
-    saturation_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    hue_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    saturation_bounds: BoundsCell,
+    hue_bounds: BoundsCell,
+    pub stop_pointer: Option<StopPointer>,
+    pub bar_bounds: BoundsCell,
+    pub hex_input: Entity<InputState>,
+    pub channel_inputs: [Entity<InputState>; 3],
+    pub position_input: Entity<InputState>,
+    pub angle_input: Entity<InputState>,
+    pub on_change: Option<ValueHandler>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl PickerState {
+    fn new(
+        value: &SharedString,
+        allow_gradient: bool,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Self {
+        let hex_input = cx.new(InputState::new);
+        let channel_inputs = [
+            cx.new(InputState::new),
+            cx.new(InputState::new),
+            cx.new(InputState::new),
+        ];
+        let position_input = cx.new(InputState::new);
+        let angle_input = cx.new(InputState::new);
+        let watched = [
+            (hex_input.clone(), FieldInput::Hex),
+            (channel_inputs[0].clone(), FieldInput::Channel(0)),
+            (channel_inputs[1].clone(), FieldInput::Channel(1)),
+            (channel_inputs[2].clone(), FieldInput::Channel(2)),
+            (position_input.clone(), FieldInput::Position),
+            (angle_input.clone(), FieldInput::Angle),
+        ];
+        let subscriptions = watched
+            .into_iter()
+            .map(|(input, field)| {
+                cx.subscribe_in(
+                    &input,
+                    window,
+                    move |state: &mut PickerState, input, event: &InputStateEvent, window, cx| {
+                        if *event != InputStateEvent::Edited {
+                            return;
+                        }
+                        let text = input.read(cx).text().trim().to_owned();
+                        if !handle_field_edit(state, field, &text) {
+                            return;
+                        }
+                        cx.notify();
+                        let emitted = state.commit();
+                        if let (Some(value), Some(on_change)) = (emitted, state.on_change.clone()) {
+                            on_change(value, window, cx);
+                        }
+                    },
+                )
+            })
+            .collect();
+        let mut state = Self {
+            mode: PickerMode::Solid,
+            stops: Vec::new(),
+            angle: 90.0,
+            selected_id: 0,
+            next_id: 0,
+            last_value: value.clone(),
+            saved_gradient: None,
+            format: ColorValueFormat::Hex,
+            dragging: None,
+            saturation_bounds: Rc::new(Cell::new(None)),
+            hue_bounds: Rc::new(Cell::new(None)),
+            stop_pointer: None,
+            bar_bounds: Rc::new(Cell::new(None)),
+            hex_input,
+            channel_inputs,
+            position_input,
+            angle_input,
+            on_change: None,
+            _subscriptions: subscriptions,
+        };
+        state.load(value, allow_gradient);
+        state
+    }
+
+    fn allocate_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    fn load(&mut self, value: &str, allow_gradient: bool) {
+        let parsed = parse_picker_value(value);
+        let gradient = allow_gradient && is_gradient_value(value) && parsed.colors.len() > 1;
+        let existing: Vec<u64> = self.stops.iter().map(|stop| stop.id).collect();
+        let mut stops: Vec<GradientStop> = parsed
+            .colors
+            .into_iter()
+            .take(if gradient { MAX_GRADIENT_STOPS } else { 1 })
+            .enumerate()
+            .map(|(index, (hsva, position))| GradientStop {
+                id: existing
+                    .get(index)
+                    .copied()
+                    .unwrap_or_else(|| self.allocate_id()),
+                hsva: Hsva { alpha: 1.0, ..hsva },
+                position: if gradient { position } else { 0.0 },
+            })
+            .collect();
+        sort_stops_stable(&mut stops);
+        if !stops.iter().any(|stop| stop.id == self.selected_id) {
+            self.selected_id = stops.first().map(|stop| stop.id).unwrap_or_default();
+        }
+        self.mode = if gradient {
+            PickerMode::Gradient
+        } else {
+            PickerMode::Solid
+        };
+        self.angle = parsed.angle;
+        self.stops = stops;
+    }
+
+    fn sync(&mut self, value: &SharedString, allow_gradient: bool) {
+        if &self.last_value == value {
+            return;
+        }
+        self.last_value = value.clone();
+        let gradient = allow_gradient && is_gradient_value(value);
+        let same_solid = !gradient
+            && self.mode == PickerMode::Solid
+            && Hsva::from_hex(value)
+                .zip(self.stops.first())
+                .is_some_and(|(incoming, current)| incoming.to_hex() == current.hsva.to_hex());
+        if !same_solid {
+            self.load(value, allow_gradient);
+        }
+    }
+
+    pub fn selected(&self) -> GradientStop {
+        self.stops
+            .iter()
+            .find(|stop| stop.id == self.selected_id)
+            .or_else(|| self.stops.first())
+            .copied()
+            .unwrap_or(GradientStop {
+                id: 0,
+                hsva: BLACK,
+                position: 0.0,
+            })
+    }
+
+    pub fn is_gradient(&self) -> bool {
+        self.mode == PickerMode::Gradient && self.stops.len() > 1
+    }
+
+    fn build_value(&self) -> SharedString {
+        if self.is_gradient() {
+            to_linear_gradient(self.angle, &self.stops).into()
+        } else {
+            self.stops
+                .first()
+                .map(|stop| stop.hsva.to_hex())
+                .unwrap_or_else(|| BLACK.to_hex())
+                .into()
+        }
+    }
+
+    pub fn commit(&mut self) -> Option<SharedString> {
+        let value = self.build_value();
+        if value == self.last_value {
+            return None;
+        }
+        self.last_value = value.clone();
+        Some(value)
+    }
+
+    pub fn set_selected_color(&mut self, hsva: Hsva) {
+        let selected_id = self.selected().id;
+        if let Some(stop) = self.stops.iter_mut().find(|stop| stop.id == selected_id) {
+            stop.hsva = Hsva {
+                h: hsva.h,
+                s: hsva.s,
+                v: hsva.v,
+                alpha: 1.0,
+            };
+        }
+    }
+
+    fn switch_mode(&mut self, mode: PickerMode) {
+        if mode == self.mode {
+            return;
+        }
+        let selected = self.selected();
+        if mode == PickerMode::Solid {
+            self.saved_gradient = Some(self.stops.clone());
+            self.stops = vec![GradientStop {
+                position: 0.0,
+                ..selected
+            }];
+            self.selected_id = selected.id;
+            self.mode = PickerMode::Solid;
+            return;
+        }
+        let solid = self.stops.first().copied().unwrap_or(selected);
+        if let Some(saved) = self.saved_gradient.clone().filter(|saved| saved.len() > 1) {
+            self.stops = saved
+                .into_iter()
+                .map(|stop| {
+                    if stop.id == solid.id {
+                        GradientStop {
+                            position: stop.position,
+                            ..solid
+                        }
+                    } else {
+                        stop
+                    }
+                })
+                .collect();
+            self.selected_id = solid.id;
+            self.mode = PickerMode::Gradient;
+            return;
+        }
+        let added_id = self.allocate_id();
+        let base = [GradientStop {
+            position: 0.0,
+            ..solid
+        }];
+        if let Some(stops) = insert_gradient_stop(&base, solid.id, added_id) {
+            self.stops = stops;
+            self.selected_id = added_id;
+            self.mode = PickerMode::Gradient;
+        }
+    }
+
+    fn add_stop(&mut self) {
+        let added_id = self.allocate_id();
+        if let Some(stops) = insert_gradient_stop(&self.stops, self.selected().id, added_id) {
+            self.stops = stops;
+            self.selected_id = added_id;
+        }
+    }
+
+    fn remove_stop(&mut self) {
+        let Some((stops, selected_id)) = remove_gradient_stop(&self.stops, self.selected().id)
+        else {
+            return;
+        };
+        self.selected_id = selected_id;
+        if stops.len() == 1 {
+            self.saved_gradient = None;
+            self.mode = PickerMode::Solid;
+            self.stops = stops
+                .into_iter()
+                .map(|stop| GradientStop {
+                    position: 0.0,
+                    ..stop
+                })
+                .collect();
+            return;
+        }
+        self.stops = stops;
+    }
+}
+
+pub(crate) fn apply(
+    state: &Entity<PickerState>,
+    window: &mut Window,
+    cx: &mut App,
+    mutate: impl FnOnce(&mut PickerState),
+) {
+    let (emitted, on_change) = state.update(cx, |state, cx| {
+        mutate(state);
+        cx.notify();
+        (state.commit(), state.on_change.clone())
+    });
+    if let (Some(value), Some(on_change)) = (emitted, on_change) {
+        on_change(value, window, cx);
+    }
 }
 
 #[derive(IntoElement)]
 pub struct ColorPicker {
     id: ElementId,
-    hsva: Hsva,
-    on_change: Option<ChangeHandler>,
+    value: SharedString,
+    allow_gradient: bool,
+    on_change: Option<ValueHandler>,
 }
 
 impl ColorPicker {
-    pub fn new(id: impl Into<ElementId>, hsva: Hsva) -> Self {
+    pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            hsva,
+            value: value.into(),
+            allow_gradient: false,
             on_change: None,
         }
     }
 
-    pub fn on_change(mut self, handler: impl Fn(Hsva, &mut Window, &mut App) + 'static) -> Self {
+    pub fn allow_gradient(mut self, allow_gradient: bool) -> Self {
+        self.allow_gradient = allow_gradient;
+        self
+    }
+
+    pub fn on_change(
+        mut self,
+        handler: impl Fn(SharedString, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
     }
@@ -120,47 +422,10 @@ fn apply_interaction(target: DragTarget, hsva: Hsva, left: f32, top: f32) -> Hsv
             ..hsva
         },
         DragTarget::Hue => Hsva {
-            h: 360.0 * left,
+            h: (360.0 * left).min(359.9),
             ..hsva
         },
     }
-}
-
-fn pointer(color: Hsla) -> gpui::Div {
-    div()
-        .absolute()
-        .size(px(POINTER_SIZE))
-        .rounded_full()
-        .bg(hsla(0.0, 0.0, 1.0, 1.0))
-        .border(px(POINTER_BORDER))
-        .border_color(hsla(0.0, 0.0, 1.0, 1.0))
-        .shadow(vec![BoxShadow {
-            color: hsla(0.0, 0.0, 0.0, POINTER_SHADOW_ALPHA),
-            offset: point(px(0.0), px(2.0)),
-            blur_radius: px(4.0),
-            spread_radius: px(0.0),
-            inset: false,
-        }])
-        .child(div().size_full().rounded_full().bg(color))
-}
-
-fn hue_gradient() -> GradientFill {
-    GradientFill {
-        angle_degrees: 90.0,
-        stops: HUE_STOPS
-            .iter()
-            .map(|(color, position)| GradientFillStop {
-                color: hex(color),
-                position: *position,
-            })
-            .collect(),
-    }
-}
-
-struct HsvaControls {
-    listeners: AnyElement,
-    saturation: AnyElement,
-    hue_row: AnyElement,
 }
 
 fn key_interaction(target: DragTarget, hsva: Hsva, key: &str) -> Option<Hsva> {
@@ -193,37 +458,113 @@ fn key_interaction(target: DragTarget, hsva: Hsva, key: &str) -> Option<Hsva> {
     }
 }
 
+fn hue_gradient() -> GradientFill {
+    GradientFill {
+        angle_degrees: 90.0,
+        stops: HUE_STOPS
+            .iter()
+            .map(|(color, position)| GradientFillStop {
+                color: hex(color),
+                position: *position,
+            })
+            .collect(),
+    }
+}
+
+fn drag_listeners(state: &Entity<PickerState>, cx: &App) -> AnyElement {
+    let snapshot = state.read(cx);
+    let dragging = snapshot.dragging;
+    let saturation_cell = snapshot.saturation_bounds.clone();
+    let hue_cell = snapshot.hue_bounds.clone();
+    let move_state = state.clone();
+    let release_state = state.clone();
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |_bounds, _prepaint, window, _cx| {
+            let Some(target) = dragging else {
+                return;
+            };
+            let cell = match target {
+                DragTarget::Saturation => saturation_cell.clone(),
+                DragTarget::Hue => hue_cell.clone(),
+            };
+            let move_state = move_state.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble {
+                    return;
+                }
+                let Some(bounds) = cell.get() else {
+                    return;
+                };
+                let (left, top) = interaction(event.position, bounds);
+                apply(&move_state, window, cx, |state| {
+                    let next = apply_interaction(target, state.selected().hsva, left, top);
+                    state.set_selected_color(next);
+                });
+            });
+            let release_state = release_state.clone();
+            window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
+                if phase != DispatchPhase::Bubble {
+                    return;
+                }
+                release_state.update(cx, |state, cx| {
+                    state.dragging = None;
+                    cx.notify();
+                });
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_0()
+    .into_any_element()
+}
+
+fn press_handler(
+    state: &Entity<PickerState>,
+    target: DragTarget,
+    cell: BoundsCell,
+) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
+    let state = state.clone();
+    move |event, window, cx| {
+        if let Some(bounds) = cell.get() {
+            let (left, top) = interaction(event.position, bounds);
+            apply(&state, window, cx, |state| {
+                let next = apply_interaction(target, state.selected().hsva, left, top);
+                state.set_selected_color(next);
+            });
+        }
+        state.update(cx, |state, cx| {
+            state.dragging = Some(target);
+            cx.notify();
+        });
+    }
+}
+
 fn key_target(
     id: &'static str,
     target: DragTarget,
-    hsva: Hsva,
-    on_change: Option<ChangeHandler>,
+    state: &Entity<PickerState>,
 ) -> crate::KeyTarget {
+    let state = state.clone();
     crate::KeyTarget::new(id)
         .show_ring(false)
         .on_key(move |event, window, cx| {
+            let hsva = state.read(cx).selected().hsva;
             let Some(next) = key_interaction(target, hsva, event.keystroke.key.as_str()) else {
                 return;
             };
             cx.stop_propagation();
-            if let Some(on_change) = &on_change {
-                on_change(next, window, cx);
-            }
+            apply(&state, window, cx, |state| state.set_selected_color(next));
         })
 }
 
-fn hsva_controls(
-    id: &ElementId,
-    hsva: Hsva,
-    on_change: Option<ChangeHandler>,
-    hue_trailing: Option<AnyElement>,
-    window: &mut Window,
-    cx: &mut App,
-) -> HsvaControls {
-    let state = window.use_keyed_state(id.clone(), cx, |_window, _cx| PickerState::default());
-    let dragging = state.read(cx).dragging;
-    let saturation_bounds = state.read(cx).saturation_bounds.clone();
-    let hue_bounds = state.read(cx).hue_bounds.clone();
+fn saturation_area(id: &ElementId, state: &Entity<PickerState>, cx: &App) -> AnyElement {
+    let snapshot = state.read(cx);
+    let hsva = snapshot.selected().hsva;
+    let cell = snapshot.saturation_bounds.clone();
+    let record = cell.clone();
     let pure_hue = Hsva {
         s: 100.0,
         v: 100.0,
@@ -231,87 +572,22 @@ fn hsva_controls(
         ..hsva
     }
     .to_hsla();
-
-    let listeners = {
-        let on_change = on_change.clone();
-        let drag_state = state.clone();
-        let saturation_cell = saturation_bounds.clone();
-        let hue_cell = hue_bounds.clone();
-        canvas(
-            |_bounds, _window, _cx| {},
-            move |_bounds, _state, window, _cx| {
-                let Some(target) = dragging else {
-                    return;
-                };
-                let cell = match target {
-                    DragTarget::Saturation => saturation_cell.clone(),
-                    DragTarget::Hue => hue_cell.clone(),
-                };
-                let move_change = on_change.clone();
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    let (Some(bounds), Some(on_change)) = (cell.get(), &move_change) else {
-                        return;
-                    };
-                    let (left, top) = interaction(event.position, bounds);
-                    on_change(apply_interaction(target, hsva, left, top), window, cx);
-                });
-                let release_state = drag_state.clone();
-                window.on_mouse_event(move |_event: &MouseUpEvent, phase, _window, cx| {
-                    if phase != DispatchPhase::Bubble {
-                        return;
-                    }
-                    release_state.update(cx, |state, cx| {
-                        state.dragging = None;
-                        cx.notify();
-                    });
-                });
-            },
-        )
-        .absolute()
-        .size_0()
-        .into_any_element()
-    };
-
-    let press = |target: DragTarget, cell: Rc<Cell<Option<Bounds<Pixels>>>>| {
-        let on_change = on_change.clone();
-        let press_state = state.clone();
-        move |event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
-            if let (Some(bounds), Some(on_change)) = (cell.get(), &on_change) {
-                let (left, top) = interaction(event.position, bounds);
-                on_change(apply_interaction(target, hsva, left, top), window, cx);
-            }
-            press_state.update(cx, |state, cx| {
-                state.dragging = Some(target);
-                cx.notify();
-            });
-        }
-    };
-
-    let saturation_record = saturation_bounds.clone();
-    let saturation = div()
+    let corners = Corners::all(px(CORNER_RADIUS));
+    div()
         .id(ElementId::from((id.clone(), "saturation")))
         .relative()
         .w_full()
-        .h(px(PICKER_WIDTH))
+        .h(px(COLOR_PICKER_WIDTH * SATURATION_RATIO))
         .cursor(CursorStyle::Crosshair)
         .on_mouse_down(
             MouseButton::Left,
-            press(DragTarget::Saturation, saturation_bounds.clone()),
+            press_handler(state, DragTarget::Saturation, cell),
         )
         .child(
             canvas(
                 |_bounds, _window, _cx| {},
-                move |bounds, _state, window, _cx| {
-                    saturation_record.set(Some(bounds));
-                    let corners = Corners {
-                        top_left: px(CORNER_RADIUS),
-                        top_right: px(CORNER_RADIUS),
-                        bottom_left: px(0.0),
-                        bottom_right: px(0.0),
-                    };
+                move |bounds, _prepaint, window, _cx| {
+                    record.set(Some(bounds));
                     window.paint_quad(
                         fill(
                             bounds,
@@ -342,39 +618,45 @@ fn hsva_controls(
         .child(
             pointer(hsva.to_hsla())
                 .left(relative(hsva.s / 100.0))
-                .top(relative(1.0 - hsva.v / 100.0))
-                .ml(px(-POINTER_OFFSET))
-                .mt(px(-POINTER_OFFSET)),
+                .top(relative(1.0 - hsva.v / 100.0)),
         )
-        .child(key_target(
-            "saturation-key",
-            DragTarget::Saturation,
-            hsva,
-            on_change.clone(),
-        ))
-        .into_any_element();
+        .child(key_target("saturation-key", DragTarget::Saturation, state))
+        .into_any_element()
+}
 
-    let hue_record = hue_bounds.clone();
-    let hue = surface(
+fn hue_bar(id: &ElementId, state: &Entity<PickerState>, cx: &App) -> AnyElement {
+    let snapshot = state.read(cx);
+    let hsva = snapshot.selected().hsva;
+    let cell = snapshot.hue_bounds.clone();
+    let record = cell.clone();
+    let pure_hue = Hsva {
+        s: 100.0,
+        v: 100.0,
+        alpha: 1.0,
+        ..hsva
+    }
+    .to_hsla();
+    surface(
         div()
             .relative()
             .flex_1()
             .h(px(HUE_HEIGHT))
-            .rounded_b(px(CORNER_RADIUS)),
+            .rounded(px(HUE_RADIUS)),
         SurfaceLayers {
             gradient: Some(hue_gradient()),
             ..SurfaceLayers::default()
         },
     )
     .id(ElementId::from((id.clone(), "hue")))
+    .cursor(CursorStyle::PointingHand)
     .on_mouse_down(
         MouseButton::Left,
-        press(DragTarget::Hue, hue_bounds.clone()),
+        press_handler(state, DragTarget::Hue, cell),
     )
     .child(
         canvas(
             |_bounds, _window, _cx| {},
-            move |bounds, _state, _window, _cx| hue_record.set(Some(bounds)),
+            move |bounds, _prepaint, _window, _cx| record.set(Some(bounds)),
         )
         .absolute()
         .inset_0(),
@@ -382,737 +664,214 @@ fn hsva_controls(
     .child(
         pointer(pure_hue)
             .left(relative(hsva.h / 360.0))
-            .top_0()
-            .ml(px(-POINTER_OFFSET))
-            .mt(px(-HUE_POINTER_OFFSET_Y)),
+            .top(relative(0.5)),
     )
-    .child(key_target(
-        "hue-key",
-        DragTarget::Hue,
-        hsva,
-        on_change.clone(),
-    ));
-
-    let hue_row = div()
-        .relative()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(theme_spacing(HUE_ROW_GAP))
-        .child(hue)
-        .children(hue_trailing)
-        .into_any_element();
-
-    HsvaControls {
-        listeners,
-        saturation,
-        hue_row,
-    }
+    .child(key_target("hue-key", DragTarget::Hue, state))
+    .into_any_element()
 }
 
-fn remembered_or_incoming(remembered: Hsva, incoming: Hsva) -> Hsva {
-    if remembered.to_hex() == incoming.to_hex() && remembered.alpha == incoming.alpha {
-        remembered
-    } else {
-        incoming
-    }
+fn icon_action(
+    id: ElementId,
+    label: SharedString,
+    icon: IconName,
+    color: Color,
+    disabled: bool,
+    on_click: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    Tooltip::new(
+        ElementId::from((id.clone(), "tooltip")),
+        TooltipProps::new(label),
+    )
+    .child(
+        IconButton::new(
+            id,
+            Icon::new(icon),
+            IconButtonProps {
+                size: SizeValue::Size(Size::Sm),
+                variant: Variant::Soft,
+                color: color.into(),
+                disabled,
+                ..IconButtonProps::default()
+            },
+        )
+        .on_click(move |_event, window, cx| on_click(window, cx)),
+    )
+    .into_any_element()
 }
 
 impl RenderOnce for ColorPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let incoming = self.hsva;
-        let memory = window.use_keyed_state(
-            ElementId::from((self.id.clone(), "color-memory")),
-            cx,
-            |_window, _cx| incoming,
-        );
-        let shown = remembered_or_incoming(*memory.read(cx), incoming);
-        memory.update(cx, |remembered, _cx| *remembered = shown);
-        let on_change = self.on_change.map(|handler| {
-            let memory = memory.clone();
-            Rc::new(move |next: Hsva, window: &mut Window, cx: &mut App| {
-                memory.update(cx, |remembered, _cx| *remembered = next);
-                handler(next, window, cx);
-            }) as ChangeHandler
-        });
-        let controls = hsva_controls(&self.id, shown, on_change, None, window, cx);
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .w(px(PICKER_WIDTH))
-            .gap(theme_spacing(PICKER_GAP))
-            .child(controls.listeners)
-            .child(controls.saturation)
-            .child(controls.hue_row)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct StopPointer {
-    stop_id: u64,
-    start_x: Pixels,
-    dragging: bool,
-}
-
-struct GradientPickerState {
-    stops: Vec<GradientStop>,
-    selected_id: Option<u64>,
-    rotation: f32,
-    last_synced: SharedString,
-    next_id: u64,
-    pointer: Option<StopPointer>,
-    hovered_id: Option<u64>,
-    bar_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-}
-
-impl GradientPickerState {
-    fn new(value: &SharedString) -> Self {
-        let parsed = parse_picker_value(value);
-        let mut state = Self {
-            stops: Vec::new(),
-            selected_id: None,
-            rotation: parsed.angle,
-            last_synced: value.clone(),
-            next_id: 0,
-            pointer: None,
-            hovered_id: None,
-            bar_bounds: Rc::new(Cell::new(None)),
-        };
-        state.stops = parsed
-            .colors
-            .into_iter()
-            .map(|(hsva, position)| GradientStop {
-                id: state.allocate_id(),
-                hsva,
-                position,
-            })
-            .collect();
-        state.selected_id = state.stops.first().map(|stop| stop.id);
-        state
-    }
-
-    fn allocate_id(&mut self) -> u64 {
-        self.next_id += 1;
-        self.next_id
-    }
-
-    fn sync(&mut self, value: &SharedString, allow_gradient: bool) {
-        if &self.last_synced == value {
-            return;
-        }
-        let parsed = parse_picker_value(value);
-        if is_gradient_value(value) {
-            self.rotation = parsed.angle;
-        }
-        self.last_synced = value.clone();
-        if allow_gradient && self.stops.len() > 1 {
-            return;
-        }
-        let same_single_color = !is_gradient_value(value)
-            && self.stops.len() == 1
-            && parsed.colors.first().zip(self.stops.first()).is_some_and(
-                |((incoming, _position), current)| incoming.to_hex() == current.hsva.to_hex(),
-            );
-        if same_single_color {
-            return;
-        }
-        let existing_ids: Vec<u64> = self.stops.iter().map(|stop| stop.id).collect();
-        let mut stops: Vec<GradientStop> = parsed
-            .colors
-            .into_iter()
-            .enumerate()
-            .map(|(index, (hsva, position))| GradientStop {
-                id: existing_ids
-                    .get(index)
-                    .copied()
-                    .unwrap_or_else(|| self.allocate_id()),
-                hsva,
-                position,
-            })
-            .collect();
-        sort_stops(&mut stops);
-        if !self
-            .selected_id
-            .is_some_and(|selected| stops.iter().any(|stop| stop.id == selected))
-        {
-            self.selected_id = stops.first().map(|stop| stop.id);
-        }
-        self.stops = stops;
-    }
-
-    fn current_index(&self) -> usize {
-        self.selected_id
-            .and_then(|selected| self.stops.iter().position(|stop| stop.id == selected))
-            .unwrap_or(0)
-    }
-}
-
-#[derive(IntoElement)]
-pub struct GradientColorPicker {
-    id: ElementId,
-    value: SharedString,
-    allow_gradient: bool,
-    on_change: Option<ValueHandler>,
-    on_stop_change: Option<StopHandler>,
-}
-
-impl GradientColorPicker {
-    pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
-        Self {
-            id: id.into(),
-            value: value.into(),
-            allow_gradient: false,
-            on_change: None,
-            on_stop_change: None,
-        }
-    }
-
-    pub fn allow_gradient(mut self, allow_gradient: bool) -> Self {
-        self.allow_gradient = allow_gradient;
-        self
-    }
-
-    pub fn on_change(
-        mut self,
-        handler: impl Fn(SharedString, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_change = Some(Rc::new(handler));
-        self
-    }
-
-    pub fn on_stop_change(
-        mut self,
-        handler: impl Fn(usize, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_stop_change = Some(Rc::new(handler));
-        self
-    }
-}
-
-#[derive(Clone)]
-struct Emitter {
-    allow_gradient: bool,
-    on_change: Option<ValueHandler>,
-    on_stop_change: Option<StopHandler>,
-}
-
-impl Emitter {
-    fn emit(
-        &self,
-        stops: &[GradientStop],
-        index: usize,
-        rotation: f32,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(on_change) = &self.on_change else {
-            return;
-        };
-        if self.allow_gradient && stops.len() > 1 {
-            on_change(to_linear_gradient(rotation, stops).into(), window, cx);
-            return;
-        }
-        if let Some(stop) = stops.get(index).or_else(|| stops.first()) {
-            on_change(stop.hsva.to_hex().into(), window, cx);
-        }
-    }
-
-    fn stop_changed(&self, index: usize, window: &mut Window, cx: &mut App) {
-        if let Some(on_stop_change) = &self.on_stop_change {
-            on_stop_change(index, window, cx);
-        }
-    }
-}
-
-fn stop_border(hsva: Hsva, cx: &App) -> Hsla {
-    let common = cx.theme().colors.common;
-    if is_light(hsva.to_hsla()) {
-        common.black
-    } else {
-        common.white
-    }
-}
-
-fn gradient_bar(
-    id: &ElementId,
-    state: &Entity<GradientPickerState>,
-    emitter: &Emitter,
-    cx: &mut App,
-) -> AnyElement {
-    let snapshot = state.read(cx);
-    let stops = snapshot.stops.clone();
-    let rotation = snapshot.rotation;
-    let current = snapshot.current_index();
-    let hovered_id = snapshot.hovered_id;
-    let dragging_id = snapshot
-        .pointer
-        .filter(|pointer| pointer.dragging)
-        .map(|pointer| pointer.stop_id);
-    let bar_cell = snapshot.bar_bounds.clone();
-    let fill_layers = if stops.len() > 1 {
-        SurfaceLayers {
-            gradient: parse_linear_gradient(&to_linear_gradient(rotation, &stops)),
-            ..SurfaceLayers::default()
-        }
-    } else {
-        SurfaceLayers::default()
-    };
-    let mut ordered = stops.clone();
-    sort_stops(&mut ordered);
-    let edge_fill = (ordered.len() > 1).then(|| {
-        let first = ordered
-            .first()
-            .map(|stop| stop.hsva.to_hsla())
-            .unwrap_or_default();
-        let last = ordered
-            .last()
-            .map(|stop| stop.hsva.to_hsla())
-            .unwrap_or_default();
-        linear_gradient(
-            90.0,
-            linear_color_stop(first, 0.5),
-            linear_color_stop(last, 0.5),
-        )
-    });
-    let solid = stops
-        .get(current)
-        .map(|stop| stop.hsva.to_hsla())
-        .unwrap_or_default();
-    let handles: Vec<AnyElement> = if stops.len() > 1 {
-        stops
-            .iter()
-            .enumerate()
-            .map(|(index, stop)| {
-                let stop_id = stop.id;
-                let show_label = hovered_id == Some(stop_id) || current == index;
-                let press_state = state.clone();
-                let hover_state = state.clone();
-                let press_emitter = emitter.clone();
-                let label = show_label.then(|| {
-                    div()
-                        .absolute()
-                        .top(px(-STOP_LABEL_OFFSET))
-                        .left(px((STOP_SIZE - STOP_LABEL_WIDTH) / 2.0))
-                        .w(px(STOP_LABEL_WIDTH))
-                        .flex()
-                        .justify_center()
-                        .child(
-                            paper(PaperProps::default(), cx)
-                                .px(theme_spacing(STOP_LABEL_PADDING_X))
-                                .py(theme_spacing(STOP_LABEL_PADDING_Y))
-                                .rounded(px(STOP_LABEL_RADIUS))
-                                .whitespace_nowrap()
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::BodySm)
-                                        .child(format!("{}%", stop.position.round())),
-                                ),
-                        )
-                });
-                div()
-                    .id(ElementId::from((
-                        id.clone(),
-                        SharedString::from(format!("stop-{stop_id}")),
-                    )))
-                    .absolute()
-                    .left(relative(stop.position as f32 / 100.0))
-                    .top(relative(0.5))
-                    .ml(px(-STOP_SIZE / 2.0))
-                    .mt(px(-STOP_SIZE / 2.0))
-                    .size(px(STOP_SIZE))
-                    .rounded(px(STOP_RADIUS))
-                    .border_1()
-                    .border_color(stop_border(stop.hsva, cx))
-                    .bg(stop.hsva.to_hsla())
-                    .cursor(if dragging_id == Some(stop_id) {
-                        CursorStyle::ClosedHand
-                    } else {
-                        CursorStyle::OpenHand
-                    })
-                    .on_hover(move |hovered, _window, cx| {
-                        let hovered = *hovered;
-                        hover_state.update(cx, |state, cx| {
-                            if hovered {
-                                state.hovered_id = Some(stop_id);
-                            } else if state.hovered_id == Some(stop_id) {
-                                state.hovered_id = None;
-                            }
-                            cx.notify();
-                        });
-                    })
-                    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                        cx.stop_propagation();
-                        let index = press_state.update(cx, |state, cx| {
-                            state.selected_id = Some(stop_id);
-                            state.pointer = Some(StopPointer {
-                                stop_id,
-                                start_x: event.position.x,
-                                dragging: false,
-                            });
-                            cx.notify();
-                            state.current_index()
-                        });
-                        press_emitter.stop_changed(index, window, cx);
-                    })
-                    .child(
-                        crate::KeyTarget::new("stop-key")
-                            .radius(px(STOP_RADIUS))
-                            .on_key(|_event, _window, _cx| {}),
-                    )
-                    .children(label)
-                    .into_any_element()
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let track = surface(
-        div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(STOP_SIZE / 2.0))
-            .right(px(STOP_SIZE / 2.0)),
-        fill_layers,
-    )
-    .child(
-        canvas(
-            |_bounds, _window, _cx| {},
-            move |bounds, _state, _window, _cx| bar_cell.set(Some(bounds)),
-        )
-        .absolute()
-        .inset_0(),
-    )
-    .children(handles);
-    div()
-        .id(ElementId::from((id.clone(), "gradient-bar")))
-        .relative()
-        .w_full()
-        .h(px(GRADIENT_BAR_HEIGHT))
-        .rounded(px(GRADIENT_BAR_RADIUS))
-        .when(stops.len() > 1, |bar| {
-            bar.mt(theme_spacing(GRADIENT_BAR_TOP_SPACING))
-        })
-        .when_some(edge_fill, |bar, edge_fill| bar.bg(edge_fill))
-        .when(stops.len() <= 1, |bar| bar.bg(solid))
-        .child(track)
-        .into_any_element()
-}
-
-fn stop_drag_listeners(
-    state: &Entity<GradientPickerState>,
-    emitter: &Emitter,
-    cx: &App,
-) -> AnyElement {
-    let active = state.read(cx).pointer.is_some();
-    let move_state = state.clone();
-    let release_state = state.clone();
-    let move_emitter = emitter.clone();
-    let release_emitter = emitter.clone();
-    canvas(
-        |_bounds, _window, _cx| {},
-        move |_bounds, _state, window, _cx| {
-            if !active {
-                return;
-            }
-            let move_state = move_state.clone();
-            let move_emitter = move_emitter.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble {
-                    return;
-                }
-                let emitted = move_state.update(cx, |state, cx| {
-                    let pointer = state.pointer.as_mut()?;
-                    if !pointer.dragging {
-                        if f32::from((event.position.x - pointer.start_x).abs()) < DRAG_THRESHOLD {
-                            return None;
-                        }
-                        pointer.dragging = true;
-                    }
-                    let stop_id = pointer.stop_id;
-                    let bounds = state.bar_bounds.get()?;
-                    let width = f64::from(f32::from(bounds.size.width)).max(1.0);
-                    let offset = f64::from(f32::from(event.position.x - bounds.left()));
-                    let raw = snap_position((offset / width * 100.0).clamp(0.0, 100.0));
-                    let next = enforce_min_gap(&state.stops, stop_id, raw);
-                    let stop = state.stops.iter_mut().find(|stop| stop.id == stop_id)?;
-                    stop.position = next;
-                    cx.notify();
-                    Some((state.stops.clone(), state.current_index(), state.rotation))
-                });
-                if let Some((stops, index, rotation)) = emitted {
-                    move_emitter.emit(&stops, index, rotation, window, cx);
-                }
-            });
-            let release_state = release_state.clone();
-            let release_emitter = release_emitter.clone();
-            window.on_mouse_event(move |_event: &MouseUpEvent, phase, window, cx| {
-                if phase != DispatchPhase::Bubble {
-                    return;
-                }
-                let finished = release_state.update(cx, |state, cx| {
-                    let pointer = state.pointer.take()?;
-                    cx.notify();
-                    if !pointer.dragging {
-                        return None;
-                    }
-                    sort_stops_stable(&mut state.stops);
-                    state.selected_id = Some(pointer.stop_id);
-                    Some((state.stops.clone(), state.current_index(), state.rotation))
-                });
-                if let Some((stops, index, rotation)) = finished {
-                    release_emitter.stop_changed(index, window, cx);
-                    release_emitter.emit(&stops, index, rotation, window, cx);
-                }
-            });
-        },
-    )
-    .absolute()
-    .size_0()
-    .into_any_element()
-}
-
-impl RenderOnce for GradientColorPicker {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let value = self.value.clone();
         let allow_gradient = self.allow_gradient;
         let state = window.use_keyed_state(
-            ElementId::from((self.id.clone(), "gradient-state")),
+            ElementId::from((self.id.clone(), "picker-state")),
             cx,
-            |_window, _cx| GradientPickerState::new(&value),
+            |window, cx| PickerState::new(&value, allow_gradient, window, cx),
         );
-        state.update(cx, |state, _cx| state.sync(&value, allow_gradient));
-        let emitter = Emitter {
-            allow_gradient,
-            on_change: self.on_change.clone(),
-            on_stop_change: self.on_stop_change.clone(),
-        };
-        let (stops, current, rotation) = {
+        let on_change = self.on_change.clone();
+        state.update(cx, |state, _cx| {
+            state.sync(&value, allow_gradient);
+            state.on_change = on_change;
+        });
+
+        let labels = ui_labels(cx);
+        let (mode, stop_count, selected_hex, is_gradient) = {
             let snapshot = state.read(cx);
             (
-                snapshot.stops.clone(),
-                snapshot.current_index(),
-                snapshot.rotation,
+                snapshot.mode,
+                snapshot.stops.len(),
+                snapshot.selected().hsva.to_hex(),
+                snapshot.is_gradient(),
             )
         };
-        let hsva = stops.get(current).map(|stop| stop.hsva).unwrap_or(Hsva {
-            h: 0.0,
-            s: 0.0,
-            v: 0.0,
-            alpha: 1.0,
-        });
 
-        let change_state = state.clone();
-        let change_emitter = emitter.clone();
-        let on_hsva: ChangeHandler = Rc::new(move |next, window, cx| {
-            let updated = change_state.update(cx, |state, cx| {
-                let index = state.current_index();
-                let stop = state.stops.get_mut(index)?;
-                stop.hsva = next;
-                cx.notify();
-                Some((state.stops.clone(), index, state.rotation))
+        let mode_buttons = allow_gradient.then(|| {
+            let buttons = [
+                (PickerMode::Solid, labels.color_solid.clone(), "solid"),
+                (
+                    PickerMode::Gradient,
+                    labels.color_gradient.clone(),
+                    "gradient",
+                ),
+            ]
+            .into_iter()
+            .map(|(option, label, key)| {
+                let active = mode == option;
+                let mode_state = state.clone();
+                Button::new(
+                    ElementId::from((self.id.clone(), key)),
+                    label,
+                    ButtonProps {
+                        variant: if active {
+                            Variant::Solid
+                        } else {
+                            Variant::Soft
+                        },
+                        color: if active {
+                            Color::Primary
+                        } else {
+                            Color::Neutral
+                        }
+                        .into(),
+                        size: SizeValue::Size(Size::Sm),
+                        expand: true,
+                        selected: active,
+                        ..ButtonProps::default()
+                    },
+                )
+                .on_click(move |_event, window, cx| {
+                    apply(&mode_state, window, cx, |state| state.switch_mode(option));
+                })
             });
-            if let Some((stops, index, rotation)) = updated {
-                change_emitter.emit(&stops, index, rotation, window, cx);
-            }
+            div()
+                .flex()
+                .flex_row()
+                .gap(theme_spacing(0.75))
+                .children(buttons)
         });
 
-        let remove_button = (allow_gradient && stops.len() > 1).then(|| {
+        let stop_row = is_gradient.then(|| {
+            let add_state = state.clone();
             let remove_state = state.clone();
-            let remove_emitter = emitter.clone();
-            IconButton::new(
-                ElementId::from((self.id.clone(), "remove-stop")),
-                Icon::new(IconName::X),
-                IconButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    variant: Variant::Soft,
-                    color: Color::Danger.into(),
-                    ..IconButtonProps::default()
-                },
-            )
-            .on_click(move |_event, window, cx| {
-                let removed = remove_state.update(cx, |state, cx| {
-                    if state.stops.len() <= 1 {
-                        return None;
-                    }
-                    let current = state.current_index();
-                    state.stops.remove(current);
-                    sort_stops(&mut state.stops);
-                    cx.notify();
-                    Some((
-                        state.stops.clone(),
-                        current.min(state.stops.len() - 1),
-                        state.rotation,
-                    ))
-                });
-                if let Some((stops, index, rotation)) = removed {
-                    remove_emitter.emit(&stops, index, rotation, window, cx);
-                }
-            })
-            .into_any_element()
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(1.0))
+                .child(div().flex_1().child(gradient_stop_bar(
+                    &self.id,
+                    &state,
+                    labels.color_stop.clone(),
+                    cx,
+                )))
+                .child(icon_action(
+                    ElementId::from((self.id.clone(), "add-stop")),
+                    labels.add_color_stop.clone(),
+                    IconName::Plus,
+                    Color::Primary,
+                    stop_count >= MAX_GRADIENT_STOPS,
+                    move |window, cx| apply(&add_state, window, cx, PickerState::add_stop),
+                ))
+                .child(icon_action(
+                    ElementId::from((self.id.clone(), "remove-stop")),
+                    labels.remove_color_stop.clone(),
+                    IconName::X,
+                    Color::Danger,
+                    false,
+                    move |window, cx| apply(&remove_state, window, cx, PickerState::remove_stop),
+                ))
         });
 
-        let controls = hsva_controls(
-            &ElementId::from((self.id.clone(), "controls")),
-            hsva,
-            Some(on_hsva),
-            None,
-            window,
+        let pick_state = state.clone();
+        let on_pick: color_swatch_row::PickHandler = Rc::new(move |hsva, window, cx| {
+            apply(&pick_state, window, cx, |state| {
+                state.set_selected_color(hsva)
+            });
+        });
+        let theme_colors: Vec<String> = {
+            let colors = &cx.theme().colors;
+            [
+                colors.primary,
+                colors.neutral,
+                colors.success,
+                colors.warning,
+                colors.danger,
+                colors.info,
+            ]
+            .into_iter()
+            .map(|color| Hsva::from_hsla(color).to_hex())
+            .collect()
+        };
+        let theme_row = color_swatch_row(
+            ElementId::from((self.id.clone(), "theme-swatches")),
+            labels.theme_colors.clone(),
+            theme_colors,
+            &selected_hex,
+            on_pick.clone(),
+            cx,
+        );
+        let recent_row = color_swatch_row(
+            ElementId::from((self.id.clone(), "recent-swatches")),
+            labels.recent_colors.clone(),
+            recent_colors(cx),
+            &selected_hex,
+            on_pick,
             cx,
         );
 
-        let gradient_bar = allow_gradient.then(|| gradient_bar(&self.id, &state, &emitter, cx));
-        let drag_listeners = stop_drag_listeners(&state, &emitter, cx);
-
-        let add_button = allow_gradient.then(|| {
-            let add_state = state.clone();
-            let add_emitter = emitter.clone();
-            Button::new(
-                ElementId::from((self.id.clone(), "add-stop")),
-                ADD_COLOR_LABEL,
-                ButtonProps {
-                    color: Color::Primary.into(),
-                    variant: Variant::Soft,
-                    size: SizeValue::Size(Size::Sm),
-                    expand: true,
-                    disabled: stops.len() >= MAX_GRADIENT_STOPS,
-                    ..ButtonProps::default()
-                },
-            )
-            .start_decorator(Icon::new(IconName::Plus).weight(Weight::Bold))
-            .on_click(move |_event, window, cx| {
-                let added = add_state.update(cx, |state, cx| {
-                    if state.stops.len() >= MAX_GRADIENT_STOPS {
-                        return None;
-                    }
-                    let current = state.current_index();
-                    let base = state.stops.get(current).map(|stop| stop.hsva)?;
-                    let anchor = state
-                        .selected_id
-                        .or_else(|| state.stops.get(current).map(|stop| stop.id))
-                        .unwrap_or_default();
-                    let added_id = state.allocate_id();
-                    let position = inserted_stop_position(&state.stops, anchor);
-                    state.stops.push(GradientStop {
-                        id: added_id,
-                        hsva: added_stop_hsva(base),
-                        position,
-                    });
-                    let adjusted = enforce_min_gap(&state.stops, added_id, position);
-                    if let Some(stop) = state.stops.iter_mut().find(|stop| stop.id == added_id) {
-                        stop.position = adjusted;
-                    }
-                    sort_stops(&mut state.stops);
-                    state.selected_id = Some(added_id);
-                    cx.notify();
-                    Some((state.stops.clone(), state.current_index(), state.rotation))
-                });
-                if let Some((stops, index, rotation)) = added {
-                    add_emitter.stop_changed(index, window, cx);
-                    add_emitter.emit(&stops, index, rotation, window, cx);
-                }
-            })
-        });
-
-        let rotation_controls = (allow_gradient && stops.len() > 1).then(|| {
-            let rotation_state = state.clone();
-            let rotation_emitter = emitter.clone();
-            let secondary = cx.theme().typography.colors.secondary;
-            div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .gap(theme_spacing(2.0))
-                .mt(theme_spacing(2.0))
-                .child(
-                    div()
-                        .typography(TypographyLevel::BodySm)
-                        .text_color(secondary)
-                        .child(format!("Rotation: {}°", rotation.round() as i64)),
-                )
-                .child(
-                    Slider::new(
-                        ElementId::from((self.id.clone(), "rotation")),
-                        SliderProps {
-                            min: 0.0,
-                            max: ROTATION_MAX,
-                            step: 1.0,
-                            ..SliderProps::default()
-                        },
-                        rotation,
-                    )
-                    .on_change(move |next, window, cx| {
-                        let stops = rotation_state.update(cx, |state, cx| {
-                            state.rotation = next;
-                            cx.notify();
-                            state.stops.clone()
-                        });
-                        if stops.len() > 1 {
-                            rotation_emitter.emit(&stops, 0, next, window, cx);
-                        }
-                    }),
-                )
-        });
+        let fields = color_picker_fields(&self.id, &state, &labels, window, cx);
+        let gradient_controls =
+            is_gradient.then(|| gradient_fields(&self.id, &state, &labels, window, cx));
 
         div()
             .relative()
             .flex()
             .flex_col()
-            .w(px(PICKER_WIDTH))
+            .w(px(COLOR_PICKER_WIDTH))
             .gap(theme_spacing(PICKER_GAP))
-            .child(controls.listeners)
-            .child(drag_listeners)
-            .children(gradient_bar)
-            .child(controls.saturation)
-            .child(controls.hue_row)
-            .children(add_button.map(|add_button| {
+            .child(drag_listeners(&state, cx))
+            .child(stop_drag_listeners(&state, cx))
+            .children(mode_buttons)
+            .children(stop_row)
+            .child(saturation_area(&self.id, &state, cx))
+            .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(theme_spacing(ADD_ROW_SPACING))
-                    .child(add_button)
-                    .children(remove_button)
-            }))
-            .children(rotation_controls)
+                    .h(px(pointer::POINTER_SIZE))
+                    .child(hue_bar(&self.id, &state, cx)),
+            )
+            .child(fields)
+            .children(gradient_controls)
+            .children(theme_row)
+            .children(recent_row)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remembered_color_keeps_hue_and_saturation_for_the_same_hex() {
-        let remembered = Hsva {
-            h: 210.0,
-            s: 80.0,
-            v: 0.4,
-            alpha: 1.0,
-        };
-        let incoming = Hsva::from_hex(&remembered.to_hex()).expect("hex");
-        assert_eq!(remembered_or_incoming(remembered, incoming), remembered);
-        let other = Hsva::from_hex("#ff0000").expect("hex");
-        assert_eq!(remembered_or_incoming(remembered, other), other);
-    }
-
-    #[test]
-    fn gradient_state_ignores_the_echo_of_its_own_single_color() {
-        let mut state = GradientPickerState::new(&SharedString::from("#336699"));
-        state.stops[0].hsva = Hsva {
-            h: 210.0,
-            s: 80.0,
-            v: 0.4,
-            alpha: 1.0,
-        };
-        let echo: SharedString = state.stops[0].hsva.to_hex().into();
-        state.sync(&echo, true);
-        assert_eq!(state.stops[0].hsva.h, 210.0);
-        state.sync(&SharedString::from("#ff0000"), true);
-        assert_eq!(state.stops[0].hsva.to_hex(), "#ff0000");
-    }
 
     #[test]
     fn arrow_keys_step_like_the_electron_picker() {
@@ -1145,18 +904,5 @@ mod tests {
         assert_eq!((picked.h, picked.s, picked.v), (120.0, 25.0, 25.0));
         let hue = apply_interaction(DragTarget::Hue, base, 0.5, 0.0);
         assert_eq!(hue.h, 180.0);
-    }
-
-    #[test]
-    fn gradient_state_keeps_its_stops_while_it_has_more_than_one() {
-        let gradient: SharedString = "linear-gradient(45deg, #000000 0.0%, #ffffff 100.0%)".into();
-        let mut state = GradientPickerState::new(&gradient);
-        assert_eq!(state.stops.len(), 2);
-        assert_eq!(state.rotation, 45.0);
-        state.sync(&"#ff0000".into(), true);
-        assert_eq!(state.stops.len(), 2);
-        state.sync(&"#00ff00".into(), false);
-        assert_eq!(state.stops.len(), 1);
-        assert_eq!(state.stops[0].hsva.to_hex(), "#00ff00");
     }
 }

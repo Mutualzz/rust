@@ -19,6 +19,18 @@ pub struct UiLabels {
     pub minutes: SharedString,
     pub day_period: SharedString,
     pub done: SharedString,
+    pub color_solid: SharedString,
+    pub color_gradient: SharedString,
+    pub color_stop: SharedString,
+    pub add_color_stop: SharedString,
+    pub remove_color_stop: SharedString,
+    pub stop_position: SharedString,
+    pub gradient_angle: SharedString,
+    pub theme_colors: SharedString,
+    pub recent_colors: SharedString,
+    pub hue: SharedString,
+    pub saturation: SharedString,
+    pub change_color_format: SharedString,
 }
 
 impl Default for UiLabels {
@@ -41,6 +53,18 @@ impl Default for UiLabels {
             minutes: "Minutes".into(),
             day_period: "AM/PM".into(),
             done: "Done".into(),
+            color_solid: "Solid".into(),
+            color_gradient: "Gradient".into(),
+            color_stop: "Color Stop".into(),
+            add_color_stop: "Add Color".into(),
+            remove_color_stop: "Remove Color".into(),
+            stop_position: "Position".into(),
+            gradient_angle: "Angle".into(),
+            theme_colors: "Theme".into(),
+            recent_colors: "Recent".into(),
+            hue: "Hue".into(),
+            saturation: "Saturation and Brightness".into(),
+            change_color_format: "Change Format".into(),
         }
     }
 }

@@ -31,6 +31,7 @@ pub mod presence_refresh;
 pub mod profile_music_store;
 pub mod profile_store;
 pub mod query_client;
+pub mod recent_color_store;
 pub mod recent_emoji_store;
 pub mod rest_client_store;
 pub mod sound_store;

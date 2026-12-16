@@ -921,6 +921,7 @@ fn main() {
         stores::network_store::init(cx);
         stores::space_store::init(cx);
         stores::recent_emoji_store::init(cx);
+        stores::recent_color_store::init(cx);
         stores::draft_store::init(cx);
         stores::theme_creator_store::init(cx);
         stores::cosmetic_creator_store::init(cx);
