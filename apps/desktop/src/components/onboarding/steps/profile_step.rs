@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Focusable, FontWeight, PathPromptOptions, Window, div, prelude::*, px,
+};
 use gpui_tokio::Tokio;
 use mutualzz_i18n::t;
 use mutualzz_protocol::{User, UserProfile};
@@ -19,7 +21,9 @@ use crate::components::profile::editor::profile_markdown_field::{
 use crate::components::profile::editor::utils::profile_editor::{
     ProfileDraft, api_error_message, apply_preview_draft, draft_from_profile, save_payload,
 };
-use crate::components::profile::popout::{PopoutProfile, PopoutProps, user_profile_popout};
+use crate::components::profile::popout::{
+    PopoutProfile, PopoutProps, ProfilePopoutEditPart, user_profile_popout,
+};
 use crate::stores::profile_store;
 
 const FIELDS_MIN_WIDTH: f32 = 320.0;
@@ -74,8 +78,7 @@ impl OnboardingView {
     pub(crate) fn save_profile(&self, cx: &mut Context<Self>) -> Option<StepSave> {
         let account = self.account(cx)?;
         let draft = self.draft.clone()?;
-        let profile = profile_store::own_profile_or_default(&account.id, cx);
-        let payload = save_payload(&draft, &profile);
+        let payload = save_payload(&draft);
         let display_name = self.display_name.read(cx).text().trim().to_owned();
         let renames = !display_name.is_empty()
             && account.global_name.as_deref() != Some(display_name.as_str());
@@ -149,6 +152,31 @@ impl OnboardingView {
             });
         })
         .detach();
+    }
+
+    fn edit_profile_part(
+        &mut self,
+        part: ProfilePopoutEditPart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match part {
+            ProfilePopoutEditPart::Banner => {
+                if !self.uploading_banner {
+                    self.pick_banner(cx);
+                }
+            }
+            ProfilePopoutEditPart::Avatar => {
+                self.avatar_modal = Some(AvatarModal::Upload);
+                cx.notify();
+            }
+            ProfilePopoutEditPart::Name => window.focus(&self.display_name.focus_handle(cx), cx),
+            ProfilePopoutEditPart::Pronouns => window.focus(&self.pronouns.focus_handle(cx), cx),
+            ProfilePopoutEditPart::Bio => {
+                self.bio_focus_request += 1;
+                cx.notify();
+            }
+        }
     }
 
     pub(crate) fn profile_step(
@@ -326,6 +354,8 @@ impl OnboardingView {
                             value: draft.bio.clone(),
                             placeholder: t("settings:profile.editor.bioPlaceholder").into(),
                             max_length: Some(BIO_MAX_LENGTH),
+                            focus_request: Some(self.bio_focus_request),
+                            min_height: 22.0,
                         },
                         &self.rest,
                         move |bio, _window, cx| {
@@ -369,7 +399,12 @@ impl OnboardingView {
             .theme
             .as_ref()
             .and_then(crate::contexts::profile_theme::build_profile_theme);
+        let edit_view = cx.weak_entity();
         let props = PopoutProps {
+            on_edit_part: Some(Rc::new(move |part, window, cx| {
+                let _ = edit_view.update(cx, |view, cx| view.edit_profile_part(part, window, cx));
+            })),
+            view_as: None,
             cosmetic_overrides: Default::default(),
             member_cosmetics: None,
             user: account,

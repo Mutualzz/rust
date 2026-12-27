@@ -1,17 +1,30 @@
 use std::rc::Rc;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, Task, Window, div, prelude::*};
+use mutualzz_client::discovery::{
+    DiscoverableSpacesPage, ONBOARDING_DISCOVERY_LIMIT, ONBOARDING_DISCOVERY_QUERY_KEY,
+    suggested_spaces,
+};
+use mutualzz_client::query::{QueryKey, QueryOptions};
+use mutualzz_client::rest_message;
 use mutualzz_i18n::t;
 use mutualzz_ui::{Button, ButtonProps, StyledTypography};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::button;
+use crate::components::onboarding::suggested_space_row::{
+    SuggestedSpaceRowProps, suggested_space_row,
+};
 use crate::components::onboarding::{OnboardingView, StepContent};
 use crate::components::space::space_icon::space_icon;
+use crate::components::staff::spawn_staff_request;
+use crate::components::toast;
 use crate::components::user_settings::pages::user::discord_import_settings::{
     DiscordImportData, discord_import_settings,
 };
 use crate::components::user_settings::settings_field::{settings_action_row, settings_section};
+use crate::stores::app_store::AppStore;
+use crate::stores::query_client;
 
 const SPACE_ICON_SIZE: f32 = 36.0;
 
@@ -21,6 +34,7 @@ impl OnboardingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> StepContent {
+        self.ensure_discovery_spaces(cx);
         let content = if self.importing {
             self.import_content(window, cx)
         } else {
@@ -31,6 +45,88 @@ impl OnboardingView {
             content: Some(content),
             can_save: true,
         }
+    }
+
+    fn ensure_discovery_spaces(&mut self, cx: &mut Context<Self>) {
+        if self.discovery_requested {
+            return;
+        }
+        self.discovery_requested = true;
+        let rest = self.rest.clone();
+        query_client::ensure(
+            &QueryKey::new([ONBOARDING_DISCOVERY_QUERY_KEY]),
+            QueryOptions::default(),
+            move || {
+                let rest = rest.clone();
+                async move {
+                    rest.popular_discovery_spaces(ONBOARDING_DISCOVERY_LIMIT)
+                        .await
+                }
+            },
+            cx,
+        );
+    }
+
+    fn join_suggested_space(&mut self, space_id: String, cx: &mut Context<Self>) {
+        if self.joined_spaces.contains(&space_id) || !self.joining_spaces.insert(space_id.clone()) {
+            return;
+        }
+        cx.notify();
+        let rest = self.rest.clone();
+        let request_space_id = space_id.clone();
+        spawn_staff_request(
+            async move { rest.join_discoverable_space(&request_space_id).await },
+            move |view: &mut Self, result, cx| {
+                view.joining_spaces.remove(&space_id);
+                match result {
+                    Ok(()) => {
+                        view.joined_spaces.insert(space_id.clone());
+                        cx.update_global::<AppStore, _>(|store, _cx| {
+                            store.set_onboarding_space(Some(space_id))
+                        });
+                    }
+                    Err(error) => toast::show_error(rest_message(&error), cx),
+                }
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    fn suggested_space_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let key = QueryKey::new([ONBOARDING_DISCOVERY_QUERY_KEY]);
+        let Some(page) = query_client::data::<DiscoverableSpacesPage>(&key, cx).cloned() else {
+            return Vec::new();
+        };
+        let state = self.client_state.read(cx);
+        let suggested: Vec<_> = suggested_spaces(&page, |space_id| {
+            state.spaces.iter().any(|space| space.id == space_id)
+        })
+        .into_iter()
+        .cloned()
+        .collect();
+        suggested
+            .iter()
+            .map(|discoverable| {
+                let space_id = discoverable.space.id.clone();
+                let disabled = self.joining_spaces.contains(&space_id)
+                    || self.joined_spaces.contains(&space_id);
+                let join_view = cx.weak_entity();
+                suggested_space_row(
+                    SuggestedSpaceRowProps {
+                        space: discoverable,
+                        icon_url: self.rest.space_icon_url(&discoverable.space),
+                        disabled,
+                    },
+                    move |_window, cx| {
+                        let space_id = space_id.clone();
+                        let _ = join_view
+                            .update(cx, |view, cx| view.join_suggested_space(space_id, cx));
+                    },
+                    cx,
+                )
+            })
+            .collect()
     }
 
     fn import_content(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -139,6 +235,7 @@ impl OnboardingView {
             )
             .into_any_element(),
         ];
+        let suggested_rows = self.suggested_space_rows(cx);
         div()
             .flex()
             .flex_col()
@@ -151,6 +248,13 @@ impl OnboardingView {
                 ))
             })
             .child(settings_section("", actions, cx))
+            .when(!suggested_rows.is_empty(), |column| {
+                column.child(settings_section(
+                    &t("settings:onboarding.steps.spaces.popular"),
+                    suggested_rows,
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 }

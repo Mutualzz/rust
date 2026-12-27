@@ -1,11 +1,14 @@
 pub mod discord_button;
 pub mod language_select;
+pub mod legal_consent;
 pub mod onboarding_frame;
 pub mod onboarding_heading;
 pub mod onboarding_progress;
 pub mod profile_nudge;
 pub mod steps;
+pub mod suggested_space_row;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::{
@@ -79,6 +82,13 @@ pub struct OnboardingView {
     pub(crate) uploading_banner: bool,
     pub(crate) avatar_modal: Option<AvatarModal>,
     pub(crate) importing: bool,
+    pub(crate) discovery_requested: bool,
+    pub(crate) joining_spaces: HashSet<String>,
+    pub(crate) joined_spaces: HashSet<String>,
+    pub(crate) bio_focus_request: u64,
+    pub(crate) privacy_viewer: steps::privacy_step::PreviewViewer,
+    pub(crate) privacy_composer:
+        Option<Entity<crate::components::profile::popout_composer::PopoutComposer>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -172,6 +182,12 @@ impl OnboardingView {
             uploading_banner: false,
             avatar_modal: None,
             importing: has_pending_guild(cx),
+            discovery_requested: false,
+            joining_spaces: HashSet::new(),
+            joined_spaces: HashSet::new(),
+            bio_focus_request: 0,
+            privacy_viewer: steps::privacy_step::PreviewViewer::default(),
+            privacy_composer: None,
             _subscriptions: subscriptions,
         }
     }
@@ -380,15 +396,15 @@ impl OnboardingView {
             OnboardingStep::Profile => self.profile_step(window, cx),
             OnboardingStep::Look => self.look_step(width, window, cx),
             OnboardingStep::Spaces => self.spaces_step(window, cx),
-            OnboardingStep::Privacy => self.privacy_step(cx),
+            OnboardingStep::Privacy => self.privacy_step(window, cx),
         }
     }
 
     fn step_width(&self) -> f32 {
         match self.current_step() {
-            OnboardingStep::Profile => 960.0,
+            OnboardingStep::Profile | OnboardingStep::Privacy => 960.0,
             OnboardingStep::Look | OnboardingStep::Spaces => 760.0,
-            OnboardingStep::Verify | OnboardingStep::Privacy => DEFAULT_WIDTH,
+            OnboardingStep::Verify => DEFAULT_WIDTH,
         }
     }
 

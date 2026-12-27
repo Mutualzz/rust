@@ -1,5 +1,5 @@
 mod look_step;
-mod privacy_step;
+pub(crate) mod privacy_step;
 mod profile_step;
 mod spaces_step;
 mod verify_step;
