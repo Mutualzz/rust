@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use gpui::{AnyWindowHandle, App, Global, Subscription, Window};
+use gpui::{AnyWindowHandle, App, Global, Keystroke, Subscription, Window};
 
 pub type UnloadPrompt = Rc<dyn Fn(&mut App) -> bool>;
 
@@ -42,6 +42,28 @@ impl Global for MainWindowState {}
 
 pub fn init(cx: &mut App) {
     cx.set_global(MainWindowState::default());
+    cx.intercept_keystrokes(|event, window, cx| {
+        let is_main_window = cx.global::<MainWindowState>().handle == Some(window.window_handle());
+        if !is_main_window
+            || !is_reload_shortcut(&event.keystroke, cfg!(target_os = "macos"))
+            || crate::components::global_keyboard_shortcuts::is_recording(cx)
+        {
+            return;
+        }
+        cx.stop_propagation();
+        cx.defer(reload);
+    })
+    .detach();
+}
+
+fn is_reload_shortcut(keystroke: &Keystroke, is_mac: bool) -> bool {
+    let modifiers = keystroke.modifiers;
+    let (command, other) = if is_mac {
+        (modifiers.platform, modifiers.control)
+    } else {
+        (modifiers.control, modifiers.platform)
+    };
+    keystroke.key == "r" && command && !other && !modifiers.shift && !modifiers.alt
 }
 
 pub fn register_main_window(window: &mut Window, cx: &mut App) {
@@ -138,6 +160,24 @@ pub fn quit(cx: &mut App) {
 
 pub fn quit_for_restart(restart: impl FnOnce(&mut App) -> bool + 'static, cx: &mut App) {
     request_quit(Box::new(restart), cx);
+}
+
+pub fn reload(cx: &mut App) {
+    if cx.global::<MainWindowState>().quitting.get() {
+        return;
+    }
+    quit_for_restart(
+        |cx| {
+            #[cfg(target_os = "linux")]
+            if let Some(appimage) = std::env::var_os("APPIMAGE") {
+                cx.set_restart_path(appimage.into());
+            }
+            set_quitting(true, cx);
+            cx.restart();
+            false
+        },
+        cx,
+    );
 }
 
 fn request_quit(action: QuitAction, cx: &mut App) {
@@ -357,3 +397,22 @@ pub fn set_window_icon(icon: &image::RgbaImage, window: &Window) {
 
 #[cfg(not(windows))]
 pub fn set_window_icon(_icon: &image::RgbaImage, _window: &Window) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_plain_platform_shortcut_reloads() {
+        let matches = |shortcut: &'static str, is_mac: bool| {
+            is_reload_shortcut(&Keystroke::parse(shortcut).unwrap(), is_mac)
+        };
+        assert!(matches("ctrl-r", false));
+        assert!(matches("cmd-r", true));
+        assert!(!matches("ctrl-r", true));
+        assert!(!matches("cmd-r", false));
+        assert!(!matches("r", false));
+        assert!(!matches("ctrl-shift-r", false));
+        assert!(!matches("ctrl-alt-r", false));
+    }
+}

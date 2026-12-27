@@ -9,6 +9,7 @@ use crate::utils::icons;
 
 const APP_NAME: &str = "Mutualzz";
 const QUIT_ID: &str = "tray-quit";
+const RELOAD_ID: &str = "tray-reload";
 const OPEN_ID: &str = "tray-open";
 const HEADER_OPENS_WINDOW: bool = cfg!(target_os = "linux");
 const TRAY_ICON_SIZE: u32 = 16;
@@ -23,6 +24,7 @@ impl Global for TrayState {}
 enum TrayAction {
     Toggle,
     Open,
+    Reload,
     Quit,
 }
 
@@ -56,14 +58,20 @@ fn build_menu_with(header_rgba: Option<(Vec<u8>, u32, u32)>) -> Menu {
         header_icon,
         None,
     );
+    let reload = MenuItem::with_id(
+        MenuId::new(RELOAD_ID),
+        mutualzz_i18n::t("common:reload"),
+        true,
+        None,
+    );
     let quit = MenuItem::with_id(
         MenuId::new(QUIT_ID),
         mutualzz_i18n::t("common:tray.quit"),
         true,
         None,
     );
-    let items: [&dyn tray_icon::menu::IsMenuItem; 3] =
-        [&header, &PredefinedMenuItem::separator(), &quit];
+    let items: [&dyn tray_icon::menu::IsMenuItem; 4] =
+        [&header, &PredefinedMenuItem::separator(), &reload, &quit];
     for item in items {
         if let Err(error) = menu.append(item) {
             eprintln!("failed to build tray menu: {error}");
@@ -88,6 +96,8 @@ fn listen() -> UnboundedReceiver<TrayAction> {
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
         if event.id == MenuId::new(QUIT_ID) {
             let _ = actions.send(TrayAction::Quit);
+        } else if event.id == MenuId::new(RELOAD_ID) {
+            let _ = actions.send(TrayAction::Reload);
         } else if event.id == MenuId::new(OPEN_ID) {
             let _ = actions.send(TrayAction::Open);
         }
@@ -125,6 +135,7 @@ pub fn init(cx: &mut App) {
             cx.update(|cx| match action {
                 TrayAction::Toggle => windows::toggle_main_window(cx),
                 TrayAction::Open => windows::focus_main_window(cx),
+                TrayAction::Reload => windows::reload(cx),
                 TrayAction::Quit => windows::quit(cx),
             });
         }
