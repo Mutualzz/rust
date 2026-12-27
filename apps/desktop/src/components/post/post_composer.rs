@@ -1,4 +1,5 @@
 use mutualzz_i18n::t;
+use mutualzz_ui::FocusOnMouseDown;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -526,7 +527,7 @@ impl PostComposer {
                         .size(px(FILE_PREVIEW_SIZE))
                         .overflow_hidden()
                         .child(
-                            img(file.path.clone())
+                            crate::utils::local_image::resource_img(file.path.clone())
                                 .rounded(px(FILE_RADIUS))
                                 .size_full()
                                 .object_fit(ObjectFit::Cover),
@@ -677,6 +678,7 @@ impl PostComposer {
                         .rounded(px(SCHEDULE_INPUT_RADIUS))
                         .border_1()
                         .border_color(surface)
+                        .focus_on_mouse_down(self.schedule_input.read(cx).focus_handle(cx))
                         .child(self.schedule_input.clone()),
                 )
                 .children(clear)
@@ -856,6 +858,7 @@ impl Render for PostComposer {
                                 .flex_1()
                                 .min_w_0()
                                 .p(font_size * INPUT_PADDING_EM)
+                                .focus_on_mouse_down(self.input.read(cx).focus_handle(cx))
                                 .child(self.input.clone()),
                         )
                         .child(self.expression_trigger.clone()),

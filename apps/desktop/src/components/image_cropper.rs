@@ -1,13 +1,12 @@
 use std::cell::Cell;
-use std::io::Cursor;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Image, ImageFormat, ImageSource, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ObjectFit, PinchEvent, Pixels, Point, ScrollEvent,
-    SharedString, div, img, prelude::*, px, rgba,
+    AnyElement, App, Bounds, Context, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ObjectFit, PinchEvent, Pixels, Point, ScrollEvent, SharedString, div, img, prelude::*, px,
+    rgba,
 };
 use gpui_phosphor::{Icon, IconName};
 use mutualzz_client::avatar::{
@@ -15,21 +14,24 @@ use mutualzz_client::avatar::{
     cropped_area_pixels, media_size, restrict_position, rotate_image_bytes, rotate_size,
     zoom_at_point,
 };
+use mutualzz_client::jxl;
 use mutualzz_i18n::t;
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, Slider, SliderProps};
 use mutualzz_ui_core::{Size, SizeValue};
 
 use crate::components::icon_button;
+use crate::utils::local_image::{PreviewImage, image_dimensions};
 use crate::utils::pinch::PinchWheel;
 
-pub const ACCEPTED_EXTENSIONS: [(&str, &str, ImageFormat); 5] = [
-    ("png", "image/png", ImageFormat::Png),
-    ("gif", "image/gif", ImageFormat::Gif),
-    ("webp", "image/webp", ImageFormat::Webp),
-    ("jpeg", "image/jpeg", ImageFormat::Jpeg),
-    ("jpg", "image/jpeg", ImageFormat::Jpeg),
+const ACCEPTED_EXTENSIONS: [(&str, &str); 6] = [
+    ("png", "image/png"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("jxl", jxl::JXL_CONTENT_TYPE),
+    ("jpeg", "image/jpeg"),
+    ("jpg", "image/jpeg"),
 ];
-pub const GIF_CONTENT_TYPE: &str = "image/gif";
+const GIF_CONTENT_TYPE: &str = "image/gif";
 pub const MIN_ZOOM: f64 = 1.0;
 const MAX_ZOOM: f64 = 3.0;
 const ZOOM_STEP: f32 = 0.01;
@@ -45,10 +47,9 @@ pub struct CropperImage {
     pub bytes: Arc<Vec<u8>>,
     pub filename: String,
     pub content_type: &'static str,
-    pub format: ImageFormat,
     natural_width: f64,
     natural_height: f64,
-    preview: Arc<Image>,
+    preview: PreviewImage,
 }
 
 struct DragStart {
@@ -66,12 +67,16 @@ pub struct ImageCropperState {
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
-pub fn accepted_type(path: &std::path::Path) -> Option<(&'static str, ImageFormat)> {
+pub fn is_cropped_by_server(content_type: &str, bytes: &[u8]) -> bool {
+    content_type == GIF_CONTENT_TYPE || jxl::is_animated(bytes)
+}
+
+pub fn accepted_type(path: &std::path::Path) -> Option<&'static str> {
     let extension = path.extension()?.to_str()?.to_lowercase();
     ACCEPTED_EXTENSIONS
         .iter()
-        .find(|(accepted, _, _)| *accepted == extension)
-        .map(|(_, content_type, format)| (*content_type, *format))
+        .find(|(accepted, _)| *accepted == extension)
+        .map(|(_, content_type)| *content_type)
 }
 
 impl ImageCropperState {
@@ -117,7 +122,7 @@ impl ImageCropperState {
     }
 
     pub fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let Some((content_type, format)) = accepted_type(&path) else {
+        let Some(content_type) = accepted_type(&path) else {
             return;
         };
         let filename = path
@@ -127,24 +132,20 @@ impl ImageCropperState {
             .to_owned();
         let task = cx.background_spawn(async move {
             let bytes = std::fs::read(&path).ok()?;
-            let (width, height) = image::ImageReader::new(Cursor::new(&bytes))
-                .with_guessed_format()
-                .ok()?
-                .into_dimensions()
-                .ok()?;
-            Some((bytes, width, height))
+            let (width, height) = image_dimensions(&bytes)?;
+            let preview = PreviewImage::from_bytes(&bytes)?;
+            Some((bytes, preview, width, height))
         });
         cx.spawn(async move |state, cx| {
-            let Some((bytes, width, height)) = task.await else {
+            let Some((bytes, preview, width, height)) = task.await else {
                 return;
             };
             let _ = state.update(cx, |state, cx| {
                 state.file = Some(CropperImage {
-                    preview: Arc::new(Image::from_bytes(format, bytes.clone())),
+                    preview,
                     bytes: Arc::new(bytes),
                     filename,
                     content_type,
-                    format,
                     natural_width: f64::from(width),
                     natural_height: f64::from(height),
                 });
@@ -178,22 +179,21 @@ impl ImageCropperState {
             return;
         };
         let bytes = file.bytes.clone();
-        let format = file.format;
         let task = cx.background_spawn(async move {
             if rotation.rem_euclid(360) == 0 {
-                return Some((format, bytes.as_ref().clone()));
+                return PreviewImage::from_bytes(&bytes);
             }
-            rotate_image_bytes(&bytes, rotation).map(|rotated| (ImageFormat::Png, rotated))
+            PreviewImage::from_bytes(&rotate_image_bytes(&bytes, rotation)?)
         });
         cx.spawn(async move |state, cx| {
-            let Some((format, preview)) = task.await else {
+            let Some(preview) = task.await else {
                 return;
             };
             let _ = state.update(cx, |state, cx| {
                 if state.rotation == rotation
                     && let Some(file) = state.file.as_mut()
                 {
-                    file.preview = Arc::new(Image::from_bytes(format, preview));
+                    file.preview = preview;
                     cx.notify();
                 }
             });
@@ -374,7 +374,7 @@ pub fn image_cropper(
                             })
                     })
                     .child(
-                        img(ImageSource::Image(file.preview.clone()))
+                        img(file.preview.source())
                             .absolute()
                             .left(px(left as f32))
                             .top(px(top as f32))

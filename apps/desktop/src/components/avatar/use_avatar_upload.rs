@@ -4,7 +4,7 @@ use mutualzz_client::avatar::crop_avatar_image;
 use mutualzz_client::{AvatarFile, RestClient};
 use mutualzz_i18n::t;
 
-use crate::components::image_cropper::{GIF_CONTENT_TYPE, ImageCropperState};
+use crate::components::image_cropper::{ImageCropperState, is_cropped_by_server};
 use crate::components::modals::modal_form::FormDone;
 
 const PNG_CONTENT_TYPE: &str = "image/png";
@@ -40,13 +40,13 @@ impl AvatarUploadState {
         };
         let bytes = file.bytes.clone();
         let filename = file.filename.clone();
-        let is_gif = file.content_type == GIF_CONTENT_TYPE;
+        let server_crops = is_cropped_by_server(file.content_type, &file.bytes);
         let original_type = file.content_type.to_owned();
         let rotation_degrees = cropper.rotation;
         self.saving = true;
         cx.notify();
         let request = Tokio::spawn_result(cx, async move {
-            let upload = if skip_crop || is_gif {
+            let upload = if skip_crop || server_crops {
                 AvatarFile {
                     bytes: bytes.as_ref().clone(),
                     filename,
@@ -59,7 +59,8 @@ impl AvatarUploadState {
                     content_type: PNG_CONTENT_TYPE.to_owned(),
                 }
             };
-            rest.update_avatar(upload, is_gif.then_some(area)).await
+            rest.update_avatar(upload, server_crops.then_some(area))
+                .await
         });
         cx.spawn(async move |state, cx| {
             let result = request.await;
@@ -73,6 +74,12 @@ impl AvatarUploadState {
                     }
                     Err(error) => {
                         let message = error.to_string();
+                        if mutualzz_client::safety_outcome_for_message(&message).is_some() {
+                            state.error = None;
+                            crate::components::toast::show_error(message, cx);
+                            cx.notify();
+                            return;
+                        }
                         state.error = Some(if message.is_empty() {
                             t("settings:profile.avatar.upload.genericError").to_owned()
                         } else {
