@@ -1,25 +1,31 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, FontWeight, Hsla, Pixels, SharedString, Window, div,
+    AnyElement, App, Bounds, Context, Entity, FontWeight, Hsla, Pixels, SharedString, Window, div,
     prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
+use mutualzz_client::channel_access::{
+    ChannelAccessContext, channel_access, grant_channel_access, has_overwrite_changes,
+    inherited_overwrite_state, is_overwrite_map_synced, set_channel_private, set_overwrite_draft,
+};
 use mutualzz_client::channel_overwrites::{
     OverwriteDraft, OverwriteState, OverwriteTargetKind, build_overwrite_draft_map,
     channel_permission_groups, dirty_overwrite_keys, draft_for, filter_permission_groups,
-    make_overwrite_key, overwrite_state, parse_overwrite_key, remove_draft, set_draft,
-    sync_overwrite_drafts, toggle_overwrite_state,
+    make_overwrite_key, overwrite_state, parse_overwrite_key, remove_draft, sync_overwrite_drafts,
+    toggle_overwrite_state,
 };
-use mutualzz_client::permission_groups::PermissionGroup;
+use mutualzz_client::markdown::{MarkdownRole, markdown_plain_text};
+use mutualzz_client::permission_groups::{PermissionGroup, PermissionItem};
+use mutualzz_client::permissions::{PERMISSION_ADMINISTRATOR, has_permission};
 use mutualzz_client::rest_message;
 use mutualzz_protocol::{ChannelType, User};
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, Input, InputProps, InputState, InputStateEvent,
-    PaperProps, StyledTypography, icon_slot,
+    PaperProps, StyledTypography, Tooltip, icon_slot,
 };
 use mutualzz_ui_core::{
     Color, Size, SizeValue, TypographyLevel, Variant, dynamic_elevation, parse_color,
@@ -31,15 +37,18 @@ use crate::components::paper::{self, paper};
 use crate::components::permissions::permission_editor_controls::{
     jump_to_group, permission_bar, permission_editor_controls,
 };
+use crate::components::settings::settings_card::{card_heading, settings_card};
 use crate::components::settings::state::register_draft;
-use crate::components::settings::sticky_top::sticky_top;
+use crate::components::settings::sticky_top::{sticky_column, sticky_top};
 use crate::components::settings::types::SettingsDraft;
 use crate::components::user::user_avatar::user_avatar_without_menu;
-use crate::components::user_settings::settings_field::settings_section;
-use crate::components::{icon_button, toast};
+use crate::components::user_settings::settings_field::{
+    ActionRowDescription, ActionRowProps, settings_action_row_with, settings_section,
+};
+use crate::components::{icon_button, toast, tooltip};
 
 const TARGET_COLUMN_WIDTH: f32 = 190.0;
-const PANEL_LINE_ALPHA: f32 = 0.12;
+const ADVANCED_CARET_SIZE: f32 = 14.0;
 const ROW_RADIUS: f32 = 6.0;
 const STATE_BUTTON_SIZE: f32 = 26.0;
 const STATE_ICON_SIZE: f32 = 13.0;
@@ -57,7 +66,6 @@ const TARGET_AVATAR_SIZE: f32 = 16.0;
 const HEADER_AVATAR_SIZE: f32 = 20.0;
 const HEADER_SHIELD_SIZE: f32 = 16.0;
 const PICKER_AVATAR_SIZE: f32 = 18.0;
-const EMPTY_SHIELD_SIZE: f32 = 40.0;
 const DIRTY_DOT_SIZE: f32 = 6.0;
 
 const PICKER_WIDTH_FRACTION: f32 = 0.28;
@@ -67,12 +75,23 @@ const PICKER_ELEVATION: i8 = 5;
 const PICKER_LIST_MAX_HEIGHT: f32 = 320.0;
 const MEMBER_PICKER_PAGE_SIZE: usize = 50;
 
-struct TargetEntry {
-    key: String,
-    kind: OverwriteTargetKind,
-    label: String,
-    color: Option<Hsla>,
-    user: Option<User>,
+pub(super) struct TargetEntry {
+    pub(super) key: String,
+    pub(super) kind: OverwriteTargetKind,
+    pub(super) label: String,
+    pub(super) color: Option<Hsla>,
+    pub(super) user: Option<User>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AddPickerMode {
+    Overwrite,
+    Access,
+}
+
+pub(super) struct AddPicker {
+    search: Entity<InputState>,
+    mode: AddPickerMode,
 }
 
 fn channel_kind(channel_type: ChannelType) -> Option<&'static str> {
@@ -166,18 +185,41 @@ impl ChannelSettingsModal {
             .unwrap_or_default();
         let synced = build_overwrite_draft_map(&overwrites);
         self.drafts = sync_overwrite_drafts(&self.drafts, &self.bases, &synced);
-        self.bases = synced.clone();
-        self.keep_selected_key();
+        self.bases = synced;
     }
 
-    fn keep_selected_key(&mut self) {
-        let keep = self
-            .selected_key
-            .as_ref()
-            .is_some_and(|key| draft_for(&self.drafts, key).is_some());
-        if !keep {
-            self.selected_key = self.drafts.first().map(|(key, _draft)| key.clone());
-        }
+    fn everyone_key(&self) -> String {
+        make_overwrite_key(&self.space_id, OverwriteTargetKind::Role)
+    }
+
+    pub(super) fn access_context(&self, cx: &App) -> ChannelAccessContext {
+        self.client_state
+            .read(cx)
+            .channel_access_context(&self.channel_id)
+            .unwrap_or_else(|| ChannelAccessContext {
+                space_id: self.space_id.clone(),
+                ..ChannelAccessContext::default()
+            })
+    }
+
+    pub(super) fn owner_id(&self, cx: &App) -> Option<String> {
+        self.client_state
+            .read(cx)
+            .spaces
+            .iter()
+            .find(|space| space.id == self.space_id)
+            .and_then(|space| space.owner_id.clone())
+    }
+
+    pub(super) fn role_position(&self, role_id: &str, cx: &App) -> i64 {
+        self.client_state
+            .read(cx)
+            .spaces
+            .iter()
+            .find(|space| space.id == self.space_id)
+            .and_then(|space| space.roles.as_ref())
+            .and_then(|roles| roles.iter().find(|role| role.id == role_id))
+            .map_or(0, |role| role.position)
     }
 
     pub(super) fn open_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -188,7 +230,8 @@ impl ChannelSettingsModal {
         self.overwrite_fingerprint = overwrite_fingerprint(self.channel(cx));
         self.bases = build_overwrite_draft_map(&overwrites);
         self.drafts = self.bases.clone();
-        self.selected_key = self.drafts.first().map(|(key, _draft)| key.clone());
+        self.selected_key = self.everyone_key();
+        self.show_advanced_permissions = false;
         self.permission_search
             .update(cx, |input, cx| input.set_content(String::new(), window, cx));
         cx.notify();
@@ -211,167 +254,151 @@ impl ChannelSettingsModal {
             .collect()
     }
 
-    fn target_entries(&self, cx: &App) -> Vec<TargetEntry> {
+    pub(super) fn target_entry(&self, key: &str, cx: &App) -> TargetEntry {
         let state = self.client_state.read(cx);
-        let space = state.spaces.iter().find(|space| space.id == self.space_id);
-        let members = self.known_members(cx);
-        self.drafts
-            .iter()
-            .map(|(key, _draft)| {
-                let (id, kind) = parse_overwrite_key(key);
-                match kind {
-                    OverwriteTargetKind::Role => {
-                        let role = space
-                            .and_then(|space| space.roles.as_ref())
-                            .and_then(|roles| roles.iter().find(|role| role.id == id));
-                        TargetEntry {
-                            key: key.clone(),
-                            kind,
-                            label: role
-                                .map(|role| role.name.clone())
-                                .unwrap_or_else(|| id.clone()),
-                            color: role
-                                .and_then(|role| role.color.as_deref())
-                                .and_then(parse_color),
-                            user: None,
-                        }
-                    }
-                    OverwriteTargetKind::Member => {
-                        let member = members
-                            .iter()
-                            .find(|(user_id, _name, _user)| *user_id == id);
-                        TargetEntry {
-                            key: key.clone(),
-                            kind,
-                            label: member
-                                .map(|(_id, name, _user)| name.clone())
-                                .unwrap_or_else(|| id.clone()),
-                            color: None,
-                            user: member.map(|(_id, _name, user)| user.clone()),
-                        }
-                    }
+        let (id, kind) = parse_overwrite_key(key);
+        match kind {
+            OverwriteTargetKind::Role => {
+                let role = state
+                    .spaces
+                    .iter()
+                    .find(|space| space.id == self.space_id)
+                    .and_then(|space| space.roles.as_ref())
+                    .and_then(|roles| roles.iter().find(|role| role.id == id));
+                TargetEntry {
+                    key: key.to_owned(),
+                    kind,
+                    label: role.map_or_else(|| id.clone(), |role| role.name.clone()),
+                    color: role
+                        .and_then(|role| role.color.as_deref())
+                        .and_then(parse_color),
+                    user: None,
                 }
-            })
+            }
+            OverwriteTargetKind::Member => {
+                let (label, user) = self
+                    .known_members(cx)
+                    .into_iter()
+                    .find(|(user_id, _name, _user)| *user_id == id)
+                    .map(|(_user_id, name, user)| (name, user))
+                    .or_else(|| {
+                        state
+                            .users
+                            .get(&id)
+                            .map(|user| (user.display_name().to_owned(), user.clone()))
+                    })
+                    .unzip();
+                TargetEntry {
+                    key: key.to_owned(),
+                    kind,
+                    label: label.unwrap_or(id),
+                    color: None,
+                    user,
+                }
+            }
+        }
+    }
+
+    fn target_entries(&self, cx: &App) -> Vec<TargetEntry> {
+        let everyone_key = self.everyone_key();
+        std::iter::once(&everyone_key)
+            .chain(
+                self.drafts
+                    .iter()
+                    .map(|(key, _draft)| key)
+                    .filter(|key| **key != everyone_key),
+            )
+            .map(|key| self.target_entry(key, cx))
             .collect()
     }
 
-    fn add_overwrite(&mut self, id: &str, kind: OverwriteTargetKind, cx: &mut Context<Self>) {
+    fn pick_target(&mut self, id: &str, kind: OverwriteTargetKind, cx: &mut Context<Self>) {
+        let Some(picker) = self.add_picker.take() else {
+            return;
+        };
         let key = make_overwrite_key(id, kind);
-        if draft_for(&self.drafts, &key).is_none() {
-            set_draft(&mut self.drafts, &key, OverwriteDraft::default());
+        match picker.mode {
+            AddPickerMode::Overwrite => {
+                if draft_for(&self.drafts, &key).is_none() {
+                    set_overwrite_draft(
+                        &mut self.drafts,
+                        &key,
+                        OverwriteDraft::default(),
+                        &self.space_id,
+                    );
+                }
+                self.selected_key = key;
+            }
+            AddPickerMode::Access => self.drafts = grant_channel_access(&self.drafts, &key),
         }
-        self.selected_key = Some(key);
-        self.add_picker_search = None;
+        cx.notify();
+    }
+
+    pub(super) fn change_private(&mut self, is_private: bool, cx: &mut Context<Self>) {
+        let context = self.access_context(cx);
+        let mut next = set_channel_private(&self.drafts, is_private, &context);
+        let state = self.client_state.read(cx);
+        if is_private && let Some(user_id) = state.current_user.as_ref().map(|user| &user.id) {
+            let role_ids = state
+                .own_space_member(&self.space_id)
+                .map(|member| member.role_ids())
+                .unwrap_or_default();
+            let is_always_allowed = state.owns_space(&self.space_id)
+                || has_permission(
+                    state.own_space_permissions(&self.space_id),
+                    PERMISSION_ADMINISTRATOR,
+                );
+            if !is_always_allowed
+                && !channel_access(&next, &context).includes_member(user_id, &role_ids)
+            {
+                next = grant_channel_access(
+                    &next,
+                    &make_overwrite_key(user_id, OverwriteTargetKind::Member),
+                );
+            }
+        }
+        self.drafts = next;
         cx.notify();
     }
 
     fn reset_overwrites(&mut self, cx: &mut Context<Self>) {
         self.drafts = self.bases.clone();
-        self.keep_selected_key();
         cx.notify();
     }
 
     fn save_overwrites(&mut self, cx: &mut Context<Self>) {
-        if self.saving_overwrite {
-            return;
-        }
-        let dirty_keys = dirty_overwrite_keys(&self.drafts, &self.bases);
-        let changed: Vec<(String, OverwriteDraft)> = self
-            .drafts
-            .iter()
-            .filter(|(key, _draft)| dirty_keys.contains(key))
-            .cloned()
-            .collect();
-        if changed.is_empty() {
+        if self.saving_overwrite || !has_overwrite_changes(&self.drafts, &self.bases) {
             return;
         }
         self.saving_overwrite = true;
         cx.notify();
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
+        let drafts = self.drafts.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.replace_channel_overwrites(&channel_id, &drafts).await
+        });
         cx.spawn(async move |modal, cx| {
-            let mut failure = None;
-            for (key, draft) in changed {
-                let (target_id, kind) = parse_overwrite_key(&key);
-                let rest = rest.clone();
-                let channel_id = channel_id.clone();
-                let request = cx.update(|cx| {
-                    Tokio::spawn_result(cx, async move {
-                        rest.put_channel_overwrite(
-                            &channel_id,
-                            &target_id,
-                            kind.query_value(),
-                            draft.allow,
-                            draft.deny,
-                        )
-                        .await
-                    })
-                });
-                match request.await {
-                    Ok(channel) => {
-                        let _ = modal.update(cx, |modal, cx| {
-                            set_draft(&mut modal.bases, &key, draft);
-                            modal.client_state.update(cx, |state, cx| {
-                                state.upsert_channel(channel);
-                                cx.notify();
-                            });
-                        });
-                    }
-                    Err(error) => {
-                        failure = Some(error);
-                        break;
-                    }
-                }
-            }
+            let result = request.await;
             let _ = modal.update(cx, |modal, cx| {
                 modal.saving_overwrite = false;
-                if let Some(error) = failure {
-                    toast::show_error(rest_message(&error), cx);
+                match result {
+                    Ok(channel) => {
+                        modal.client_state.update(cx, |state, cx| {
+                            state.upsert_channel(channel);
+                            cx.notify();
+                        });
+                        modal.sync_overwrites(cx);
+                    }
+                    Err(error) => toast::show_error(rest_message(&error), cx),
                 }
                 cx.notify();
             });
         })
         .detach();
     }
-    fn delete_overwrite(&mut self, key: String, cx: &mut Context<Self>) {
-        let saved = draft_for(&self.bases, &key).is_some();
-        let (target_id, kind) = parse_overwrite_key(&key);
-        let finish = move |modal: &mut ChannelSettingsModal,
-                           cx: &mut Context<ChannelSettingsModal>| {
-            remove_draft(&mut modal.drafts, &key);
-            remove_draft(&mut modal.bases, &key);
-            if modal.selected_key.as_deref() == Some(key.as_str()) {
-                modal.selected_key = modal.drafts.first().map(|(key, _draft)| key.clone());
-            }
-            modal.overwrite_fingerprint = overwrite_fingerprint(modal.channel(cx));
-            cx.notify();
-        };
-        if !saved {
-            finish(self, cx);
-            return;
-        }
-        let rest = self.rest.clone();
-        let channel_id = self.channel_id.clone();
-        let request = Tokio::spawn_result(cx, async move {
-            rest.delete_channel_overwrite(&channel_id, &target_id, kind.query_value())
-                .await
-        });
-        cx.spawn(async move |modal, cx| {
-            let Ok(channel) = request.await else {
-                return;
-            };
-            let _ = modal.update(cx, |modal, cx| {
-                modal.client_state.update(cx, |state, cx| {
-                    state.upsert_channel(channel);
-                    cx.notify();
-                });
-                finish(modal, cx);
-            });
-        })
-        .detach();
-    }
 
-    fn open_add_picker(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_add_picker(&mut self, mode: AddPickerMode, cx: &mut Context<Self>) {
         let search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:channels.searchTargets")));
         let space_id = self.space_id.clone();
@@ -390,7 +417,7 @@ impl ChannelSettingsModal {
             MEMBER_PICKER_PAGE_SIZE,
             cx,
         );
-        self.add_picker_search = Some(search);
+        self.add_picker = Some(AddPicker { search, mode });
         cx.notify();
     }
 
@@ -399,6 +426,7 @@ impl ChannelSettingsModal {
         entry: TargetEntry,
         selected: bool,
         dirty: bool,
+        can_remove: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -449,7 +477,7 @@ impl ChannelSettingsModal {
             .when(selected, |row| row.bg(selected_background))
             .hover(move |style| style.bg(hover_background))
             .on_click(cx.listener(move |modal, _event, window, cx| {
-                modal.selected_key = Some(select_key.clone());
+                modal.selected_key = select_key.clone();
                 modal
                     .permission_search
                     .update(cx, |input, cx| input.set_content(String::new(), window, cx));
@@ -483,7 +511,7 @@ impl ChannelSettingsModal {
                         )
                     }),
             )
-            .child(
+            .children(can_remove.then(|| {
                 IconButton::new(
                     SharedString::from(format!("overwrite-remove-{}", entry.key)),
                     Icon::new(IconName::Trash).weight(Weight::Fill),
@@ -496,9 +524,10 @@ impl ChannelSettingsModal {
                 )
                 .on_click(cx.listener(move |modal, _event, _window, cx| {
                     cx.stop_propagation();
-                    modal.delete_overwrite(remove_key.clone(), cx);
-                })),
-            )
+                    remove_draft(&mut modal.drafts, &remove_key);
+                    cx.notify();
+                }))
+            }))
             .into_any_element()
     }
 
@@ -506,11 +535,25 @@ impl ChannelSettingsModal {
         &self,
         key: &str,
         draft: OverwriteDraft,
-        item: &'static mutualzz_client::permission_groups::PermissionItem,
+        inherited: OverwriteState,
+        item: &'static PermissionItem,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().typography.colors.muted;
+        let theme = cx.theme();
+        let muted = theme.typography.colors.muted;
         let current = overwrite_state(&draft, item.bit);
+        let inherited_hint = match inherited {
+            _ if current != OverwriteState::Neutral => None,
+            OverwriteState::Allow => Some((
+                t("space:channels.permissions.inheritedAllow"),
+                theme.colors.success,
+            )),
+            OverwriteState::Deny => Some((
+                t("space:channels.permissions.inheritedDeny"),
+                theme.colors.danger,
+            )),
+            OverwriteState::Neutral => None,
+        };
         let buttons: Vec<AnyElement> = [
             OverwriteState::Allow,
             OverwriteState::Neutral,
@@ -527,14 +570,14 @@ impl ChannelSettingsModal {
                 move |_window, cx| {
                     let key = key.clone();
                     let _ = modal.update(cx, |modal, cx| {
-                        if let Some(draft) = draft_for(&modal.drafts, &key).copied() {
-                            set_draft(
-                                &mut modal.drafts,
-                                &key,
-                                toggle_overwrite_state(&draft, item.bit, state),
-                            );
-                            cx.notify();
-                        }
+                        let draft = draft_for(&modal.drafts, &key).copied().unwrap_or_default();
+                        set_overwrite_draft(
+                            &mut modal.drafts,
+                            &key,
+                            toggle_overwrite_state(&draft, item.bit, state),
+                            &modal.space_id,
+                        );
+                        cx.notify();
                     });
                 },
                 cx,
@@ -566,7 +609,13 @@ impl ChannelSettingsModal {
                             .typography(TypographyLevel::BodySm)
                             .text_color(muted)
                             .child(item.description),
-                    ),
+                    )
+                    .children(inherited_hint.map(|(hint, color)| {
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_color(color)
+                            .child(hint)
+                    })),
             )
             .child(
                 div()
@@ -588,7 +637,7 @@ impl ChannelSettingsModal {
         self.permission_search
             .update(cx, |input, cx| input.set_content(String::new(), window, cx));
         self.permission_group_jump = Some(jump_to_group(
-            self.permissions_scroll.clone(),
+            self.settings.read(cx).scroll().clone(),
             self.permission_group_bounds.clone(),
             index,
             cx,
@@ -600,6 +649,7 @@ impl ChannelSettingsModal {
         &mut self,
         key: &str,
         draft: OverwriteDraft,
+        context: &ChannelAccessContext,
         groups: Vec<&'static PermissionGroup>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -613,7 +663,14 @@ impl ChannelSettingsModal {
             .map(|(group, items)| {
                 let rows = items
                     .into_iter()
-                    .map(|item| self.permission_row(key, draft, item, cx))
+                    .map(|item| {
+                        let inherited = inherited_overwrite_state(
+                            context.parent_drafts.as_ref(),
+                            key,
+                            item.bit,
+                        );
+                        self.permission_row(key, draft, inherited, item, cx)
+                    })
                     .collect();
                 settings_section(group.title, rows, cx).into_any_element()
             })
@@ -654,7 +711,7 @@ impl ChannelSettingsModal {
             })
             .children(sections)
             .into_any_element();
-        let scroll = self.permissions_scroll.clone();
+        let scroll = self.settings.read(cx).scroll().clone();
         sticky_top(
             "channel-permission-bar",
             &scroll,
@@ -666,76 +723,256 @@ impl ChannelSettingsModal {
         )
     }
 
+    fn category_sync_card(&self, category_name: &str, cx: &mut Context<Self>) -> AnyElement {
+        let category = markdown_plain_text(category_name, MarkdownRole::Label);
+        let arguments: [(&str, &dyn std::fmt::Display); 1] = [("category", &category)];
+        if is_overwrite_map_synced(&self.drafts) {
+            return settings_card(cx)
+                .children(card_heading(
+                    Some(t_args("space:channels.permissions.synced", &arguments).into()),
+                    Some(t("space:channels.permissions.syncedHint").into()),
+                    cx,
+                ))
+                .into_any_element();
+        }
+        let modal = cx.weak_entity();
+        settings_card(cx)
+            .child(settings_action_row_with(
+                ActionRowProps {
+                    id: "channel-permissions-sync".into(),
+                    title: t_args("space:channels.permissions.notSynced", &arguments).into(),
+                    description: Some(ActionRowDescription::Text(
+                        t("space:channels.permissions.notSyncedHint").into(),
+                    )),
+                    action_label: t("space:channels.permissions.sync").into(),
+                    action_color: Some(Color::Primary),
+                    action_disabled: self.saving_overwrite,
+                },
+                move |_window, cx| {
+                    let _ = modal.update(cx, |modal, cx| {
+                        modal.drafts.clear();
+                        cx.notify();
+                    });
+                },
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn selected_target_header(&self, entry: &TargetEntry, cx: &mut Context<Self>) -> AnyElement {
+        let leading = match entry.kind {
+            OverwriteTargetKind::Role => icon_slot(
+                HEADER_SHIELD_SIZE,
+                Icon::new(IconName::Shield).weight(Weight::Fill),
+            )
+            .when_some(entry.color, |slot, color| slot.text_color(color))
+            .into_any_element(),
+            OverwriteTargetKind::Member => user_avatar_without_menu(
+                entry.user.as_ref(),
+                &self.rest,
+                HEADER_AVATAR_SIZE,
+                false,
+                cx,
+            )
+            .into_any_element(),
+        };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(1.5))
+            .child(leading)
+            .child(
+                div()
+                    .typography(TypographyLevel::TitleSm)
+                    .font_weight(FontWeight::BOLD)
+                    .child(target_label(
+                        &format!("selected-{}", entry.key),
+                        entry.kind,
+                        entry.label.clone(),
+                        TypographyLevel::TitleSm,
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn target_column(
+        &self,
+        entries: Vec<TargetEntry>,
+        active_key: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().typography.colors.muted;
+        let everyone_key = self.everyone_key();
+        let dirty_keys = dirty_overwrite_keys(&self.drafts, &self.bases);
+        let target_items: Vec<AnyElement> = entries
+            .into_iter()
+            .map(|entry| {
+                let selected = entry.key == active_key;
+                let dirty = dirty_keys.contains(&entry.key);
+                let can_remove = entry.key != everyone_key;
+                self.target_item(entry, selected, dirty, can_remove, cx)
+            })
+            .collect();
+        let add_label = t("space:channels.permissions.addOverwrite");
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap(theme_spacing(2.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .px(theme_spacing(0.5))
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_color(muted)
+                            .child(t("space:channels.overwrites")),
+                    )
+                    .child(
+                        Tooltip::new(
+                            "channel-overwrite-add-tooltip",
+                            tooltip::props(add_label.clone()),
+                        )
+                        .child(
+                            IconButton::new(
+                                "channel-overwrite-add",
+                                Icon::new(IconName::Plus),
+                                IconButtonProps {
+                                    variant: Variant::Plain,
+                                    size: SizeValue::Size(Size::Sm),
+                                    ..icon_button::default_props(cx)
+                                },
+                            )
+                            .aria_label(add_label)
+                            .on_click(cx.listener(
+                                |modal, _event, _window, cx| {
+                                    modal.open_add_picker(AddPickerMode::Overwrite, cx)
+                                },
+                            )),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme_spacing(0.5))
+                    .children(target_items),
+            )
+            .into_any_element()
+    }
+
+    fn advanced_permissions(
+        &mut self,
+        context: &ChannelAccessContext,
+        channel_type: ChannelType,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let entries = self.target_entries(cx);
+        let active_index = entries
+            .iter()
+            .position(|entry| entry.key == self.selected_key)
+            .unwrap_or_default();
+        let active_key = entries[active_index].key.clone();
+        let active_draft = draft_for(&self.drafts, &active_key)
+            .copied()
+            .unwrap_or_default();
+        let header = self.selected_target_header(&entries[active_index], cx);
+        let targets = self.target_column(entries, &active_key, cx);
+        let scroll = self.settings.read(cx).scroll().clone();
+        let targets = sticky_column("channel-overwrite-targets", &scroll, targets, window, cx);
+        let groups = channel_permission_groups(channel_kind(channel_type).unwrap_or("text"));
+        let sections =
+            self.permission_sections(&active_key, active_draft, context, groups, window, cx);
+        div()
+            .flex()
+            .flex_row()
+            .gap(theme_spacing(3.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w(px(TARGET_COLUMN_WIDTH))
+                    .child(targets),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(theme_spacing(2.5))
+                    .child(header)
+                    .child(sections),
+            )
+            .into_any_element()
+    }
+
+    fn advanced_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
+        let is_open = self.show_advanced_permissions;
+        div()
+            .id("channel-permissions-advanced")
+            .role(gpui::Role::Button)
+            .aria_expanded(is_open)
+            .flex()
+            .flex_row()
+            .self_start()
+            .items_center()
+            .gap(theme_spacing(1.0))
+            .cursor_pointer()
+            .on_click(cx.listener(|modal, _event, _window, cx| {
+                modal.show_advanced_permissions = !modal.show_advanced_permissions;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .typography(TypographyLevel::TitleSm)
+                    .font_weight(FontWeight::BOLD)
+                    .child(t("space:channels.permissions.advanced")),
+            )
+            .child(icon_slot(
+                ADVANCED_CARET_SIZE,
+                Icon::new(if is_open {
+                    IconName::CaretDown
+                } else {
+                    IconName::CaretRight
+                })
+                .weight(Weight::Bold),
+            ))
+            .into_any_element()
+    }
+
     pub(super) fn permissions_page(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let muted = theme.typography.colors.muted;
-        let dirty_keys = dirty_overwrite_keys(&self.drafts, &self.bases);
-        let entries = self.target_entries(cx);
-        let selected_entry_index = self
-            .selected_key
-            .as_ref()
-            .and_then(|key| entries.iter().position(|entry| &entry.key == key));
-        let selected_header = selected_entry_index.map(|index| {
-            let entry = &entries[index];
-            let leading = match entry.kind {
-                OverwriteTargetKind::Role => icon_slot(
-                    HEADER_SHIELD_SIZE,
-                    Icon::new(IconName::Shield).weight(Weight::Fill),
-                )
-                .when_some(entry.color, |slot, color| slot.text_color(color))
-                .into_any_element(),
-                OverwriteTargetKind::Member => user_avatar_without_menu(
-                    entry.user.as_ref(),
-                    &self.rest,
-                    HEADER_AVATAR_SIZE,
-                    false,
-                    cx,
-                )
-                .into_any_element(),
-            };
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(theme_spacing(1.5))
-                .child(leading)
-                .child(
-                    div()
-                        .typography(TypographyLevel::TitleSm)
-                        .font_weight(FontWeight::BOLD)
-                        .child(target_label(
-                            &format!("selected-{}", entry.key),
-                            entry.kind,
-                            entry.label.clone(),
-                            TypographyLevel::TitleSm,
-                            cx,
-                        )),
-                )
-                .into_any_element()
-        });
-        let target_items: Vec<AnyElement> = entries
-            .into_iter()
-            .map(|entry| {
-                let selected = self.selected_key.as_deref() == Some(entry.key.as_str());
-                let dirty = dirty_keys.contains(&entry.key);
-                self.target_item(entry, selected, dirty, cx)
-            })
-            .collect();
-        let is_empty = target_items.is_empty();
-        let kind = self
+        let channel_type = self
             .channel(cx)
-            .and_then(|channel| channel_kind(channel.channel_type))
-            .unwrap_or("text");
-        let groups = channel_permission_groups(kind);
-        let selected_draft = self
-            .selected_key
-            .as_ref()
-            .and_then(|key| draft_for(&self.drafts, key).copied());
-        if !dirty_keys.is_empty() {
+            .map_or(ChannelType::Text, |channel| channel.channel_type);
+        let is_category = channel_type == ChannelType::Category;
+        let category_name = if is_category {
+            None
+        } else {
+            let state = self.client_state.read(cx);
+            state
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.parent_id.as_ref())
+                .and_then(|parent_id| state.channels.get(parent_id))
+                .map(|parent| parent.name.clone().unwrap_or_default())
+        };
+        let context = self.access_context(cx);
+        let access = channel_access(&self.drafts, &context);
+        if has_overwrite_changes(&self.drafts, &self.bases) {
             let reset = cx.weak_entity();
             let save = cx.weak_entity();
             register_draft(
@@ -753,125 +990,21 @@ impl ChannelSettingsModal {
                 cx,
             );
         }
-        let mut content: Vec<AnyElement> = Vec::new();
-        match (self.selected_key.clone(), selected_draft) {
-            (Some(key), Some(draft)) => {
-                content.extend(selected_header);
-                content.push(self.permission_sections(&key, draft, groups, window, cx));
-            }
-            _ => {
-                content.push(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .gap(theme_spacing(2.0))
-                        .child(icon_slot(
-                            EMPTY_SHIELD_SIZE,
-                            Icon::new(IconName::Shield).weight(Weight::Thin),
-                        ))
-                        .child(
-                            div()
-                                .text_color(muted)
-                                .text_center()
-                                .typography(TypographyLevel::BodySm)
-                                .child(t("space:channels.permissions.selectTargetHintLeft")),
-                        )
-                        .into_any_element(),
-                );
-            }
-        }
-        let line = cx
-            .theme()
-            .typography
-            .colors
-            .primary
-            .opacity(PANEL_LINE_ALPHA);
+        let sync_card = category_name.map(|name| self.category_sync_card(&name, cx));
+        let access_card = self.channel_access_card(&access, is_category, cx);
+        let toggle = self.advanced_toggle(cx);
+        let advanced = self
+            .show_advanced_permissions
+            .then(|| self.advanced_permissions(&context, channel_type, window, cx));
         div()
             .flex()
-            .flex_row()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .border_t_1()
-            .border_color(line)
-            .child(
-                div()
-                    .id("channel-overwrite-targets")
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap(theme_spacing(2.0))
-                    .w(px(TARGET_COLUMN_WIDTH))
-                    .py(theme_spacing(2.5))
-                    .px(theme_spacing(2.0))
-                    .border_r_1()
-                    .border_color(line)
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .items_center()
-                            .px(theme_spacing(0.5))
-                            .child(
-                                div()
-                                    .typography(TypographyLevel::BodyXs)
-                                    .text_color(muted)
-                                    .child(t("space:channels.overwrites")),
-                            )
-                            .child(
-                                IconButton::new(
-                                    "channel-overwrite-add",
-                                    Icon::new(IconName::Plus),
-                                    IconButtonProps {
-                                        variant: Variant::Plain,
-                                        size: SizeValue::Size(Size::Sm),
-                                        ..icon_button::default_props(cx)
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |modal, _event, _window, cx| modal.open_add_picker(cx),
-                                )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme_spacing(0.5))
-                            .when(is_empty, |list| {
-                                list.child(
-                                    div()
-                                        .typography(TypographyLevel::BodyXs)
-                                        .text_color(muted)
-                                        .text_center()
-                                        .py(theme_spacing(2.0))
-                                        .child(t("space:channels.permissions.noOverwritesYet")),
-                                )
-                            })
-                            .children(target_items),
-                    ),
-            )
-            .child(
-                div()
-                    .id("channel-permission-editor")
-                    .track_scroll(&self.permissions_scroll)
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .gap(theme_spacing(2.5))
-                    .px(theme_spacing(4.0))
-                    .py(theme_spacing(2.5))
-                    .overflow_y_scroll()
-                    .children(content),
-            )
+            .flex_col()
+            .gap(theme_spacing(3.0))
+            .pt(theme_spacing(1.0))
+            .children(sync_card)
+            .child(access_card)
+            .child(toggle)
+            .children(advanced)
             .into_any_element()
     }
 
@@ -880,7 +1013,8 @@ impl ChannelSettingsModal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let search = self.add_picker_search.clone()?;
+        let AddPicker { search, mode } = self.add_picker.as_ref()?;
+        let (search, mode) = (search.clone(), *mode);
         let theme = cx.theme().clone();
         let muted = theme.typography.colors.muted;
         let hover = with_alpha(
@@ -888,11 +1022,22 @@ impl ChannelSettingsModal {
             ROW_HOVER_ALPHA,
         );
         let query = search.read(cx).text().to_lowercase();
-        let existing: HashSet<String> = self
-            .drafts
-            .iter()
-            .map(|(key, _draft)| key.clone())
-            .collect();
+        let existing: HashSet<String> = match mode {
+            AddPickerMode::Overwrite => self
+                .drafts
+                .iter()
+                .map(|(key, _draft)| key.clone())
+                .collect(),
+            AddPickerMode::Access => channel_access(&self.drafts, &self.access_context(cx))
+                .entries
+                .into_iter()
+                .map(|entry| entry.key)
+                .chain(
+                    self.owner_id(cx)
+                        .map(|owner_id| make_overwrite_key(&owner_id, OverwriteTargetKind::Member)),
+                )
+                .collect(),
+        };
         let roles: Vec<(String, String, Option<Hsla>)> = {
             let state = self.client_state.read(cx);
             let mut roles: Vec<&mutualzz_protocol::Role> = state
@@ -966,7 +1111,7 @@ impl ChannelSettingsModal {
                 rows.push(
                     pick_row(SharedString::from(format!("overwrite-pick-role-{role_id}")))
                         .on_click(cx.listener(move |modal, _event, _window, cx| {
-                            modal.add_overwrite(&add_id, OverwriteTargetKind::Role, cx)
+                            modal.pick_target(&add_id, OverwriteTargetKind::Role, cx)
                         }))
                         .child(
                             Icon::new(IconName::Shield)
@@ -1006,7 +1151,7 @@ impl ChannelSettingsModal {
                         "overwrite-pick-member-{user_id}"
                     )))
                     .on_click(cx.listener(move |modal, _event, _window, cx| {
-                        modal.add_overwrite(&add_id, OverwriteTargetKind::Member, cx)
+                        modal.pick_target(&add_id, OverwriteTargetKind::Member, cx)
                     }))
                     .child(user_avatar_without_menu(
                         Some(&user),
@@ -1056,11 +1201,10 @@ impl ChannelSettingsModal {
                 .flex()
                 .flex_col()
                 .gap(theme_spacing(0.5))
-                .child(
-                    div()
-                        .typography(TypographyLevel::H5)
-                        .child(t("space:channels.permissions.addOverwrite")),
-                )
+                .child(div().typography(TypographyLevel::H5).child(match mode {
+                    AddPickerMode::Overwrite => t("space:channels.permissions.addOverwrite"),
+                    AddPickerMode::Access => t("space:channels.permissions.addTargets"),
+                }))
                 .child(
                     div()
                         .typography(TypographyLevel::BodySm)
@@ -1092,7 +1236,7 @@ impl ChannelSettingsModal {
                 SharedString::from("add-channel-overwrite"),
                 Rc::new(move |_window, cx| {
                     let _ = close.update(cx, |modal, cx| {
-                        modal.add_picker_search = None;
+                        modal.add_picker = None;
                         cx.notify();
                     });
                 }),
@@ -1104,7 +1248,7 @@ impl ChannelSettingsModal {
     }
 }
 
-fn target_label(
+pub(super) fn target_label(
     key: &str,
     kind: OverwriteTargetKind,
     label: String,
