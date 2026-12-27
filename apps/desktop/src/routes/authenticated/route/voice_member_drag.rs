@@ -18,7 +18,7 @@ impl ChatView {
         let rows: Vec<VoiceDropRow> = self
             .state
             .read(cx)
-            .flattened_space_channels(space_id, &collapsed)
+            .channel_list_channels(space_id, &collapsed, self.selected_channel_id.as_deref())
             .into_iter()
             .filter_map(|channel| {
                 Some(VoiceDropRow {

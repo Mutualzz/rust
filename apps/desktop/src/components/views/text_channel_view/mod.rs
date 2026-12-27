@@ -9,6 +9,9 @@ mod thread_panel;
 mod typing_indicator;
 mod voice_chat;
 
+use crate::components::channel::channel_icon::{
+    channel_entity_icon, channel_icon_or_glyph, stored_channel_custom_icon,
+};
 use crate::components::channel::channel_name::channel_name_plain;
 use crate::components::context_menu::ContextMenu;
 use crate::components::context_menu::message_context_menu::{
@@ -75,6 +78,7 @@ use mutualzz_protocol::{
     Attachment, MESSAGE_TYPE_CALL_ENDED, MESSAGE_TYPE_CALL_MISSED, MESSAGE_TYPE_CHANNEL_PINNED,
     MESSAGE_TYPE_DEFAULT, MESSAGE_TYPE_REPLY, MESSAGE_TYPE_SYSTEM, Message, ReactionEmoji, User,
 };
+use mutualzz_ui::FocusOnMouseDown;
 use mutualzz_ui::{
     ActiveTheme, ButtonColor, DividerColor, DividerOrientation, DividerProps, DividerText,
     IconButton, IconButtonProps, InputState, InputStateEvent, PaperProps, StyledTypography,
@@ -149,11 +153,11 @@ pub(crate) const HEADER_TOOLBAR_TOP: f32 = -36.0;
 pub(crate) const COMPACT_TOOLBAR_TOP: f32 = -16.0;
 const TOOLBAR_TOOLTIP_OFFSET: f32 = 16.0;
 const COMPOSER_ELEVATION: i8 = 1;
-const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 3.0;
-const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 3.5;
-const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 3.5;
+pub(crate) const WALLPAPER_CONTENT_PADDING_LEFT: f32 = 3.0;
+pub(crate) const WALLPAPER_CONTENT_PADDING_RIGHT: f32 = 3.5;
+pub(crate) const WALLPAPER_CONTENT_PADDING_BOTTOM: f32 = 3.5;
 
-fn composer_surface(role: mutualzz_ui_core::WallpaperSurfaceRole) -> PaperProps {
+pub(crate) fn composer_surface(role: mutualzz_ui_core::WallpaperSurfaceRole) -> PaperProps {
     if mutualzz_ui::has_wallpaper() {
         PaperProps {
             elevation: 0,
@@ -183,6 +187,7 @@ const MENTION_HIGHLIGHT_ALPHA: u8 = 12;
 const LIST_FOOTER_HEIGHT: f32 = 30.0;
 const WELCOME_ICON_BOX: f32 = 64.0;
 const WELCOME_ICON_SIZE: f32 = 48.0;
+const WELCOME_CUSTOM_ICON_SIZE: f32 = 36.0;
 const WELCOME_ICON_ELEVATION: i8 = 10;
 const DATE_SEPARATOR_TEXT_PADDING: f32 = 4.0;
 const DATE_SEPARATOR_OPACITY: f32 = 0.75;
@@ -234,6 +239,12 @@ pub struct MessagePane {
     revealed_spoilers: HashSet<String>,
     image_viewer: Option<Attachment>,
     pub(crate) custom_reminder: Option<String>,
+    sending_email_code: bool,
+    email_verify_open: bool,
+    rules_modal: Option<(
+        Entity<crate::components::space_rules::space_rules_modal::SpaceRulesModal>,
+        gpui::Subscription,
+    )>,
     pending_schedule_time: Option<chrono::DateTime<chrono::Local>>,
     schedule_picker_open: bool,
     focus_composer_next_frame: bool,
@@ -660,6 +671,9 @@ impl MessagePane {
             revealed_spoilers: HashSet::new(),
             image_viewer: None,
             custom_reminder: None,
+            sending_email_code: false,
+            email_verify_open: false,
+            rules_modal: None,
             pending_schedule_time: None,
             schedule_picker_open: false,
             focus_composer_next_frame: false,
@@ -919,7 +933,13 @@ impl MessagePane {
                 &target.id,
             )
         });
-        target.can_delete = target.is_own
+        let author_can_delete = self
+            .messages
+            .messages()
+            .iter()
+            .find(|message| message.id == target.id)
+            .is_none_or(mutualzz_client::system_channel::author_can_delete);
+        target.can_delete = (target.is_own && author_can_delete)
             || self
                 .channel_permissions(cx)
                 .is_some_and(|permissions| has_permission(permissions, PERMISSION_MANAGE_MESSAGES));
@@ -1557,6 +1577,13 @@ impl Render for MessagePane {
             .filter(|channel| channel.is_thread())
             .map(|channel| (channel.is_private_thread(), channel.parent_id.clone()));
         let is_forum_post_header = self.client_state.read(cx).is_forum_post(&self.channel_id);
+        let header_custom_icon = self
+            .client_state
+            .read(cx)
+            .channels
+            .get(&self.channel_id)
+            .filter(|channel| !channel.is_thread())
+            .and_then(|channel| stored_channel_custom_icon(channel, cx));
         let thread_parent_link = thread_kind
             .as_ref()
             .and_then(|(_is_private, parent_id)| parent_id.clone())
@@ -1570,12 +1597,12 @@ impl Render for MessagePane {
                 Some((parent_id, parent_name))
             })
             .map(|(parent_id, parent_name)| {
-                let parent_is_forum = self
+                let parent_icon = self
                     .client_state
                     .read(cx)
                     .channels
                     .get(&parent_id)
-                    .is_some_and(|parent| parent.is_forum());
+                    .and_then(|parent| channel_entity_icon(parent, HEADER_ICON_SIZE, cx));
                 let parent_name_element = self.header_markdown(
                     "thread-header-parent-name",
                     &parent_name,
@@ -1607,14 +1634,7 @@ impl Render for MessagePane {
                                     chat.open_channel_by_id(&parent_id, window, cx)
                                 });
                             })
-                            .child(icon_slot(
-                                HEADER_ICON_SIZE,
-                                if parent_is_forum {
-                                    Icon::new(IconName::ChatsTeardrop).weight(Weight::Fill)
-                                } else {
-                                    Icon::new(IconName::Hash)
-                                },
-                            ))
+                            .children(parent_icon)
                             .child(
                                 div()
                                     .typography(TypographyLevel::LabelSm)
@@ -1705,10 +1725,31 @@ impl Render for MessagePane {
             .read(cx)
             .slowmode_remaining_seconds(&self.channel_id)
             > 0
+            || self.own_timeout_ends_at(cx).is_some()
+            || self
+                .own_verification_block(cx)
+                .is_some_and(|block| block.ends_at.is_some())
         {
             self.ensure_slowmode_ticker(cx);
         }
-        let slowmode_notice = self.slowmode_notice(cx);
+        let timeout_notice = self
+            .timeout_notice(cx)
+            .or_else(|| self.verification_wait_notice(cx));
+        let rules_notice = self
+            .rules_space_id(cx)
+            .filter(|_| timeout_notice.is_none())
+            .map(|space_id| self.rules_notice(space_id, cx));
+        let email_notice = rules_notice.is_none() && self.needs_email_verification(cx);
+        let preview_notice = self
+            .preview_target(cx)
+            .filter(|_| timeout_notice.is_none() && rules_notice.is_none() && !email_notice)
+            .map(|(space_id, target_id)| self.preview_notice(space_id, target_id, cx));
+        let slowmode_notice = self.slowmode_notice(cx).filter(|_| {
+            timeout_notice.is_none()
+                && rules_notice.is_none()
+                && !email_notice
+                && preview_notice.is_none()
+        });
         let (thread_notice, thread_locked_out) = {
             let state = self.client_state.read(cx);
             match state
@@ -1782,6 +1823,7 @@ impl Render for MessagePane {
                     .child(
                         crate::components::skeletons::message_skeleton::message_list_skeleton(
                             "initial",
+                            mutualzz_i18n::t("chat:loading"),
                             crate::components::skeletons::message_skeleton::INITIAL_GROUP_COUNT,
                         ),
                     )
@@ -1901,9 +1943,9 @@ impl Render for MessagePane {
                                     .gap(theme_spacing(1.0))
                                     .min_w_0()
                                     .children(thread_parent_link)
-                                    .child(icon_slot(
-                                        HEADER_ICON_SIZE,
-                                        match thread_kind {
+                                    .children(channel_icon_or_glyph(
+                                        header_custom_icon.as_ref(),
+                                        Some(match thread_kind {
                                             Some((true, _)) => {
                                                 Icon::new(IconName::LockKey).weight(Weight::Fill)
                                             }
@@ -1919,7 +1961,8 @@ impl Render for MessagePane {
                                             None if is_forum => Icon::new(IconName::ChatsTeardrop)
                                                 .weight(Weight::Fill),
                                             None => Icon::new(IconName::Hash),
-                                        },
+                                        }),
+                                        HEADER_ICON_SIZE,
                                     ))
                                     .child(
                                         div()
@@ -2079,7 +2122,7 @@ impl Render for MessagePane {
                                             .text_color(colors.danger)
                                             .child(error)
                                     }))
-                                    .when(typing_indicator.is_some() || slowmode_notice.is_some(), |composer| {
+                                    .when(typing_indicator.is_some() || slowmode_notice.is_some() || timeout_notice.is_some() || rules_notice.is_some() || email_notice || preview_notice.is_some(), |composer| {
                                         composer.child(
                                             div()
                                                 .flex()
@@ -2089,6 +2132,30 @@ impl Render for MessagePane {
                                                 .px(theme_spacing(1.25))
                                                 .py(theme_spacing(1.0))
                                                 .children(typing_indicator)
+                                                .children(timeout_notice.map(|notice| {
+                                                    div()
+                                                        .flex()
+                                                        .flex_row()
+                                                        .flex_none()
+                                                        .items_center()
+                                                        .gap(theme_spacing(0.75))
+                                                        .ml_auto()
+                                                        .child(
+                                                            Icon::new(IconName::Timer)
+                                                                .weight(Weight::Fill)
+                                                                .size(px(SLOWMODE_ICON_SIZE))
+                                                                .color(colors.danger),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_size(px(chat_text_size(cx)))
+                                                                .text_color(text_colors.secondary)
+                                                                .child(notice),
+                                                        )
+                                                }))
+                                                .children(rules_notice)
+                                                .children(email_notice.then(|| self.email_verification_notice(cx)))
+                                                .children(preview_notice)
                                                 .children(slowmode_notice.map(|notice| {
                                                     div()
                                                         .flex()
@@ -2196,6 +2263,11 @@ impl Render for MessagePane {
                                             cx,
                                         )
                                         .p(theme_spacing(1.75))
+                                        .when(self.composer_denial.is_none(), |input| {
+                                            input.focus_on_mouse_down(
+                                                self.composer_input.read(cx).focus_handle(cx),
+                                            )
+                                        })
                                         .rounded_b(px(COMPOSER_RADIUS))
                                         .when(!has_banner && !has_upload_tray, |input| {
                                             input.rounded_t(px(COMPOSER_RADIUS))
@@ -2355,6 +2427,8 @@ impl Render for MessagePane {
             )
             .children(image_viewer_modal)
             .children(self.custom_reminder_element(window, cx))
+            .children(self.email_verify_element(window, cx))
+            .children(self.rules_modal_element())
             .children(self.schedule_picker_element(window, cx))
     }
 }

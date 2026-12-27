@@ -16,6 +16,7 @@ pub mod logout_other_sessions_confirm;
 pub mod member_ban;
 pub mod member_kick;
 pub mod member_nickname_modal;
+pub mod member_timeout;
 pub mod modal_form;
 pub mod pick_time_modal;
 pub mod player_moderation_modal;

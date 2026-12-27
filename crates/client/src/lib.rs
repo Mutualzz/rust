@@ -2,9 +2,12 @@ pub mod account;
 pub mod app_url;
 pub mod applications;
 pub mod auth;
+pub mod automod;
 pub mod avatar;
 pub mod bridges;
 pub mod changelogs;
+pub mod channel_access;
+pub mod channel_follows;
 pub mod channel_order;
 pub mod channel_overwrites;
 pub mod channel_suggestions;
@@ -23,8 +26,10 @@ pub mod fonts;
 pub mod forums;
 pub mod games;
 mod gateway;
+pub mod guide_draft;
 pub mod inbox;
 pub mod inbox_mentions;
+pub mod jxl;
 pub mod keyboard_shortcuts;
 pub mod link_resolver;
 pub mod links;
@@ -38,7 +43,10 @@ pub mod message_search;
 mod messages;
 mod mode;
 pub mod navigation;
+pub mod number_format;
 pub mod onboarding;
+pub mod onboarding_draft;
+pub mod onboarding_preview;
 pub mod permission_groups;
 pub mod permissions;
 pub mod post_comments;
@@ -58,11 +66,19 @@ pub mod slowmode;
 mod snowflake;
 pub mod sound_editing;
 pub mod soundboard;
+pub mod space_audit_log;
+pub mod space_events;
 pub mod space_flags;
+pub mod space_guide;
+pub mod space_insights;
+pub mod space_onboarding;
 pub mod space_profile;
+pub mod space_rules;
 pub mod staff;
 mod state;
+pub mod status;
 pub mod support;
+pub mod system_channel;
 pub mod theme_adaptation;
 pub mod theme_creator;
 pub mod threads;
@@ -93,20 +109,22 @@ pub use rest::cosmetics::{
     COSMETIC_LIBRARY_PAGE_SIZE, CosmeticBody, CosmeticEquipValue, CosmeticLibraryPage,
     CosmeticLibrarySort, MyCosmetics,
 };
+pub use rest::space_rules::UpdateSpaceCommunityRequest;
 pub use rest::theme_library::{THEME_LIBRARY_PAGE_SIZE, ThemeLibraryPage};
 pub use rest::{
-    AgeVerificationCheck, AgeVerificationStart, AvatarFile, Changelog, CreateChannelRequest,
-    CreateThreadRequest, DefaultAvatarVersion, ForumPostCreated, ForumPostRequest,
-    FriendRequestError, GameIcon, GifPage, GifResult, GifTag, GroupDmIconChange, Invite,
-    LoginOutcome, MeSession, ProfileFetch, ProfileVersion, RestClient, RestError, RestFieldError,
-    RoleIconUpdate, ScheduledMessageRequest, SpaceIconChange, SpaceImageChange, ThreadListResponse,
-    UpdateSpaceProfileFieldsRequest, UpdateSpaceProfileRequest, UploadProgress, UploadedFont,
-    format_rest_error, login, rest_error, rest_message, rest_status, safety_filter_message,
-    safety_filter_outcome, safety_outcome_for_message,
+    AgeVerificationCheck, AgeVerificationStart, AvatarFile, Changelog, ChannelIconUpdate,
+    ChannelIconUpload, CreateChannelRequest, CreateThreadRequest, DefaultAvatarVersion,
+    ForumPostCreated, ForumPostRequest, FriendRequestError, GameIcon, GifPage, GifResult, GifTag,
+    GroupDmIconChange, Invite, LoginOutcome, MeSession, ProfileFetch, ProfileVersion, RestClient,
+    RestError, RestFieldError, RoleIconUpdate, ScheduledMessageRequest, SpaceIconChange,
+    SpaceImageChange, ThreadListResponse, UpdateSpaceProfileFieldsRequest,
+    UpdateSpaceProfileRequest, UploadProgress, UploadedFont, format_rest_error, login, rest_error,
+    rest_message, rest_status, safety_filter_message, safety_filter_outcome,
+    safety_outcome_for_message,
 };
 pub use roles::{
-    ManageCheck, RoleHierarchy, can_manage_member, compare_role_hierarchy, highest_role, icon_role,
-    message_author_color, role_has_icon, role_name_plain, role_name_style,
+    ManageCheck, RoleHierarchy, can_manage_member, can_time_out_member, compare_role_hierarchy,
+    highest_role, icon_role, message_author_color, role_has_icon, role_name_plain, role_name_style,
     role_overrides_member_style, role_unicode_icon_url, roles_by_hierarchy,
     strip_role_name_style_tags, with_role_name_style,
 };

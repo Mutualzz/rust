@@ -22,6 +22,7 @@ use crate::components::modals::staff_space_vanity_modal::StaffSpaceVanityModal;
 use crate::components::skeletons::list_row_skeleton::{ListRowSkeletonProps, list_skeleton};
 use crate::components::space::space_badge::space_badge;
 use crate::components::space::space_icon::space_icon;
+use crate::components::space_audit_log::space_audit_log_list::SpaceAuditLogList;
 use crate::components::staff::link_signals::{StaffLinkSignalSection, link_signal_shown};
 use crate::components::staff::muted_text;
 use crate::components::staff::sections::audit::StaffAuditSection;
@@ -43,6 +44,7 @@ use crate::stores::query_client;
 const HEADER_ICON_SIZE: f32 = 32.0;
 const HEADER_BADGE_SIZE: f32 = 20.0;
 const SKELETON_COUNT: usize = 4;
+const SPACE_LOG_MAX_WIDTH: f32 = 720.0;
 
 fn space_key(space_id: &str) -> QueryKey {
     QueryKey::new(["staff-space".to_owned(), space_id.to_owned()])
@@ -58,6 +60,7 @@ pub struct StaffSpacePage {
     notes: Option<Entity<StaffNotes>>,
     reports: Option<Entity<StaffReportsSection>>,
     audit: Option<Entity<StaffAuditSection>>,
+    space_log: Option<Entity<SpaceAuditLogList>>,
     modal: Option<AnyView>,
     link_signal: Entity<StaffLinkSignalSection>,
 }
@@ -94,6 +97,7 @@ impl StaffSpacePage {
             notes: None,
             reports: None,
             audit: None,
+            space_log: None,
             modal: None,
         }
     }
@@ -111,6 +115,7 @@ impl StaffSpacePage {
         self.notes = None;
         self.reports = None;
         self.audit = None;
+        self.space_log = None;
         cx.notify();
     }
 
@@ -282,6 +287,29 @@ impl StaffSpacePage {
                     .clone()
                     .into_any_element()
             }
+            StaffSection::SpaceLog => {
+                let Some(client_state) = self
+                    .chat
+                    .upgrade()
+                    .map(|chat| chat.read(cx).client_state().clone())
+                else {
+                    return div().into_any_element();
+                };
+                let rest = self.rest.clone();
+                let space_id = self.space_id.clone();
+                let list = self
+                    .space_log
+                    .get_or_insert_with(|| {
+                        cx.new(|cx| SpaceAuditLogList::new(rest, client_state, space_id, cx))
+                    })
+                    .clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .max_w(px(SPACE_LOG_MAX_WIDTH))
+                    .child(list)
+                    .into_any_element()
+            }
         }
     }
 }
@@ -365,6 +393,7 @@ impl Render for StaffSpacePage {
             }
             None if state.is_loading() => list_skeleton(
                 "staff-space-skeleton",
+                mutualzz_i18n::t("staff:home.loading"),
                 SKELETON_COUNT,
                 ListRowSkeletonProps::default(),
                 cx,

@@ -4,6 +4,8 @@ use anyhow::Result;
 use image::{ImageFormat, RgbaImage, imageops};
 use serde::Serialize;
 
+use crate::jxl::load_image;
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CropPosition {
     pub x: f64,
@@ -191,7 +193,7 @@ pub fn cropped_area_pixels(
 }
 
 pub fn rotate_image_bytes(bytes: &[u8], rotation: i32) -> Option<Vec<u8>> {
-    let decoded = image::load_from_memory(bytes).ok()?;
+    let decoded = load_image(bytes).ok()?;
     let rotated = match rotation.rem_euclid(360) {
         90 => decoded.rotate90(),
         180 => decoded.rotate180(),
@@ -204,7 +206,7 @@ pub fn rotate_image_bytes(bytes: &[u8], rotation: i32) -> Option<Vec<u8>> {
 }
 
 pub fn crop_avatar_image(bytes: &[u8], area: &CroppedAreaPixels, rotation: i32) -> Result<Vec<u8>> {
-    let source = image::load_from_memory(bytes)?.to_rgba8();
+    let source = load_image(bytes)?.to_rgba8();
     let width = u32::try_from(area.width.max(1))?;
     let height = u32::try_from(area.height.max(1))?;
     let mut canvas = RgbaImage::new(width, height);

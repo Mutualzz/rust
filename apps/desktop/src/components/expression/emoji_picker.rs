@@ -9,6 +9,7 @@ use mutualzz_client::permissions::PERMISSION_USE_EXTERNAL_EMOJIS;
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::{EXPRESSION_TYPE_EMOJI, Expression};
+use mutualzz_ui::FocusOnMouseDown;
 use mutualzz_ui::StyledTypography;
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, InputState, PaperProps, SurfaceLayers, Tooltip,
@@ -490,23 +491,11 @@ impl EmojiPicker {
                     if let Some(recent_custom) = recent.custom.as_ref() {
                         let live = all_custom
                             .iter()
-                            .find(|expression| expression.id == recent_custom.id);
+                            .find(|expression| expression.id == recent_custom.id)?;
                         return Some(PickerCell::Custom {
-                            expression: Box::new(
-                                live.map(|expression| (*expression).clone())
-                                    .unwrap_or_else(|| Expression {
-                                        id: recent_custom.id.clone(),
-                                        expression_type: EXPRESSION_TYPE_EMOJI,
-                                        name: recent_custom.name.clone(),
-                                        asset_hash: String::new(),
-                                        author_id: None,
-                                        space_id: None,
-                                        animated: recent_custom.animated,
-                                        ..Expression::default()
-                                    }),
-                            ),
+                            expression: Box::new((*live).clone()),
                             url: recent_custom.url.clone(),
-                            live: live.is_some(),
+                            live: true,
                         });
                     }
                     let emoji = find_emoji(&recent.unified)?;
@@ -890,6 +879,7 @@ impl EmojiPicker {
                         .rounded(px(SEARCH_RADIUS)),
                     colors.surface.resolve().into(),
                 )
+                .focus_on_mouse_down(self.search_input.read(cx).focus_handle(cx))
                 .child(
                     Icon::new(IconName::MagnifyingGlass)
                         .size(px(SEARCH_ICON_SIZE))

@@ -6,7 +6,6 @@ pub mod space_traits_field;
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
@@ -17,24 +16,20 @@ use gpui_tokio::Tokio;
 use mutualzz_client::space_profile::{
     cleaned_links, cleaned_traits, duplicate_trait_texts, is_hex_color,
 };
-use mutualzz_client::{
-    AvatarFile, ClientState, RestClient, SpaceImageChange, UpdateSpaceProfileFieldsRequest,
-    rest_error,
-};
+use mutualzz_client::{ClientState, RestClient, UpdateSpaceProfileFieldsRequest, rest_error};
 use mutualzz_i18n::t;
 use mutualzz_protocol::{Space, SpaceTrait, TypingEmoji};
 use mutualzz_ui::{ActiveTheme, InputState, InputStateEvent, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, parse_color, theme_spacing};
 
 use crate::components::expression::emoji_picker::EmojiPicker;
-use crate::components::image_cropper::accepted_type;
 use crate::components::settings::state::{SettingsState, register_draft};
 use crate::components::settings::types::SettingsDraft;
 use crate::components::space::space_banner::url_resource;
 use crate::components::space::space_profile_preview::{
     DEFAULT_PREVIEW_WIDTH, SpaceProfilePreviewProps, space_profile_preview,
 };
-use space_image_field::ImageDraft;
+use space_image_field::{ImageDraft, read_image_change};
 use space_profile_field::with_dividers;
 
 const PAGE_MIN_COLUMN_WIDTH: f32 = 360.0;
@@ -404,27 +399,6 @@ impl SpaceProfileSettings {
             .child(space_profile_preview(props, &self.rest, window, cx))
             .into_any_element()
     }
-}
-
-fn read_image_change(change: Option<Option<PathBuf>>) -> anyhow::Result<SpaceImageChange> {
-    Ok(match change {
-        None => SpaceImageChange::Keep,
-        Some(None) => SpaceImageChange::Remove,
-        Some(Some(path)) => {
-            let (content_type, _format) =
-                accepted_type(&path).ok_or_else(|| anyhow::anyhow!("unsupported image type"))?;
-            let filename = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("image")
-                .to_owned();
-            SpaceImageChange::Upload(AvatarFile {
-                bytes: std::fs::read(&path)?,
-                filename,
-                content_type: content_type.to_owned(),
-            })
-        }
-    })
 }
 
 impl SpaceProfileSettings {

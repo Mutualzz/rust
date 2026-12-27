@@ -403,6 +403,7 @@ impl Render for StaffReports {
             .when(is_fetching && reports.is_empty(), |column| {
                 column.child(list_skeleton(
                     "staff-reports-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         action: true,

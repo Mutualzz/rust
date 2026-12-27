@@ -64,7 +64,7 @@ pub fn member_row_skeleton(index: usize) -> AnyElement {
         .into_any_element()
 }
 
-pub fn member_list_placeholder() -> AnyElement {
+pub fn member_list_placeholder(label: impl Into<SharedString>) -> AnyElement {
     div()
         .pt(theme_spacing(PLACEHOLDER_PADDING_TOP))
         .px(theme_spacing(PLACEHOLDER_PADDING_SIDE))
@@ -82,6 +82,8 @@ pub fn member_list_placeholder() -> AnyElement {
                 )),
         )
         .child(skeleton_group(
+            "member-list-placeholder-rows",
+            label,
             PLACEHOLDER_ROWS,
             PLACEHOLDER_SPACING,
             member_row_skeleton,

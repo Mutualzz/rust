@@ -1,4 +1,7 @@
-use gpui::{AnyElement, App, Hsla, ObjectFit, div, img, prelude::*, px};
+use gpui::{
+    AnyElement, App, Hsla, ImageSource, ImgResourceLoader, ObjectFit, Window, div, img, prelude::*,
+    px,
+};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::RestClient;
 use mutualzz_client::games::is_registered_application_id;
@@ -148,27 +151,74 @@ pub fn activity_icon_rounded(
         .then(|| activity.application_id.as_deref().and_then(media_app_icon))
         .flatten();
     if let Some(url) = activity_icon_url(activity, size, rest, cx) {
-        let fallback_name = presence_icon_name(&activity.activity_type);
-        let image = img(url)
+        return ActivityImage {
+            url,
+            size,
+            radius,
+            color,
+            fallback_name: presence_icon_name(&activity.activity_type),
+            media_app,
+        }
+        .into_any_element();
+    }
+    placeholder_icon(
+        media_app,
+        presence_icon_name(&activity.activity_type),
+        size,
+        color,
+    )
+}
+
+fn placeholder_icon(
+    media_app: Option<(IconName, &'static str)>,
+    fallback_name: IconName,
+    size: f32,
+    color: Hsla,
+) -> AnyElement {
+    let (name, color) = match media_app {
+        Some((brand_icon, brand_color)) => (brand_icon, hex(brand_color)),
+        None => (fallback_name, color),
+    };
+    icon_slot(
+        size,
+        Icon::new(name)
+            .weight(Weight::Fill)
+            .size(px(size))
+            .color(color),
+    )
+    .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct ActivityImage {
+    url: String,
+    size: f32,
+    radius: f32,
+    color: Hsla,
+    fallback_name: IconName,
+    media_app: Option<(IconName, &'static str)>,
+}
+
+impl RenderOnce for ActivityImage {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let size = self.size;
+        let source = ImageSource::from(self.url);
+        if let ImageSource::Resource(resource) = &source
+            && let Some(Err(_)) = window.use_asset::<ImgResourceLoader>(resource, cx)
+        {
+            return placeholder_icon(self.media_app, self.fallback_name, size, self.color);
+        }
+        let image = img(source)
             .flex_none()
             .size(px(size))
-            .rounded(px(radius))
-            .object_fit(ObjectFit::Cover)
-            .with_fallback(move || {
-                icon_slot(
-                    size,
-                    Icon::new(fallback_name)
-                        .weight(Weight::Fill)
-                        .size(px(size))
-                        .color(color),
-                )
-                .into_any_element()
-            });
-        let Some((badge_icon, badge_color)) = media_app.filter(|_| size >= BADGE_MIN_SIZE) else {
+            .rounded(px(self.radius))
+            .object_fit(ObjectFit::Cover);
+        let Some((badge_icon, badge_color)) = self.media_app.filter(|_| size >= BADGE_MIN_SIZE)
+        else {
             return image.into_any_element();
         };
         let badge_size = (size * BADGE_RATIO).round();
-        return div()
+        div()
             .relative()
             .flex_none()
             .child(image)
@@ -190,27 +240,8 @@ pub fn activity_icon_rounded(
                             .color(hex(badge_color)),
                     ),
             )
-            .into_any_element();
+            .into_any_element()
     }
-    if let Some((brand_icon, brand_color)) = media_app {
-        return div()
-            .flex_none()
-            .child(
-                Icon::new(brand_icon)
-                    .weight(Weight::Fill)
-                    .size(px(size))
-                    .color(hex(brand_color)),
-            )
-            .into_any_element();
-    }
-    icon_slot(
-        size,
-        Icon::new(presence_icon_name(&activity.activity_type))
-            .weight(Weight::Fill)
-            .size(px(size))
-            .color(color),
-    )
-    .into_any_element()
 }
 
 #[cfg(test)]

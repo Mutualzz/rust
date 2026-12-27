@@ -312,8 +312,7 @@ fn activity_row(
     card(scale)
         .bg(tint)
         .children(
-            activity_type_label(&activity.activity_type)
-                .map(|label| type_label(label.to_owned(), scale)),
+            activity_type_label(&activity.activity_type).map(|label| type_label(label, scale)),
         )
         .child(
             div()

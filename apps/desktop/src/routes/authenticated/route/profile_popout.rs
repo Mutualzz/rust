@@ -6,6 +6,10 @@ use mutualzz_client::permissions::{
 };
 use mutualzz_client::{ManageCheck, RoleHierarchy, can_manage_member, roles_by_hierarchy};
 use mutualzz_i18n::{t, t_args};
+use mutualzz_ui::StyledTypography;
+use mutualzz_ui_core::TypographyLevel;
+
+const PENDING_RULES_ICON_SIZE: f32 = 16.0;
 
 impl ChatView {
     pub(crate) fn open_profile_popout(
@@ -42,6 +46,7 @@ impl ChatView {
             let _ = self.gateway_commands.send(GatewayCommand::SubscribeUser {
                 user_id: user.id.clone(),
             });
+            self.resolve_viewer_can_dm(&user.id, cx);
         }
         let space_id = match &self.selected_section {
             Section::Space(space_id) => Some(space_id.clone()),
@@ -110,6 +115,33 @@ impl ChatView {
             _tick: tick,
         });
         cx.notify();
+    }
+
+    pub(super) fn resolve_viewer_can_dm(&mut self, user_id: &str, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let request_user_id = user_id.to_owned();
+        let request = Tokio::spawn_result(
+            cx,
+            async move { rest.viewer_can_dm(&request_user_id).await },
+        );
+        let user_id = user_id.to_owned();
+        cx.spawn(async move |chat, cx| {
+            let Ok(Some(can_dm)) = request.await else {
+                return;
+            };
+            let _ = chat.update(cx, |chat, cx| {
+                if chat.viewer_can_dm.insert(user_id, can_dm) == Some(can_dm) {
+                    return;
+                }
+                chat.refresh_user_menu(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn viewer_cannot_dm(&self, user_id: &str) -> bool {
+        self.viewer_can_dm.get(user_id) == Some(&false)
     }
 
     pub(super) fn close_profile_popout(&mut self, cx: &mut Context<Self>) {
@@ -185,13 +217,14 @@ impl ChatView {
 
     fn update_popout_member_role(
         &mut self,
+        slot: PopoutSlot,
         space_id: String,
         user_id: String,
         role_id: String,
         add: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(popout) = self.profile_popout.as_mut() else {
+        let Some(popout) = self.popout_slot_mut(slot) else {
             return;
         };
         popout.role_overrides.insert(role_id.clone(), add);
@@ -213,7 +246,7 @@ impl ChatView {
                 return;
             };
             let _ = chat.update(cx, |chat, cx| {
-                if let Some(popout) = chat.profile_popout.as_mut()
+                if let Some(popout) = chat.popout_slot_mut(slot)
                     && popout.user.id == user_id
                 {
                     popout.role_overrides.insert(role_id, !add);
@@ -233,12 +266,27 @@ impl ChatView {
         .detach();
     }
 
-    pub(super) fn profile_popout_overlay(
+    pub(super) fn popout_slot(&self, slot: PopoutSlot) -> Option<&ProfilePopoutState> {
+        match slot {
+            PopoutSlot::Overlay => self.profile_popout.as_ref(),
+            PopoutSlot::Inline => self.inline_profile.as_ref(),
+        }
+    }
+
+    pub(super) fn popout_slot_mut(&mut self, slot: PopoutSlot) -> Option<&mut ProfilePopoutState> {
+        match slot {
+            PopoutSlot::Overlay => self.profile_popout.as_mut(),
+            PopoutSlot::Inline => self.inline_profile.as_mut(),
+        }
+    }
+
+    pub(super) fn profile_popout_card(
         &mut self,
+        slot: PopoutSlot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if let Some(popout) = self.profile_popout.as_mut()
+        if let Some(popout) = self.popout_slot_mut(slot)
             && popout.role_picker_open
             && !popout.role_search_focused
         {
@@ -246,7 +294,7 @@ impl ChatView {
             let search_focus = popout.role_search.focus_handle(cx);
             window.on_next_frame(move |window, cx| window.focus(&search_focus, cx));
         }
-        let popout = self.profile_popout.as_ref()?;
+        let popout = self.popout_slot(slot)?;
         let user = popout.user.clone();
         if let Some(space_id) = popout.space_id.as_deref() {
             crate::stores::profile_store::resolve_space_view(
@@ -382,7 +430,14 @@ impl ChatView {
             } else {
                 Vec::new()
             };
-            Some((space.id.clone(), roles, addable, can_manage))
+            let pending_rules = mutualzz_client::permissions::can_see_pending_rules(my_permissions)
+                && mutualzz_client::permissions::member_has_pending_rules(
+                    space,
+                    &user.id,
+                    &member.role_ids(),
+                    member.flags,
+                );
+            Some((space.id.clone(), roles, addable, can_manage, pending_rules))
         });
         let summary = if restricted {
             None
@@ -399,7 +454,7 @@ impl ChatView {
                     focus_handle: &view_switch_focus,
                     on_toggle: Rc::new(move |_window, cx| {
                         let _ = switch_weak.update(cx, |chat, cx| {
-                            if let Some(popout) = chat.profile_popout.as_mut() {
+                            if let Some(popout) = chat.popout_slot_mut(slot) {
                                 popout.show_main = !popout.show_main;
                             }
                             cx.notify();
@@ -410,19 +465,23 @@ impl ChatView {
                 cx,
             )
         });
-        let anchor = popout.anchor;
-        let popout_composer = popout.composer.clone();
-        let placement = popout.placement;
         let weak = cx.weak_entity();
         let toggle_weak = weak.clone();
         let recent_weak = weak.clone();
-        let open_page_weak = weak.clone();
+        let open_page_weak = weak;
         let open_page_user_id = user.id.clone();
         let open_page_username = user.username.clone();
-        let denied = i_blocked || user.has_flag(mutualzz_protocol::USER_FLAG_SYSTEM);
+        let denied = i_blocked
+            || user.has_flag(mutualzz_protocol::USER_FLAG_SYSTEM)
+            || self.viewer_cannot_dm(&user.id);
         if let Some(composer) = &popout.composer {
-            let placeholder = if denied {
+            let placeholder = if i_blocked {
                 t("chat:composer.placeholder.blocked").to_owned()
+            } else if denied {
+                t_args(
+                    "chat:composer.placeholder.notAccepting",
+                    &[("name", &display_name)],
+                )
             } else {
                 t_args("chat:composer.placeholder.dm", &[("name", &display_name)])
             };
@@ -431,56 +490,93 @@ impl ChatView {
                 composer.update_state(placeholder, denied, sending, cx);
             });
         }
-        let roles_element = role_data.and_then(|(space_id, roles, addable, can_manage)| {
-            let expand_weak = cx.weak_entity();
-            let picker_weak = cx.weak_entity();
-            let update_weak = cx.weak_entity();
-            let update_user_id = user.id.clone();
-            user_roles_list(
-                UserRolesListProps {
-                    id: SharedString::from(format!("popout-roles-{}", user.id)),
-                    roles,
-                    addable,
-                    can_manage,
-                    expanded: popout.roles_expanded,
-                    picker_open: popout.role_picker_open,
-                    picker_priority: POPOUT_PRIORITY + 1,
-                    search: popout.role_search.clone(),
-                    on_toggle_expanded: Rc::new(move |_window, cx| {
-                        let _ = expand_weak.update(cx, |chat, cx| {
-                            if let Some(popout) = chat.profile_popout.as_mut() {
-                                popout.roles_expanded = !popout.roles_expanded;
-                            }
-                            cx.notify();
-                        });
-                    }),
-                    on_picker_open_change: Rc::new(move |open, _window, cx| {
-                        let _ = picker_weak.update(cx, |chat, cx| {
-                            if let Some(popout) = chat.profile_popout.as_mut() {
-                                popout.role_picker_open = open;
-                                popout.role_search_focused = false;
-                                if !open {
-                                    popout
-                                        .role_search
-                                        .update(cx, |search, cx| search.clear_content(cx));
+        let roles_element =
+            role_data.and_then(|(space_id, roles, addable, can_manage, pending_rules)| {
+                let expand_weak = cx.weak_entity();
+                let picker_weak = cx.weak_entity();
+                let update_weak = cx.weak_entity();
+                let update_user_id = user.id.clone();
+                let roles_list = user_roles_list(
+                    UserRolesListProps {
+                        id: SharedString::from(format!("popout-roles-{}", user.id)),
+                        roles,
+                        addable,
+                        can_manage,
+                        expanded: popout.roles_expanded,
+                        picker_open: popout.role_picker_open,
+                        picker_priority: POPOUT_PRIORITY + 1,
+                        search: popout.role_search.clone(),
+                        on_toggle_expanded: Rc::new(move |_window, cx| {
+                            let _ = expand_weak.update(cx, |chat, cx| {
+                                if let Some(popout) = chat.popout_slot_mut(slot) {
+                                    popout.roles_expanded = !popout.roles_expanded;
                                 }
-                            }
-                            cx.notify();
-                        });
-                    }),
-                    on_update_role: Rc::new(move |role_id, add, _window, cx| {
-                        let space_id = space_id.clone();
-                        let user_id = update_user_id.clone();
-                        let _ = update_weak.update(cx, |chat, cx| {
-                            chat.update_popout_member_role(space_id, user_id, role_id, add, cx)
-                        });
-                    }),
-                },
-                cx,
-            )
-        });
-        let role_picker_open = popout.role_picker_open;
+                                cx.notify();
+                            });
+                        }),
+                        on_picker_open_change: Rc::new(move |open, _window, cx| {
+                            let _ = picker_weak.update(cx, |chat, cx| {
+                                if let Some(popout) = chat.popout_slot_mut(slot) {
+                                    popout.role_picker_open = open;
+                                    popout.role_search_focused = false;
+                                    if !open {
+                                        popout
+                                            .role_search
+                                            .update(cx, |search, cx| search.clear_content(cx));
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        }),
+                        on_update_role: Rc::new(move |role_id, add, _window, cx| {
+                            let space_id = space_id.clone();
+                            let user_id = update_user_id.clone();
+                            let _ = update_weak.update(cx, |chat, cx| {
+                                chat.update_popout_member_role(
+                                    slot, space_id, user_id, role_id, add, cx,
+                                )
+                            });
+                        }),
+                    },
+                    cx,
+                );
+                if !pending_rules {
+                    return roles_list;
+                }
+                let theme = cx.theme();
+                let warning = theme.colors.warning;
+                let secondary = theme.typography.colors.secondary;
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(theme_spacing(1.25))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(1.5))
+                                .child(
+                                    gpui_phosphor::Icon::new(gpui_phosphor::IconName::Scroll)
+                                        .weight(gpui_phosphor::Weight::Fill)
+                                        .size(px(PENDING_RULES_ICON_SIZE))
+                                        .color(warning),
+                                )
+                                .child(
+                                    div()
+                                        .typography(TypographyLevel::BodyXs)
+                                        .text_color(secondary)
+                                        .child(t("space:moderation.pendingRules")),
+                                ),
+                        )
+                        .children(roles_list)
+                        .into_any_element(),
+                )
+            });
         let props = PopoutProps {
+            on_edit_part: None,
+            view_as: None,
             cosmetic_overrides: Default::default(),
             user: &user,
             display_name,
@@ -493,7 +589,7 @@ impl ChatView {
             recent_expanded: popout.recent_expanded,
             on_toggle_recent: Rc::new(move |_window, cx| {
                 let _ = recent_weak.update(cx, |chat, cx| {
-                    if let Some(popout) = chat.profile_popout.as_mut() {
+                    if let Some(popout) = chat.popout_slot_mut(slot) {
                         popout.recent_expanded = !popout.recent_expanded;
                     }
                     cx.notify();
@@ -504,7 +600,7 @@ impl ChatView {
             now_ms: chrono::Utc::now().timestamp_millis(),
             on_toggle_expanded: Rc::new(move |_window, cx| {
                 let _ = toggle_weak.update(cx, |chat, cx| {
-                    if let Some(popout) = chat.profile_popout.as_mut() {
+                    if let Some(popout) = chat.popout_slot_mut(slot) {
                         popout.expanded = !popout.expanded;
                     }
                     cx.notify();
@@ -537,6 +633,21 @@ impl ChatView {
                 .child(user_profile_popout(props, &rest, window, cx))
                 .into_any_element()
         });
+        Some(card)
+    }
+
+    pub(super) fn profile_popout_overlay(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let card = self.profile_popout_card(PopoutSlot::Overlay, window, cx)?;
+        let popout = self.profile_popout.as_ref()?;
+        let anchor = popout.anchor;
+        let popout_composer = popout.composer.clone();
+        let placement = popout.placement;
+        let role_picker_open = popout.role_picker_open;
+        let weak = cx.weak_entity();
         let (position, corner) = match placement {
             PopoverPlacement::Right => (
                 gpui::point(anchor.right() + px(POPOUT_OFFSET), anchor.center().y),

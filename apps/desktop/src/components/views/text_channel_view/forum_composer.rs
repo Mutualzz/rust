@@ -1,3 +1,4 @@
+use mutualzz_ui::FocusOnMouseDown;
 use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Focusable, FontWeight, SharedString, Window, div, prelude::*, px};
@@ -23,10 +24,10 @@ use super::message::chat_text_size;
 use crate::components::expression::emoji_picker::PickerTab;
 use crate::components::forum::forum_tags::{TagPickerProps, forum_tag_picker};
 use crate::components::icon_button;
-use crate::components::message::message_attachment::format_bytes;
 use crate::components::paper::{self, paper};
 use crate::components::trigger_bounds::track_trigger_bounds;
 use crate::stores::forum_queries;
+use mutualzz_client::posts::format_bytes;
 
 const COMPOSER_RADIUS: f32 = 12.0;
 const TITLE_FONT_SIZE: f32 = 20.0;
@@ -435,6 +436,7 @@ impl MessagePane {
                                 .max_h(content_max_height)
                                 .overflow_y_scroll()
                                 .text_size(px(chat_text_size(cx)))
+                                .focus_on_mouse_down(self.composer_input.read(cx).focus_handle(cx))
                                 .child(self.composer_input.clone()),
                         )
                         .children(file_rows),

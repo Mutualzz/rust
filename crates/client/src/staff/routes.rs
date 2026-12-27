@@ -16,6 +16,7 @@ pub enum StaffPage {
     Support,
     SupportTicket(String),
     Changelogs,
+    Status,
     Playground,
     User(String),
 }
@@ -41,6 +42,7 @@ impl StaffPage {
             Self::Support => "/staff/support".to_owned(),
             Self::SupportTicket(ticket_id) => format!("/staff/support/{ticket_id}"),
             Self::Changelogs => "/staff/changelogs".to_owned(),
+            Self::Status => "/staff/status".to_owned(),
             Self::Playground => "/staff/playground".to_owned(),
             Self::User(user_id) => format!("/staff/users/{user_id}"),
         }
@@ -73,6 +75,7 @@ impl StaffPage {
             ["support"] => Some(Self::Support),
             ["support", ticket_id] => Some(Self::SupportTicket((*ticket_id).to_owned())),
             ["changelogs"] => Some(Self::Changelogs),
+            ["status"] => Some(Self::Status),
             ["playground"] => Some(Self::Playground),
             ["users", user_id] => Some(Self::User((*user_id).to_owned())),
             _ => None,

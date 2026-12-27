@@ -32,6 +32,12 @@ pub struct SpaceMemberPayload {
     pub roles: Option<Vec<crate::MemberRole>>,
     #[serde(default)]
     pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
+    #[serde(default)]
+    pub timeout_until: Option<String>,
+    #[serde(default)]
+    pub joined_at: Option<String>,
+    #[serde(default, deserialize_with = "crate::models::bitfield_bits")]
+    pub flags: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

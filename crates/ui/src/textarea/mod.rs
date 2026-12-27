@@ -37,6 +37,7 @@ pub struct TextareaProps {
     pub size: SizeValue,
     pub disabled: bool,
     pub resizable: bool,
+    pub min_height: Option<Pixels>,
 }
 
 impl Default for TextareaProps {
@@ -48,6 +49,7 @@ impl Default for TextareaProps {
             size: SizeValue::Size(Size::Md),
             disabled: false,
             resizable: false,
+            min_height: None,
         }
     }
 }
@@ -163,7 +165,7 @@ impl RenderOnce for Textarea {
             .rounded(px(RADIUS))
             .min_w_0()
             .w_full()
-            .min_h(px(font_size * MIN_HEIGHT_RATIO))
+            .min_h(px(font_size * MIN_HEIGHT_RATIO).max(props.min_height.unwrap_or_default()))
             .text_size(px(font_size))
             .line_height(relative(LINE_HEIGHT))
             .when_some(fill, |root, fill| root.bg(fill))
@@ -177,6 +179,7 @@ impl RenderOnce for Textarea {
                 root.on_mouse_down(gpui::MouseButton::Left, move |_event, window, cx| {
                     if !window.default_prevented() {
                         window.focus(&focus_handle, cx);
+                        window.prevent_default();
                     }
                 })
             })

@@ -6,9 +6,7 @@ use gpui::{
     prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::forums::{
-    forum_emoji_to_reaction, forum_post_reply_count, forum_post_thumbnail,
-};
+use mutualzz_client::forums::{forum_post_reply_count, forum_post_thumbnail};
 use mutualzz_client::recent_activity::relative_time_from_now;
 use mutualzz_client::{ClientState, RestClient, reaction_emojis_match, snowflake_timestamp_ms};
 use mutualzz_i18n::{t, t_args};
@@ -71,8 +69,7 @@ fn default_reaction(
     rest: &RestClient,
     cx: &App,
 ) -> Option<AnyElement> {
-    let emoji = forum_emoji_to_reaction(
-        &state.expressions,
+    let emoji = state.forum_emoji(
         forum.default_reaction_emoji_id.as_deref(),
         forum.default_reaction_emoji_name.as_deref(),
     )?;

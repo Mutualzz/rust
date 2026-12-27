@@ -13,6 +13,7 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+mod automod;
 mod bridges;
 mod changelogs;
 pub mod cosmetics;
@@ -21,6 +22,12 @@ mod expressions;
 mod fonts;
 mod role_members;
 mod soundboard;
+pub mod space_audit_log;
+mod space_events;
+mod space_guide;
+pub mod space_insights;
+mod space_onboarding;
+pub mod space_rules;
 mod staff;
 mod support;
 pub mod theme_library;
@@ -44,9 +51,37 @@ pub struct CreateChannelRequest {
     pub name: String,
     pub channel_type: u8,
     pub parent_id: Option<String>,
-    pub icon: Option<AvatarFile>,
+    pub icon: Option<ChannelIconUpdate>,
+    pub is_private: bool,
+}
+
+pub struct ChannelIconUpload {
+    pub file: AvatarFile,
     pub crop: Option<crate::avatar::CroppedAreaPixels>,
     pub rounded: bool,
+}
+
+impl ChannelIconUpload {
+    fn append_to(self, form: reqwest::multipart::Form) -> Result<reqwest::multipart::Form> {
+        let part = reqwest::multipart::Part::bytes(self.file.bytes)
+            .file_name(self.file.filename)
+            .mime_str(&self.file.content_type)?;
+        let mut form = form.part("icon", part);
+        if let Some(crop) = self.crop {
+            form = form.text("crop", serde_json::to_string(&crop)?);
+        }
+        if self.rounded {
+            form = form.text("rounded", "true");
+        }
+        Ok(form)
+    }
+}
+
+pub enum ChannelIconUpdate {
+    Upload(ChannelIconUpload),
+    UnicodeEmoji(String),
+    CustomEmoji(String),
+    Remove,
 }
 
 const UPLOAD_CHUNK_SIZE: usize = 64 * 1024;
@@ -684,17 +719,51 @@ impl RestClient {
         ensure_success(response).await
     }
 
-    pub async fn kick_member(&self, space_id: &str, user_id: &str, reason: &str) -> Result<()> {
-        let response = self
+    pub async fn kick_member(
+        &self,
+        space_id: &str,
+        user_id: &str,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let mut request = self
             .http
             .post(format!(
                 "{}/spaces/{space_id}/members/{user_id}/kick",
                 self.base_url
             ))
-            .json(&serde_json::json!({ "reason": reason }))
-            .send()
-            .await?;
+            .json(&serde_json::json!({}));
+        if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            request = request.header(
+                space_audit_log::AUDIT_LOG_REASON_HEADER,
+                space_audit_log::encode_audit_reason(reason),
+            );
+        }
+        let response = request.send().await?;
         ensure_success(response).await
+    }
+
+    pub async fn timeout_member(
+        &self,
+        space_id: &str,
+        user_id: &str,
+        timeout_until: Option<String>,
+        reason: Option<&str>,
+    ) -> Result<mutualzz_protocol::SpaceMember> {
+        let mut request = self
+            .http
+            .patch(format!(
+                "{}/spaces/{space_id}/members/{user_id}/timeout",
+                self.base_url
+            ))
+            .json(&serde_json::json!({ "timeoutUntil": timeout_until }));
+        if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
+            request = request.header(
+                space_audit_log::AUDIT_LOG_REASON_HEADER,
+                space_audit_log::encode_audit_reason(reason),
+            );
+        }
+        let response = request.send().await?;
+        read_json(response).await
     }
 
     pub async fn ban_member(
@@ -1034,6 +1103,24 @@ impl RestClient {
             return Err(rest_failure(response).await);
         }
         Ok(Some(response.json::<User>().await?))
+    }
+
+    pub async fn viewer_can_dm(&self, user_id: &str) -> Result<Option<bool>> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ViewerDmAccess {
+            viewer_can_dm: Option<bool>,
+        }
+        let response = self
+            .http
+            .get(format!("{}/users/{}", self.base_url, url_segment(user_id)))
+            .send()
+            .await?;
+        if !response.status().is_success() {
+            return Err(rest_failure(response).await);
+        }
+        let access: ViewerDmAccess = read_json(response).await?;
+        Ok(access.viewer_can_dm)
     }
 
     pub async fn own_profile(&self) -> Result<Option<mutualzz_protocol::UserProfile>> {
@@ -2426,6 +2513,21 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn upload_channel_icon(
+        &self,
+        channel_id: &str,
+        upload: ChannelIconUpload,
+    ) -> Result<mutualzz_protocol::Channel> {
+        let form = upload.append_to(reqwest::multipart::Form::new())?;
+        let response = self
+            .http
+            .patch(format!("{}/channels/{channel_id}", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
     pub async fn reorder_channels(
         &self,
         space_id: &str,
@@ -2440,38 +2542,30 @@ impl RestClient {
         Ok(())
     }
 
-    pub async fn put_channel_overwrite(
+    pub async fn replace_channel_overwrites(
         &self,
         channel_id: &str,
-        target_id: &str,
-        kind: &str,
-        allow: u64,
-        deny: u64,
+        drafts: &crate::channel_overwrites::OverwriteDraftMap,
     ) -> Result<mutualzz_protocol::Channel> {
+        let overwrites: Vec<serde_json::Value> = drafts
+            .iter()
+            .map(|(key, draft)| {
+                let (id, kind) = crate::channel_overwrites::parse_overwrite_key(key);
+                serde_json::json!({
+                    "id": id,
+                    "type": kind.query_value(),
+                    "allow": draft.allow.to_string(),
+                    "deny": draft.deny.to_string(),
+                })
+            })
+            .collect();
         let response = self
             .http
             .put(format!(
-                "{}/channels/{channel_id}/permissions/{target_id}?type={kind}",
+                "{}/channels/{channel_id}/permissions",
                 self.base_url
             ))
-            .json(&serde_json::json!({ "allow": allow.to_string(), "deny": deny.to_string() }))
-            .send()
-            .await?;
-        read_json(response).await
-    }
-
-    pub async fn delete_channel_overwrite(
-        &self,
-        channel_id: &str,
-        target_id: &str,
-        kind: &str,
-    ) -> Result<mutualzz_protocol::Channel> {
-        let response = self
-            .http
-            .delete(format!(
-                "{}/channels/{channel_id}/permissions/{target_id}?type={kind}",
-                self.base_url
-            ))
+            .json(&serde_json::json!({ "overwrites": overwrites }))
             .send()
             .await?;
         read_json(response).await
@@ -2749,6 +2843,20 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn set_space_verification_level(
+        &self,
+        space_id: &str,
+        verification_level: u8,
+    ) -> Result<mutualzz_protocol::Space> {
+        let response = self
+            .http
+            .patch(format!("{}/spaces/{space_id}", self.base_url))
+            .json(&serde_json::json!({ "verificationLevel": verification_level }))
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
     pub async fn delete_space(&self, space_id: &str) -> Result<()> {
         let response = self
             .http
@@ -2765,15 +2873,23 @@ impl RestClient {
     ) -> Result<mutualzz_protocol::Space> {
         let UpdateSpaceProfileRequest {
             name,
-            description,
             icon,
-            locale,
+            system_channel_id,
+            system_channel_flags,
+            default_notification_level,
         } = request;
-        let mut form = reqwest::multipart::Form::new()
-            .text("name", name)
-            .text("description", description);
-        if let Some(locale) = locale {
-            form = form.text("locale", locale.unwrap_or_default());
+        let mut form = reqwest::multipart::Form::new().text("name", name);
+        if let Some(system_channel_id) = system_channel_id {
+            form = form.text("systemChannelId", system_channel_id.unwrap_or_default());
+        }
+        if let Some(system_channel_flags) = system_channel_flags {
+            form = form.text("systemChannelFlags", system_channel_flags.to_string());
+        }
+        if let Some(default_notification_level) = default_notification_level {
+            form = form.text(
+                "defaultNotificationLevel",
+                default_notification_level.to_string(),
+            );
         }
         match icon {
             SpaceIconChange::Keep => {}
@@ -2965,6 +3081,23 @@ impl RestClient {
             .http
             .patch(format!(
                 "{}/spaces/{space_id}/notification-settings",
+                self.base_url
+            ))
+            .json(&body)
+            .send()
+            .await?;
+        read_json(response).await
+    }
+
+    pub async fn patch_space_channel_follows(
+        &self,
+        space_id: &str,
+        body: serde_json::Value,
+    ) -> Result<mutualzz_protocol::SpaceChannelFollows> {
+        let response = self
+            .http
+            .patch(format!(
+                "{}/spaces/{space_id}/members/@me/channel-follows",
                 self.base_url
             ))
             .json(&body)
@@ -3183,8 +3316,7 @@ impl RestClient {
             channel_type,
             parent_id,
             icon,
-            crop,
-            rounded,
+            is_private,
         } = request;
         let mut form = reqwest::multipart::Form::new()
             .text("name", name)
@@ -3192,19 +3324,16 @@ impl RestClient {
         if let Some(parent_id) = parent_id {
             form = form.text("parentId", parent_id);
         }
-        if let Some(icon) = icon {
-            let part = reqwest::multipart::Part::bytes(icon.bytes)
-                .file_name(icon.filename)
-                .mime_str(&icon.content_type)?;
-            form = form.part("icon", part);
-            if let Some(crop) = crop {
-                form = form.text("crop", serde_json::to_string(&crop)?);
-            }
-        }
         form = form.text("spaceId", space_id);
-        if rounded {
-            form = form.text("rounded", "true");
+        if is_private {
+            form = form.text("private", "true");
         }
+        form = match icon {
+            Some(ChannelIconUpdate::Upload(upload)) => upload.append_to(form)?,
+            Some(ChannelIconUpdate::UnicodeEmoji(emoji)) => form.text("iconEmojiName", emoji),
+            Some(ChannelIconUpdate::CustomEmoji(emoji_id)) => form.text("iconEmojiId", emoji_id),
+            Some(ChannelIconUpdate::Remove) | None => form,
+        };
         let response = self
             .http
             .post(format!("{}/channels", self.base_url))
@@ -3214,18 +3343,22 @@ impl RestClient {
         read_json(response).await
     }
 
-    pub async fn create_category(&self, space_id: &str, name: &str) -> Result<()> {
-        let form = reqwest::multipart::Form::new()
-            .text("name", name.to_owned())
-            .text("type", CHANNEL_TYPE_CATEGORY.to_string())
-            .text("spaceId", space_id.to_owned());
-        let response = self
-            .http
-            .post(format!("{}/channels", self.base_url))
-            .multipart(form)
-            .send()
-            .await?;
-        ensure_success(response).await
+    pub async fn create_category(
+        &self,
+        space_id: String,
+        name: String,
+        icon: Option<ChannelIconUpdate>,
+        is_private: bool,
+    ) -> Result<mutualzz_protocol::Channel> {
+        self.create_channel(CreateChannelRequest {
+            space_id,
+            name,
+            channel_type: CHANNEL_TYPE_CATEGORY,
+            parent_id: None,
+            icon,
+            is_private,
+        })
+        .await
     }
 
     pub async fn leave_space(&self, space_id: &str) -> Result<()> {
@@ -3324,6 +3457,16 @@ impl RestClient {
 
     pub async fn update_current_theme(&self, theme_id: Option<&str>) -> Result<()> {
         self.patch_settings(&serde_json::json!({ "currentTheme": theme_id }))
+            .await
+    }
+
+    pub async fn dismiss_tour(&self) -> Result<()> {
+        self.patch_settings(&serde_json::json!({ "showTour": false }))
+            .await
+    }
+
+    pub async fn mark_profile_editor_tour_seen(&self) -> Result<()> {
+        self.patch_settings(&serde_json::json!({ "profileEditorTourSeen": true }))
             .await
     }
 
@@ -3683,9 +3826,10 @@ pub enum RoleIconUpdate {
 
 pub struct UpdateSpaceProfileRequest {
     pub name: String,
-    pub description: String,
     pub icon: SpaceIconChange,
-    pub locale: Option<Option<String>>,
+    pub system_channel_id: Option<Option<String>>,
+    pub system_channel_flags: Option<u32>,
+    pub default_notification_level: Option<u8>,
 }
 
 pub enum SpaceImageChange {

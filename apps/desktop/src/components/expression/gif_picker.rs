@@ -1,4 +1,5 @@
 use mutualzz_i18n::{t, t_args};
+use mutualzz_ui::FocusOnMouseDown;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -448,6 +449,7 @@ impl GifPicker {
                 .px(theme_spacing(LIST_PADDING))
                 .child(tile_grid_skeleton(TileGridSkeleton::new(
                     "gif-picker-loading",
+                    mutualzz_i18n::t("chat:loading"),
                 )))
                 .into_any_element(),
             GifListItem::Tags => {
@@ -743,6 +745,7 @@ impl Render for GifPicker {
                                 .rounded(px(SEARCH_RADIUS)),
                             theme.colors.surface.resolve().into(),
                         )
+                        .focus_on_mouse_down(self.search_input.read(cx).focus_handle(cx))
                         .child(
                             Icon::new(IconName::MagnifyingGlass)
                                 .size(px(SEARCH_ICON_SIZE))

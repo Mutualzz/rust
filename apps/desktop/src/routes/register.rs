@@ -365,7 +365,11 @@ impl Render for RegisterView {
                     .child(
                         Button::new(
                             "register-submit",
-                            t("auth:actions.createAccount"),
+                            if self.is_pending {
+                                t("auth:actions.submitting")
+                            } else {
+                                t("auth:actions.createAccount")
+                            },
                             ButtonProps {
                                 size: input_size,
                                 full_width: true,
@@ -377,7 +381,10 @@ impl Render for RegisterView {
                         .on_click(cx.listener(|view, _event, _window, cx| view.submit(cx))),
                     )
                     .child(or_divider(cx))
-                    .child(discord),
+                    .child(discord)
+                    .child(crate::components::onboarding::legal_consent::legal_consent(
+                        "register", cx,
+                    )),
             )
             .child(
                 div()

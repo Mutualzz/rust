@@ -69,7 +69,17 @@ pub fn global_action_kind(action: &str) -> Option<GlobalActionKind> {
         "space.vanity_update" => Some("staff:auditActions.global.changedSpaceVanity"),
         "space.application_reject" => Some("staff:auditActions.global.rejectedApplication"),
         "changelog.publish" => Some("staff:auditActions.global.publishedChangelog"),
+        "child_safety.purge" => Some("staff:auditActions.global.purgedQuarantine"),
+        "child_safety.legal_hold" => Some("staff:auditActions.global.placedLegalHold"),
+        "child_safety.legal_hold_clear" => Some("staff:auditActions.global.clearedLegalHold"),
+        "child_safety.retry" => Some("staff:auditActions.global.retriedReport"),
+        "child_safety.link_signal_review" => Some("staff:auditActions.global.reviewedLinkSignal"),
         "changelog.delete" => Some("staff:auditActions.global.deletedChangelog"),
+        "status.maintenance_start" => Some("staff:auditActions.global.startedMaintenance"),
+        "status.maintenance_end" => Some("staff:auditActions.global.endedMaintenance"),
+        "status.incident_create" => Some("staff:auditActions.global.postedIncident"),
+        "status.incident_update" => Some("staff:auditActions.global.updatedIncident"),
+        "status.incident_delete" => Some("staff:auditActions.global.deletedIncident"),
         _ => None,
     };
     if let Some(key) = fixed {

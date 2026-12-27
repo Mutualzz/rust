@@ -44,8 +44,11 @@ pub struct MemberListData {
     pub key: String,
     pub window: SpaceMemberWindow,
     pub owner_id: Option<String>,
+    pub viewer_id: Option<String>,
+    pub viewer_can_moderate: bool,
     pub statuses: HashMap<String, String>,
     pub member_roles: HashMap<String, MemberRoles>,
+    pub pending_rules: HashSet<String>,
     pub summaries: HashMap<String, crate::components::presence::ActivitySummary>,
     pub typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     pub on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
@@ -104,8 +107,11 @@ struct RenderData {
     segments: MemberListSegments,
     window: SpaceMemberWindow,
     owner_id: Option<String>,
+    viewer_id: Option<String>,
+    viewer_can_moderate: bool,
     statuses: HashMap<String, String>,
     member_roles: HashMap<String, MemberRoles>,
+    pending_rules: HashSet<String>,
     summaries: HashMap<String, crate::components::presence::ActivitySummary>,
     typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
@@ -166,7 +172,21 @@ fn render_row(
             let content = match data.window.rows.get(absolute_index).cloned().flatten() {
                 Some(MemberListRow::Member(member)) => {
                     let hovered = data.hovered_id.as_deref() == Some(member.user_id.as_str());
+                    let timeout_ends_at =
+                        mutualzz_client::permissions::is_timed_out(member.timeout_until.as_deref())
+                            .then(|| {
+                                mutualzz_client::permissions::timeout_ends_at(
+                                    member.timeout_until.as_deref(),
+                                )
+                            })
+                            .flatten()
+                            .filter(|_| {
+                                data.viewer_can_moderate
+                                    || data.viewer_id.as_deref() == Some(member.user_id.as_str())
+                            });
                     let item = MemberListItemData {
+                        timeout_ends_at,
+                        pending_rules: data.pending_rules.contains(&member.user_id),
                         status: data.statuses.get(&member.user_id).cloned(),
                         summary: data.summaries.get(&member.user_id).cloned(),
                         is_owner: data.owner_id.as_deref() == Some(member.user_id.as_str()),
@@ -227,8 +247,11 @@ impl RenderOnce for MemberList {
             segments: segments.clone(),
             window: data.window,
             owner_id: data.owner_id,
+            viewer_id: data.viewer_id,
+            viewer_can_moderate: data.viewer_can_moderate,
             statuses: data.statuses,
             member_roles: data.member_roles,
+            pending_rules: data.pending_rules,
             summaries: data.summaries,
             typing: data.typing,
             on_open_profile: data.on_open_profile,
@@ -270,7 +293,7 @@ impl RenderOnce for MemberList {
         }
         let item_data = render_data.clone();
         let content = if segments.visible_total == 0 {
-            member_list_placeholder()
+            member_list_placeholder(mutualzz_i18n::t("chat:loading"))
         } else {
             list(list_state, move |visible_index, window, cx| {
                 render_row(&item_data, visible_index, window, cx)

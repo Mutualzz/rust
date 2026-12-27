@@ -1048,6 +1048,29 @@ mod tests {
     }
 
     #[test]
+    fn unicode_emojis_and_symbols_become_twemoji() {
+        let urls = |source: &str| -> Vec<String> {
+            paragraph(source)
+                .into_iter()
+                .filter_map(|inline| match inline {
+                    MarkdownInline::Emoji { url, .. } => Some(url),
+                    _ => None,
+                })
+                .collect()
+        };
+        let url = |hexcode: &str| format!("{TWEMOJI_URL}/{hexcode}.svg");
+        assert_eq!(
+            urls("hi :smile: 👋 👍🏽"),
+            vec![url("1f604"), url("1f44b"), url("1f44d-1f3fd")]
+        );
+        assert_eq!(
+            urls("❤ ❤️ © ™"),
+            vec![url("2764"), url("2764"), url("a9"), url("2122")]
+        );
+        assert!(urls("10:30 #1 * → ★").is_empty());
+    }
+
+    #[test]
     fn emoji_only_detection() {
         assert!(is_emoji_only_message(":smile: 👍🏽 <a:party:12>"));
         assert!(!is_emoji_only_message("123"));

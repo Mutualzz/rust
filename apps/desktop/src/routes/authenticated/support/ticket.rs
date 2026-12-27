@@ -212,6 +212,7 @@ impl SupportTicketPane {
                 .p(theme_spacing(SKELETON_PADDING))
                 .child(list_skeleton(
                     "support-ticket-skeleton",
+                    mutualzz_i18n::t("common:support.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         leading: ListRowSkeletonLeading::Avatar,

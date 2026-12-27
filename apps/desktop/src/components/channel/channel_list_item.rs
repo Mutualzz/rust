@@ -1,8 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, Entity, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, px,
-};
+use gpui::{AnyElement, App, Entity, FontWeight, SharedString, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{
@@ -14,11 +12,15 @@ use std::collections::HashMap;
 
 use mutualzz_client::markdown::{MarkdownRole, parse_markdown_with_role};
 
-use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, voice_aware_channel_icon};
+use crate::components::channel::channel_icon::{
+    CHANNEL_ICON_SIZE, ChannelCustomIcon, channel_custom_icon_element, channel_icon_or_glyph,
+    voice_aware_channel_icon,
+};
 use crate::components::icon_button;
 use crate::components::markdown::markdown_renderer::{MarkdownContext, markdown_renderer};
 use crate::components::unread_indicator::unread_indicator;
 
+const CATEGORY_ICON_SIZE: f32 = 14.0;
 const ITEM_RADIUS: f32 = 6.0;
 const ITEM_MIN_HEIGHT: f32 = 28.0;
 const CARET_SIZE: f32 = 12.0;
@@ -35,8 +37,7 @@ pub struct ChannelListEntry {
     pub name: String,
     pub channel_type: ChannelType,
     pub has_parent: bool,
-    pub icon_url: Option<String>,
-    pub rounded_icon: bool,
+    pub custom_icon: Option<ChannelCustomIcon>,
     pub is_unread: bool,
     pub mention_count: u32,
     pub notification_muted: bool,
@@ -163,26 +164,17 @@ fn leading_icon(entry: &ChannelListEntry) -> Option<AnyElement> {
             .into_any_element(),
         );
     }
-    if let Some(icon_url) = entry.icon_url.clone() {
-        let radius = if entry.rounded_icon { 9999.0 } else { 0.0 };
-        return Some(
-            div()
-                .flex()
-                .flex_none()
-                .size(px(CHANNEL_ICON_SIZE))
-                .rounded(px(radius))
-                .overflow_hidden()
-                .child(
-                    img(icon_url)
-                        .rounded(px(radius))
-                        .size_full()
-                        .object_fit(ObjectFit::Cover),
-                )
-                .into_any_element(),
-        );
+    if entry.channel_type == ChannelType::Category {
+        return entry
+            .custom_icon
+            .as_ref()
+            .map(|icon| channel_custom_icon_element(icon, CATEGORY_ICON_SIZE));
     }
-    voice_aware_channel_icon(entry.channel_type, entry.voice_active)
-        .map(|icon| icon_slot(CHANNEL_ICON_SIZE, icon).into_any_element())
+    channel_icon_or_glyph(
+        entry.custom_icon.as_ref(),
+        voice_aware_channel_icon(entry.channel_type, entry.voice_active),
+        CHANNEL_ICON_SIZE,
+    )
 }
 
 pub fn channel_list_item(
@@ -339,7 +331,7 @@ pub fn channel_list_item(
             .flex_1()
             .min_w_0()
             .gap(theme_spacing(if is_category { 1.0 } else { 1.5 }))
-            .when(!is_category, |row| row.children(leading_icon(&entry)))
+            .children(leading_icon(&entry))
             .child(
                 div()
                     .typography(if is_category {

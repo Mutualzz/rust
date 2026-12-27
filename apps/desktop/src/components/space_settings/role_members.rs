@@ -434,6 +434,7 @@ impl SpaceSettingsModal {
                 .py(theme_spacing(2.0))
                 .child(list_skeleton(
                     "space-role-members-skeleton",
+                    mutualzz_i18n::t("chat:loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         leading: ListRowSkeletonLeading::Avatar,

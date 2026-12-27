@@ -1,4 +1,3 @@
-pub mod bridge_channel_list;
 pub mod dm_call_view;
 pub mod dm_channel_create;
 pub mod dm_channel_header;
@@ -9,6 +8,7 @@ pub mod dm_group_member_list;
 pub mod group_dm_add_recipient;
 pub mod group_dm_edit;
 pub mod recipient_row;
+pub mod unread_dm_rail_item;
 
 use std::collections::HashMap;
 

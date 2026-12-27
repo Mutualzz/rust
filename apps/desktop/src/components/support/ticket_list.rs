@@ -28,6 +28,7 @@ pub struct TicketListProps {
 
 pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
     let empty = !props.loading && props.rows.is_empty();
+    let skeleton_label = props.loading_label.clone();
     let load_more = props.on_load_more.map(|on_load_more| {
         div()
             .flex()
@@ -66,6 +67,7 @@ pub fn ticket_list(props: TicketListProps, cx: &App) -> AnyElement {
         .when(props.loading, |list| {
             list.child(list_skeleton(
                 "ticket-list-skeleton",
+                skeleton_label,
                 SKELETON_COUNT,
                 ListRowSkeletonProps {
                     leading: ListRowSkeletonLeading::Icon,

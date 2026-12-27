@@ -37,7 +37,7 @@ pub const USER_SEARCH_DEBOUNCE_MS: u64 = 400;
 pub const ANY_FLAG: &str = "any";
 pub const UNVERIFIED_FLAG: &str = "Unverified";
 
-pub const USER_FLAGS: [(&str, u32); 15] = [
+pub const USER_FLAGS: [(&str, u32); 14] = [
     ("Staff", 0),
     ("Verified", 1),
     ("System", 2),
@@ -52,7 +52,6 @@ pub const USER_FLAGS: [(&str, u32); 15] = [
     ("CommunityHelper", 42),
     ("Artist", 43),
     ("Creator", 44),
-    ("AgeConfirmed18Plus", 60),
 ];
 
 fn user_flag_bit(name: &str) -> Option<u32> {
@@ -78,7 +77,7 @@ pub fn resolve_staff_page(user: &User, page: StaffPage) -> Option<StaffPage> {
     if !is_staff(user) {
         return None;
     }
-    if page == StaffPage::Changelogs && !is_developer(user) {
+    if matches!(page, StaffPage::Changelogs | StaffPage::Status) && !is_developer(user) {
         return Some(StaffPage::Home);
     }
     Some(page)
@@ -177,7 +176,7 @@ mod tests {
         let options = search_flag_options();
         assert_eq!(options.first(), Some(&"Unverified"));
         assert_eq!(options.get(1), Some(&"Staff"));
-        assert_eq!(options.last(), Some(&"AgeConfirmed18Plus"));
+        assert_eq!(options.last(), Some(&"Creator"));
         assert_eq!(options.len(), USER_FLAGS.len() + 1);
     }
 

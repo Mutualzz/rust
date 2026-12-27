@@ -769,7 +769,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bench_metrics"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1370,7 +1370,7 @@ dependencies = [
 [[package]]
 name = "collections"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "gpui_util",
  "indexmap",
@@ -2057,7 +2057,7 @@ dependencies = [
 [[package]]
 name = "derive_refineable"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3138,7 +3138,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3219,7 +3219,7 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3258,7 +3258,7 @@ dependencies = [
 [[package]]
 name = "gpui_ios"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -3279,7 +3279,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3323,7 +3323,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3364,7 +3364,7 @@ dependencies = [
 [[package]]
 name = "gpui_macros"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3375,7 +3375,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -3390,7 +3390,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "schemars",
  "serde",
@@ -3400,7 +3400,7 @@ dependencies = [
 [[package]]
 name = "gpui_tokio"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "gpui",
@@ -3411,7 +3411,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "log",
@@ -3421,7 +3421,7 @@ dependencies = [
 [[package]]
 name = "gpui_web"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -3450,7 +3450,7 @@ dependencies = [
 [[package]]
 name = "gpui_wgpu"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3479,7 +3479,7 @@ dependencies = [
 [[package]]
 name = "gpui_windows"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3893,7 +3893,7 @@ dependencies = [
 [[package]]
 name = "http_client"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3911,7 +3911,7 @@ dependencies = [
 [[package]]
 name = "http_client_tls"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "log",
  "rustls",
@@ -4495,6 +4495,185 @@ dependencies = [
  "cfg-if 1.0.5",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "jxl-bitstream"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b480e752277e29eb4054f69546887a9b84656fe78c08f54ba5850ced98a378fe"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "jxl-coding"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd972bcd125e776f1eb241ac50e39f956095a1c2770c64736c968f8946bd9a3c"
+dependencies = [
+ "jxl-bitstream",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-color"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f316b1358c1711755b3ee8e8cb5c4a1dad12e796233088a7a513440782de80b2"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-frame"
+version = "0.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d967c6fd669c7c01060b5022d8835fa82fd46b06ffc98b549f17600a097c2b3"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-grid"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01671307879a033bfa52e6e8784b941aca770b3f3a7d33830b455b6844f793fb"
+dependencies = [
+ "tracing",
+]
+
+[[package]]
+name = "jxl-image"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5f752d62577c702a94dbbce4045caf08cb58639e8a4d56464b40ecf33ffe565"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-grid",
+ "jxl-oxide-common",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-jbr"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e35d032bcec660647828527ff42c6f5776d2fd44b8357f9f6d9ac6dc07218e46"
+dependencies = [
+ "brotli-decompressor",
+ "jxl-bitstream",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-modular"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a2f045b24c738dd91d482be385512b512721ae08a671bd4b27bf1c47f215235"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-oxide"
+version = "0.12.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d36c662923f47586880211f3bc7c0d83fb3a9b410d278c7bde93450748abeef3"
+dependencies = [
+ "brotli-decompressor",
+ "jxl-bitstream",
+ "jxl-color",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-jbr",
+ "jxl-oxide-common",
+ "jxl-render",
+ "jxl-threadpool",
+ "moxcms",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-oxide-common"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b62394c5021b3a9e7e0dbb2d639d555d019090c9946c39f6d3b09d390db4157b"
+dependencies = [
+ "jxl-bitstream",
+]
+
+[[package]]
+name = "jxl-render"
+version = "0.12.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d34386bfdb6a19b5a30cc9beb4d475d537422c31ae8c39bb69640fcce3fcaf19"
+dependencies = [
+ "bytemuck",
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-color",
+ "jxl-frame",
+ "jxl-grid",
+ "jxl-image",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "jxl-vardct",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-threadpool"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25f15eb830aa77a7f21148d72e153562a26bfe570139bd4922eab1908dd499d3"
+dependencies = [
+ "rayon",
+ "rayon-core",
+ "tracing",
+]
+
+[[package]]
+name = "jxl-vardct"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ce72a18c6d3a47172ab6c479be2bdb56f22066b5d7092663f03b4490820b4511"
+dependencies = [
+ "jxl-bitstream",
+ "jxl-coding",
+ "jxl-grid",
+ "jxl-modular",
+ "jxl-oxide-common",
+ "jxl-threadpool",
+ "tracing",
 ]
 
 [[package]]
@@ -5182,7 +5361,9 @@ dependencies = [
  "fancy-regex",
  "flate2",
  "futures-util",
+ "iana-time-zone",
  "image",
+ "jxl-oxide",
  "markdown-it",
  "mime_guess",
  "mutualzz-i18n",
@@ -7412,7 +7593,7 @@ dependencies = [
 [[package]]
 name = "refineable"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "derive_refineable",
 ]
@@ -7539,7 +7720,7 @@ dependencies = [
 [[package]]
 name = "reqwest_client"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "anyhow",
  "bytes",
@@ -7874,7 +8055,7 @@ dependencies = [
 [[package]]
 name = "scheduler"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "async-task",
  "backtrace",
@@ -8497,7 +8678,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sum_tree"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "heapless",
  "rayon",
@@ -11784,7 +11965,7 @@ dependencies = [
 [[package]]
 name = "ztracing"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 dependencies = [
  "tracing",
  "ztracing_macro",
@@ -11793,7 +11974,7 @@ dependencies = [
 [[package]]
 name = "ztracing_macro"
 version = "0.1.0"
-source = "git+https://github.com/Mutualzz/zed?rev=827b8a385c74fdc39c9221b2b19a04ac6f4378c3#827b8a385c74fdc39c9221b2b19a04ac6f4378c3"
+source = "git+https://github.com/Mutualzz/zed?rev=92dfc6d58e81459750afc17c797062265532df10#92dfc6d58e81459750afc17c797062265532df10"
 
 [[package]]
 name = "zune-core"

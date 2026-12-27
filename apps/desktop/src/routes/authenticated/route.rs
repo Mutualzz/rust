@@ -1,6 +1,8 @@
 mod changelog;
 mod channel_drag;
+mod channel_follows;
 mod channel_menu;
+mod channels_roles;
 mod cosmetic_creator;
 mod explore;
 mod feed;
@@ -23,14 +25,19 @@ mod settings;
 mod shortcuts;
 mod soundboard;
 mod space_drag;
+mod space_events;
+mod space_guide;
 mod space_menu;
+mod space_onboarding;
 mod space_settings;
 mod staff_panel;
 mod status;
+mod status_page;
 mod support_panel;
 mod theme_creator;
 mod threads;
 mod threads_popover;
+mod tour;
 mod user_menu;
 mod voice;
 mod voice_member_drag;
@@ -43,6 +50,7 @@ pub use inbox::open_inbox;
 pub use message_search::SearchSelect;
 pub use pins::{ensure_channel_pins, invalidate_channel_pins};
 pub use soundboard::{merge_soundboard_sounds, with_sound_bytes};
+pub use space_events::open_space_events;
 pub use space_menu::{
     SpaceMenuAnchor, custom_emoji_context, open_context_entries, open_group_dm_add_recipient,
     open_group_dm_menu, open_space_create, open_space_invite, open_space_menu,
@@ -82,7 +90,7 @@ use mutualzz_client::{
     ClientState, ConnectionStatus, FriendRequestError, GatewayCommand, GatewayEvent, MemberListRow,
     MessageEvent, MessageNotification, ModeKey, RestClient, run_gateway,
 };
-use mutualzz_protocol::{ChannelType, Relationship, User};
+use mutualzz_protocol::{Channel, ChannelType, Relationship, User};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, HorizontalAlign, PaperProps, PaperVariant};
 use mutualzz_ui_core::{
     SurfaceRole, UiDensityScale, Variant, WallpaperSurfaceRole, apply_ui_density, theme_spacing,
@@ -92,8 +100,11 @@ use super::friends::friends_page;
 use crate::components::button;
 use crate::components::channel::channel_list::ChannelList;
 use crate::components::channel::channel_list_item::{ChannelListEntry, ChannelListItemHandlers};
-use crate::components::dm_channel::dm_channel_item::{DmAvatar, DmChannelEntry, DmPreview};
+use crate::components::dm_channel::dm_channel_item::{
+    DmAvatar, DmChannelEntry, DmClickHandler, DmPreview,
+};
 use crate::components::dm_channel::dm_channel_list::dm_channel_list;
+use crate::components::dm_channel::unread_dm_rail_item::{UnreadDmRailEntry, unread_dm_rail_item};
 use crate::components::dm_channel::{DmViewData, GROUP_DM_MAX_RECIPIENTS};
 use crate::components::friends::{FriendAction, FriendEntry, FriendsData, RelationshipLookup};
 use crate::components::logo;
@@ -131,7 +142,7 @@ use crate::stores::game_store::{GameStore, PlayedUpdate};
 use crate::stores::navigation_store::NavigationStore;
 use crate::stores::recent_emoji_store::RecentEmojiStore;
 use crate::stores::sound_store::{self, AppSound};
-use crate::stores::space_store::{SpaceSidebarTab, SpaceStore};
+use crate::stores::space_store::SpaceStore;
 use crate::utils::idle::{
     AutoIdle, IDLE_POLL_INTERVAL, IdleState, IdleTransition, system_idle_state,
 };
@@ -172,6 +183,12 @@ const POPOUT_OFFSET: f32 = 10.0;
 const POPOUT_PRIORITY: usize = 4;
 const POPOUT_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 const POPOUT_REOPEN_GUARD: std::time::Duration = std::time::Duration::from_millis(200);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PopoutSlot {
+    Overlay,
+    Inline,
+}
 
 struct ProfilePopoutState {
     user: User,
@@ -274,6 +291,7 @@ pub struct ChatView {
     changelog_in_flight: bool,
     profile_nudge_pending: bool,
     profile_nudge_open: bool,
+    active_tour: Option<tour::ActiveTour>,
     shown_changelog_ids: std::collections::HashSet<String>,
     _keystroke_interceptor: gpui::Subscription,
     pub(crate) pins_trigger_bounds: crate::components::trigger_bounds::TriggerBounds,
@@ -292,6 +310,7 @@ pub struct ChatView {
     member_modal: Option<user_menu::MemberModal>,
     space_moderated: Option<mutualzz_client::voice::SpaceModeration>,
     user_menu_role_overrides: HashMap<String, bool>,
+    viewer_can_dm: HashMap<String, bool>,
     user_report_modal: Option<(
         Entity<crate::components::modals::report_content_modal::ReportContentModal>,
         gpui::Subscription,
@@ -332,8 +351,26 @@ pub struct ChatView {
     _presence_tasks: Vec<Task<()>>,
     member_sweep_task: Option<Task<()>>,
     selected_channel_id: Option<String>,
+    channel_covered: bool,
     selected_bridge_id: Option<String>,
     me_bridges_index: bool,
+    browse_space_id: Option<String>,
+    inline_profile: Option<ProfilePopoutState>,
+    guide_rules_modal: Option<(
+        Entity<crate::components::space_rules::space_rules_modal::SpaceRulesModal>,
+        Subscription,
+    )>,
+    space_page_scroll: gpui::ScrollHandle,
+    channels_roles_tab: channels_roles::ChannelsRolesTab,
+    channels_roles_save: channels_roles::ChannelsRolesSave,
+    guide_space_id: Option<String>,
+    onboarding_flows: HashMap<
+        String,
+        (
+            Entity<crate::components::space_onboarding::space_onboarding_flow::SpaceOnboardingFlow>,
+            Subscription,
+        ),
+    >,
     bridge_pane: Option<Entity<crate::components::views::bridge_chat_view::BridgeChatView>>,
     applied_theme_key: Option<AppliedThemeKey>,
     message_pane: Option<Entity<MessagePane>>,
@@ -356,6 +393,15 @@ pub struct ChatView {
         Entity<crate::components::thread::thread_members_modal::ThreadMembersModal>,
         gpui::Subscription,
     )>,
+    space_events_modal: Option<(
+        Entity<crate::components::space_events::space_events_modal::SpaceEventsModal>,
+        gpui::Subscription,
+    )>,
+    space_event_editor: Option<(
+        Entity<crate::components::space_events::space_event_editor_modal::SpaceEventEditorModal>,
+        gpui::Subscription,
+    )>,
+    space_event_cancel: Option<mutualzz_client::space_events::SpaceEvent>,
     pub(crate) voice_chat_open: bool,
     toast_host: Entity<ToastHost>,
     pub(crate) nsfw_confirm: Option<bool>,
@@ -367,11 +413,17 @@ pub struct ChatView {
     space_sortable: crate::components::sortable::SortableList,
     space_drag_released: bool,
     onboarding_active: bool,
+    onboarding_preview_flow: Option<(
+        u64,
+        Entity<crate::components::space_onboarding::space_onboarding_flow::SpaceOnboardingFlow>,
+        Subscription,
+    )>,
     onboarding_view: Option<(
         Entity<crate::components::onboarding::OnboardingView>,
         Subscription,
     )>,
     staff_panel: Option<Entity<super::staff::StaffPanel>>,
+    status_page: Option<Entity<crate::components::status::status_page::StatusPage>>,
     support_panel: Option<Entity<super::support::SupportPanel>>,
     profile_preview: bool,
     profile_preview_requested: bool,
@@ -389,7 +441,6 @@ pub struct ChatView {
     auto_idle: AutoIdle,
     _notification_click_task: Task<()>,
     _idle_task: Task<()>,
-    _bridge_list_task: Task<()>,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -468,23 +519,7 @@ impl ChatView {
                 }
             }
         });
-        let bridge_rest = rest.clone();
-        crate::stores::bridge_queries::ensure_bridges(&bridge_rest, cx);
-        let bridge_list_task = cx.spawn(async move |chat, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(crate::stores::bridge_queries::BRIDGE_LIST_REFETCH_INTERVAL)
-                    .await;
-                let synced = chat.update(cx, |_chat, cx| {
-                    if !crate::main_process::windows::is_main_window_hidden(cx) {
-                        crate::stores::bridge_queries::ensure_bridges(&bridge_rest, cx)
-                    }
-                });
-                if synced.is_err() {
-                    break;
-                }
-            }
-        });
+        crate::stores::bridge_queries::ensure_bridges(&rest, cx);
         let idle_task = cx.spawn(async move |chat, cx| {
             loop {
                 cx.background_executor().timer(IDLE_POLL_INTERVAL).await;
@@ -587,7 +622,14 @@ impl ChatView {
                                     flag("deleted"),
                                 );
                                 cx.update(|cx| {
+                                    crate::stores::bridge_queries::apply_dispatch(name, data, cx);
                                     crate::stores::query_client::refetch(&bridge_key, cx);
+                                    if !bans && !members && !inventories && !deleted {
+                                        crate::stores::query_client::refetch(
+                                            &crate::stores::bridge_queries::bridge_key(&bridge_id),
+                                            cx,
+                                        );
+                                    }
                                     if bans {
                                         crate::stores::query_client::invalidate(
                                             &["space", &space_id, "bridge", "bans"],
@@ -783,6 +825,29 @@ impl ChatView {
                                 }
                             });
                         }
+                        if crate::stores::space_event_queries::is_dispatch(name) {
+                            let event_state = event_state.clone();
+                            cx.update(|cx| {
+                                let my_id = event_state
+                                    .read(cx)
+                                    .current_user
+                                    .as_ref()
+                                    .map(|user| user.id.clone());
+                                if let Err(error) =
+                                    crate::stores::space_event_queries::apply_dispatch(
+                                        name,
+                                        data,
+                                        my_id.as_deref(),
+                                        cx,
+                                    )
+                                {
+                                    eprintln!("failed to apply {name}: {error:#}");
+                                }
+                            });
+                        }
+                        cx.update(|cx| {
+                            crate::stores::bridge_queries::refetch_after_dispatch(name, cx)
+                        });
                         if mutualzz_client::bridges::is_bridge_dispatch(name) {
                             cx.update(|cx| {
                                 crate::stores::bridge_queries::apply_dispatch(name, data, cx)
@@ -970,6 +1035,7 @@ impl ChatView {
             rest,
             connection_status: ConnectionStatus::Connecting,
             selected_section: Section::DirectMessages,
+            channel_covered: false,
             avatar_method: None,
             avatar_removing: false,
             profile_username: None,
@@ -999,6 +1065,14 @@ impl ChatView {
             selected_channel_id: None,
             selected_bridge_id: None,
             me_bridges_index: false,
+            browse_space_id: None,
+            inline_profile: None,
+            guide_rules_modal: None,
+            space_page_scroll: gpui::ScrollHandle::new(),
+            channels_roles_tab: channels_roles::ChannelsRolesTab::Customize,
+            channels_roles_save: channels_roles::ChannelsRolesSave::default(),
+            guide_space_id: None,
+            onboarding_flows: HashMap::new(),
             bridge_pane: None,
             applied_theme_key: None,
             message_pane: None,
@@ -1009,6 +1083,9 @@ impl ChatView {
             thread_settings: None,
             thread_add_members: None,
             thread_members: None,
+            space_events_modal: None,
+            space_event_editor: None,
+            space_event_cancel: None,
             voice_chat_open: false,
             toast_host,
             nsfw_confirm: None,
@@ -1050,6 +1127,7 @@ impl ChatView {
             changelog_in_flight: false,
             profile_nudge_pending: false,
             profile_nudge_open: false,
+            active_tour: None,
             shown_changelog_ids: std::collections::HashSet::new(),
             _keystroke_interceptor: keystroke_interceptor,
             pins_trigger_bounds: crate::components::trigger_bounds::trigger_bounds(),
@@ -1070,6 +1148,7 @@ impl ChatView {
             member_modal: None,
             space_moderated: None,
             user_menu_role_overrides: HashMap::new(),
+            viewer_can_dm: HashMap::new(),
             channel_sortable: channel_drag::channel_sortable(),
             channel_drag_released: false,
             channel_row_bounds: Rc::default(),
@@ -1078,8 +1157,10 @@ impl ChatView {
             space_sortable: space_drag::space_sortable(),
             space_drag_released: false,
             onboarding_active: false,
+            onboarding_preview_flow: None,
             onboarding_view: None,
             staff_panel: None,
+            status_page: None,
             support_panel: None,
             profile_preview: false,
             profile_preview_requested: false,
@@ -1097,7 +1178,6 @@ impl ChatView {
             auto_idle: AutoIdle::default(),
             _notification_click_task: notification_click_task,
             _idle_task: idle_task,
-            _bridge_list_task: bridge_list_task,
         }
     }
 
@@ -1135,16 +1215,55 @@ impl ChatView {
         cx.emit(ChatEvent::LoggedOut);
     }
 
-    fn channel_list_bridges(
+    fn channel_list_nav(
         &self,
         space_id: &str,
         cx: &mut Context<Self>,
-    ) -> crate::components::channel::channel_list::ChannelListBridges {
-        use crate::components::dm_channel::bridge_channel_list::{
-            BridgeChannelEntry, BridgeChannelList,
+    ) -> crate::components::channel::channel_list::ChannelListNav {
+        use crate::components::channel::channel_list::{
+            BridgeChannelEntry, ChannelListNav, EventsNavEntry, GuideNavEntry,
+        };
+        let active_guide =
+            crate::stores::space_guide_queries::active_space_guide(&self.rest, space_id, cx);
+        let guide_chat = cx.weak_entity();
+        let guide_space_id = space_id.to_owned();
+        let guide = active_guide.guide.as_ref().map(|guide| GuideNavEntry {
+            progress: mutualzz_client::space_guide::space_guide_progress(
+                guide,
+                self.state.read(cx).guide_rules_todo(space_id),
+            ),
+            active: self.guide_space_id.as_deref() == Some(space_id),
+            on_open: Rc::new(move |window, cx| {
+                let route = AppRoute::SpaceGuide(guide_space_id.clone());
+                let _ = guide_chat.update(cx, |chat, cx| chat.navigate(route, window, cx));
+            }),
+        });
+        crate::stores::space_event_queries::ensure_space_events(&self.rest, space_id, cx);
+        let (event_count, event_live) = {
+            let events =
+                crate::stores::space_event_queries::space_events(space_id, cx).unwrap_or_default();
+            let visible =
+                mutualzz_client::space_events::visible_events(self.state.read(cx), &events);
+            (
+                visible.len(),
+                visible.iter().any(mutualzz_client::space_events::is_live),
+            )
+        };
+        let events_chat = cx.weak_entity();
+        let events_space_id = space_id.to_owned();
+        let events = EventsNavEntry {
+            count: event_count,
+            live: event_live,
+            active: self.space_events_open_for(space_id, cx),
+            on_open: Rc::new(move |window, cx| {
+                let space_id = events_space_id.clone();
+                let _ = events_chat.update(cx, |chat, cx| {
+                    chat.show_space_events(space_id, None, window, cx)
+                });
+            }),
         };
         let state = self.state.read(cx);
-        let entries: Vec<BridgeChannelEntry> = crate::stores::bridge_queries::bridges(cx)
+        let bridges: Vec<BridgeChannelEntry> = crate::stores::bridge_queries::bridges(cx)
             .iter()
             .filter(|bridge| bridge.space_id == space_id)
             .map(|bridge| BridgeChannelEntry {
@@ -1163,63 +1282,36 @@ impl ChatView {
                 is_member: bridge.role == Some(mutualzz_client::bridges::BridgeRole::Member),
             })
             .collect();
-        let sidebar_tab = if self.selected_bridge_id.is_some() {
-            SpaceSidebarTab::Bridges
-        } else {
-            cx.global::<SpaceStore>().sidebar_tab(space_id)
-        };
-        let can_manage = mutualzz_client::permissions::has_permission(
-            state.own_space_permissions(space_id),
-            mutualzz_client::permissions::PERMISSION_MANAGE_SPACE,
-        );
-        let unread = state.bridge_chat.has_unread_for_space(space_id);
-        let tab_chat = cx.weak_entity();
-        let tab_space_id = space_id.to_owned();
+        let browse_chat = cx.weak_entity();
+        let browse_space_id = space_id.to_owned();
         let open_chat = cx.weak_entity();
         let open_space_id = space_id.to_owned();
-        let settings_space_id = space_id.to_owned();
-        crate::components::channel::channel_list::ChannelListBridges {
-            sidebar_tab,
-            unread,
-            on_select_tab: Rc::new(move |tab, window, cx| {
-                let _ = tab_chat.update(cx, |chat, cx| {
-                    chat.select_sidebar_tab(&tab_space_id, tab, window, cx)
-                });
+        ChannelListNav {
+            loading: active_guide.loading,
+            guide,
+            events,
+            browse_active: self.browse_space_id.as_deref() == Some(space_id),
+            customizable: mutualzz_client::space_onboarding::is_customizable(
+                crate::stores::query_client::data::<
+                    mutualzz_client::space_onboarding::SpaceOnboarding,
+                >(
+                    &mutualzz_client::space_onboarding::onboarding_query_key(space_id),
+                    cx,
+                ),
+            ),
+            on_browse: Rc::new(move |window, cx| {
+                let route = AppRoute::SpaceBrowse(browse_space_id.clone());
+                let _ = browse_chat.update(cx, |chat, cx| chat.navigate(route, window, cx));
             }),
-            list: BridgeChannelList {
-                entries,
-                can_manage,
-                on_open: Rc::new(move |bridge_id, window, cx| {
-                    let route = AppRoute::SpaceBridge {
-                        space_id: open_space_id.clone(),
-                        bridge_id: bridge_id.to_owned(),
-                    };
-                    let _ = open_chat.update(cx, |chat, cx| chat.navigate(route, window, cx));
-                }),
-                on_open_settings: Rc::new(move |window, cx| {
-                    space_settings::open_space_settings(
-                        settings_space_id.clone(),
-                        Some("minecraft-bridge".to_owned()),
-                        window,
-                        cx,
-                    );
-                }),
-            },
+            bridges,
+            on_open_bridge: Rc::new(move |bridge_id, window, cx| {
+                let route = AppRoute::SpaceBridge {
+                    space_id: open_space_id.clone(),
+                    bridge_id: bridge_id.to_owned(),
+                };
+                let _ = open_chat.update(cx, |chat, cx| chat.navigate(route, window, cx));
+            }),
         }
-    }
-
-    fn select_sidebar_tab(
-        &mut self,
-        space_id: &str,
-        tab: SpaceSidebarTab,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.update_global::<SpaceStore, _>(|store, _cx| store.set_sidebar_tab(space_id, tab));
-        if tab == SpaceSidebarTab::Channels && self.selected_bridge_id.is_some() {
-            self.navigate(AppRoute::SpaceHome(space_id.to_owned()), window, cx);
-        }
-        cx.notify();
     }
 
     fn set_section(&mut self, section: Section) {
@@ -1307,6 +1399,42 @@ impl ChatView {
             .collect();
         let space = state.spaces.iter().find(|space| &space.id == space_id);
         let owner_id = space.and_then(|space| space.owner_id.clone());
+        let viewer_id = state.current_user.as_ref().map(|user| user.id.clone());
+        let viewer_can_moderate = mutualzz_client::permissions::has_permission(
+            state.own_space_permissions(space_id),
+            mutualzz_client::permissions::PERMISSION_MODERATE_MEMBERS,
+        );
+        let viewer_sees_pending_rules = mutualzz_client::permissions::can_see_pending_rules(
+            state.own_space_permissions(space_id),
+        );
+        let pending_rules = space
+            .filter(|_space| viewer_sees_pending_rules)
+            .map(|space| {
+                window
+                    .rows
+                    .iter()
+                    .flatten()
+                    .filter_map(|row| match row {
+                        MemberListRow::Member(member) => {
+                            let role_ids: Vec<String> = member
+                                .roles
+                                .iter()
+                                .flatten()
+                                .map(|member_role| member_role.role_id.clone())
+                                .collect();
+                            mutualzz_client::permissions::member_has_pending_rules(
+                                space,
+                                &member.user_id,
+                                &role_ids,
+                                member.flags,
+                            )
+                            .then(|| member.user_id.clone())
+                        }
+                        MemberListRow::Group(_) => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let member_roles = space
             .map(|space| {
                 window
@@ -1377,8 +1505,11 @@ impl ChatView {
             key: format!("{space_id}:{channel_id}"),
             window,
             owner_id,
+            viewer_id,
+            viewer_can_moderate,
             statuses,
             member_roles,
+            pending_rules,
             summaries,
             typing,
             on_open_profile: None,
@@ -1843,6 +1974,7 @@ impl Render for ChatView {
         self.guard_removed_selection(window, cx);
         self.sync_thread_panel(cx);
         self.sync_onboarding(window, cx);
+        self.sync_tour(cx);
         self.apply_app_theme(cx);
         crate::main_process::global_shortcuts::sync(cx);
         self.sync_call_sounds(cx);
@@ -1896,16 +2028,37 @@ impl Render for ChatView {
         let rail_on_dms = on_dms && !feed_active;
         let weak_chat = cx.weak_entity();
         let select_dms_chat = weak_chat.clone();
+        let open_dm_chat = weak_chat.clone();
+        let open_dm: DmClickHandler = Rc::new(move |channel_id, window, cx| {
+            let _ = open_dm_chat.update(cx, |chat, cx| {
+                chat.open_channel_by_id(channel_id, window, cx);
+            });
+        });
+        let unread_dms = state
+            .rail_direct_message_channels(self.visible_channel_id())
+            .into_iter()
+            .map(|channel| {
+                let recipients = dm_recipients(channel, state);
+                let (title, avatar) = dm_title_and_avatar(channel, &recipients, state, &self.rest);
+                unread_dm_rail_item(
+                    UnreadDmRailEntry {
+                        id: channel.id.clone(),
+                        title,
+                        avatar,
+                        mention_count: state.channel_unread(channel).display_mention_count,
+                    },
+                    &self.rest,
+                    open_dm.clone(),
+                    cx,
+                )
+            })
+            .collect();
         let select_space_chat = weak_chat.clone();
         let select_explore_chat = weak_chat;
         let server_rail = SpacesSidebar {
             on_dms: rail_on_dms,
             show_unread_dms_pill: !rail_on_dms && state.unread_direct_message_count() > 0,
-            dm_mention_count: if rail_on_dms {
-                0
-            } else {
-                state.direct_message_mention_count()
-            },
+            unread_dms,
             spaces: state
                 .positioned_spaces()
                 .into_iter()
@@ -1914,10 +2067,7 @@ impl Render for ChatView {
                     name: space.name.clone(),
                     icon_url: self.rest.space_icon_url(space),
                     selected: !feed_active && matches!(&self.selected_section, Section::Space(selected) if *selected == space.id),
-                    unread: state
-                        .channels_in_space(&space.id)
-                        .into_iter()
-                        .any(|channel| state.channel_is_unread(channel))
+                    unread: state.space_has_unread(&space.id)
                         || state.bridge_chat.has_unread_for_space(&space.id),
                 })
                 .collect(),
@@ -1967,7 +2117,11 @@ impl Render for ChatView {
                     state.known_space_members(space_id)
                 };
                 let entries = state
-                    .flattened_space_channels(space_id, &collapsed)
+                    .channel_list_channels(
+                        space_id,
+                        &collapsed,
+                        self.selected_channel_id.as_deref(),
+                    )
                     .into_iter()
                     .map(|channel| ChannelListEntry {
                         voice_members: if channel.channel_type == ChannelType::Voice {
@@ -1994,8 +2148,9 @@ impl Render for ChatView {
                         name: channel.name.clone().unwrap_or_default(),
                         channel_type: channel.channel_type,
                         has_parent: channel.parent_id.is_some(),
-                        icon_url: self.rest.channel_icon_url(channel),
-                        rounded_icon: channel.has_rounded_icon(),
+                        custom_icon: crate::components::channel::channel_icon::channel_custom_icon(
+                            channel, state, &self.rest,
+                        ),
                         is_unread: state.channel_is_unread(channel),
                         mention_count: state.channel_unread(channel).display_mention_count,
                         notification_muted: state.channel_notification_muted(&channel.id),
@@ -2035,7 +2190,7 @@ impl Render for ChatView {
                 let join_space_id = space_id.clone();
                 let voice_chat = cx.weak_entity();
                 let thread_chat = cx.weak_entity();
-                let bridges = self.channel_list_bridges(space_id, cx);
+                let nav = self.channel_list_nav(space_id, cx);
                 let voice_drag = self.channel_list_voice_drag(&entries, cx);
                 ChannelList {
                     space_id: space_id.clone(),
@@ -2095,53 +2250,20 @@ impl Render for ChatView {
                         on_open_profile: Some(profile_popout_opener(cx.weak_entity())),
                         drag: Some(voice_drag),
                     }),
-                    bridges: Some(bridges),
+                    nav: Some(nav),
                 }
                 .into_any_element()
             }
             Section::DirectMessages => {
-                let current_user_id = state.current_user.as_ref().map(|user| user.id.clone());
                 let entries = state
                     .direct_message_channels()
                     .into_iter()
                     .map(|channel| {
-                        let recipients: Vec<User> = channel
-                            .recipients
-                            .iter()
-                            .flatten()
-                            .filter(|user| Some(&user.id) != current_user_id.as_ref())
-                            .cloned()
-                            .collect();
+                        let recipients = dm_recipients(channel, state);
                         let is_direct = channel.channel_type == ChannelType::Dm;
                         let recipient = recipients.first().cloned();
-                        let title = if is_direct {
-                            recipient
-                                .as_ref()
-                                .map(|user| user.display_name().to_owned())
-                                .unwrap_or_else(|| t("chat:deletedUser").to_owned())
-                        } else if let Some(name) = channel.name.clone() {
-                            name
-                        } else {
-                            group_dm_title(&recipients)
-                        };
-                        let avatar = if is_direct {
-                            DmAvatar::Direct {
-                                status: recipient
-                                    .as_ref()
-                                    .map(|user| state.presence_status_for_user(&user.id).to_owned())
-                                    .unwrap_or_else(|| "offline".to_owned()),
-                                recipient: recipient.clone().map(Box::new),
-                            }
-                        } else if let Some(url) = self.rest.channel_icon_url(channel) {
-                            DmAvatar::GroupIcon {
-                                url,
-                                rounded: channel.has_rounded_icon(),
-                            }
-                        } else {
-                            DmAvatar::Group {
-                                recipients: recipients.clone(),
-                            }
-                        };
+                        let (title, avatar) =
+                            dm_title_and_avatar(channel, &recipients, state, &self.rest);
                         let self_id = state.current_user.as_ref().map(|user| user.id.as_str());
                         let preview = if self_id.is_some_and(|self_id| {
                             state.calls.is_ringing_for_me(&channel.id, self_id)
@@ -2319,6 +2441,15 @@ impl Render for ChatView {
             .flatten()
             .map(|kind| self.nsfw_locked_element(kind, cx));
         let space_locked_down = !feed_active && self.lockdown_space(cx).is_some();
+        let onboarding_flow = if feed_active {
+            None
+        } else {
+            self.space_onboarding_flow(window, cx)
+        };
+        let onboarding_active = onboarding_flow.is_some();
+        if !onboarding_active && !feed_active {
+            self.track_guide_channel_view(cx);
+        }
         let resize_bar = {
             use crate::components::panel_resize_bar::{
                 PanelResizeBarProps, ResizeEdge, panel_resize_bar,
@@ -2369,7 +2500,9 @@ impl Render for ChatView {
         .flex_col()
         .flex_none()
         .h_full()
-        .w(px(channel_list_width))
+        .when(!onboarding_active, |column| {
+            column.w(px(channel_list_width))
+        })
         .child(
             div()
                 .flex()
@@ -2377,20 +2510,22 @@ impl Render for ChatView {
                 .flex_1()
                 .min_h_0()
                 .child(server_rail)
-                .child(
-                    div()
-                        .relative()
-                        .flex()
-                        .flex_row()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .child(channel_list)
-                        .child(resize_bar)
-                        .children(channel_list_lockdown),
-                ),
+                .when(!onboarding_active, |row| {
+                    row.child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_row()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(channel_list)
+                            .child(resize_bar)
+                            .children(channel_list_lockdown),
+                    )
+                }),
         )
-        .children(user_bar);
+        .children(user_bar.filter(|_| !onboarding_active));
 
         let studio_page = self.avatar_method.and_then(|method| {
             let account = self.state.read(cx).current_user.clone()?;
@@ -2426,6 +2561,7 @@ impl Render for ChatView {
             .onboarding_page()
             .or(studio_page)
             .or_else(|| self.staff_panel.clone().map(IntoElement::into_any_element))
+            .or_else(|| self.status_page.clone().map(IntoElement::into_any_element))
             .or_else(|| {
                 self.support_panel
                     .clone()
@@ -2488,7 +2624,10 @@ impl Render for ChatView {
             && feed_content.is_none()
             && !(self.friends_open && self.selected_section == Section::DirectMessages)
             && self.bridge_pane.is_none()
-            && !self.me_bridges_index;
+            && !self.me_bridges_index
+            && self.browse_space_id.is_none()
+            && self.guide_space_id.is_none()
+            && !onboarding_active;
         self.sync_call_stage(page_visible, window, cx);
         let call_player = self.call_player_element(window, cx);
 
@@ -2508,7 +2647,9 @@ impl Render for ChatView {
                         .min_w_0()
                         .h_full()
                         .map(|area| {
-                            if let Some(feed_content) = feed_content {
+                            if let Some(onboarding_flow) = onboarding_flow {
+                                area.child(onboarding_flow)
+                            } else if let Some(feed_content) = feed_content {
                                 area.child(feed_content)
                             } else if self.friends_open
                                 && self.selected_section == Section::DirectMessages
@@ -2535,6 +2676,10 @@ impl Render for ChatView {
                                 area.child(bridge_pane)
                             } else if self.me_bridges_index {
                                 area.child(self.me_bridges_page(cx))
+                            } else if let Some(space_id) = self.browse_space_id.clone() {
+                                area.child(self.browse_channels_page(&space_id, window, cx))
+                            } else if let Some(space_id) = self.guide_space_id.clone() {
+                                area.child(self.space_guide_view(&space_id, window, cx))
                             } else if let Some(nsfw_locked) = nsfw_locked {
                                 area.child(nsfw_locked)
                             } else if let Some(voice_stage) = voice_stage {
@@ -2543,7 +2688,7 @@ impl Render for ChatView {
                                 && matches!(self.selected_section, Section::Space(_))
                             {
                                 area.child(
-                                    crate::components::skeletons::page_skeletons::channel_view_skeleton(cx),
+                                    crate::components::skeletons::page_skeletons::channel_view_skeleton(mutualzz_i18n::t("chat:loadingChannel"), cx),
                                 )
                             } else {
                                 area.children(self.message_pane.clone())
@@ -2568,12 +2713,15 @@ impl Render for ChatView {
             .children(self.role_modals_element(window, cx))
             .children(self.channel_modals_element(window, cx))
             .children(self.thread_modals_element(cx))
+            .children(self.space_event_modals_element(window, cx))
             .children(self.dm_create_element(cx))
             .children(self.pins_popover(window, cx))
             .children(self.threads_popover_element(window, cx))
             .children(self.shortcut_modals_element(window, cx))
             .children(self.changelog_element(window, cx))
             .children(self.profile_nudge_element(window, cx))
+            .children(self.tour_element(window, cx))
+            .child(crate::components::tour::product_tour::tour_targets_sweep())
             .children(profile_popout)
             .children(self.account_menu.clone())
             .children(self.custom_status_modal.clone())
@@ -2764,6 +2912,56 @@ impl Render for ChatView {
             .children(crate::components::font_picker::font_modals::overlay(window, cx))
             .into_any_element()
     }
+}
+
+fn dm_recipients(channel: &Channel, state: &ClientState) -> Vec<User> {
+    let current_user_id = state.current_user.as_ref().map(|user| user.id.as_str());
+    channel
+        .recipients
+        .iter()
+        .flatten()
+        .filter(|user| Some(user.id.as_str()) != current_user_id)
+        .cloned()
+        .collect()
+}
+
+fn dm_title_and_avatar(
+    channel: &Channel,
+    recipients: &[User],
+    state: &ClientState,
+    rest: &RestClient,
+) -> (String, DmAvatar) {
+    if channel.channel_type == ChannelType::Dm {
+        let recipient = recipients.first();
+        let title = recipient
+            .map(|user| user.display_name().to_owned())
+            .unwrap_or_else(|| t("chat:deletedUser").to_owned());
+        let status = recipient
+            .map(|user| state.presence_status_for_user(&user.id).to_owned())
+            .unwrap_or_else(|| "offline".to_owned());
+        return (
+            title,
+            DmAvatar::Direct {
+                recipient: recipient.cloned().map(Box::new),
+                status,
+            },
+        );
+    }
+    let title = channel
+        .name
+        .clone()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| group_dm_title(recipients));
+    let avatar = match rest.channel_icon_url(channel) {
+        Some(url) => DmAvatar::GroupIcon {
+            url,
+            rounded: channel.has_rounded_icon(),
+        },
+        None => DmAvatar::Group {
+            recipients: recipients.to_vec(),
+        },
+    };
+    (title, avatar)
 }
 
 fn group_dm_title(recipients: &[User]) -> String {

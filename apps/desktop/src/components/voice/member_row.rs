@@ -268,6 +268,7 @@ fn member_row_surface(
                     .overflow_hidden()
                     .text_ellipsis()
                     .typography(TypographyLevel::LabelSm)
+                    .name_clip_room(TypographyLevel::LabelSm)
                     .text_color(name_color)
                     .child(name),
             ),

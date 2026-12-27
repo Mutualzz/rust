@@ -92,9 +92,13 @@ pub fn inbox_card_skeleton(index: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub fn inbox_list_skeleton(cx: &App) -> AnyElement {
-    skeleton_group(LIST_COUNT, LIST_SPACING, |index| {
-        inbox_card_skeleton(index, cx)
-    })
+pub fn inbox_list_skeleton(label: impl Into<SharedString>, cx: &App) -> AnyElement {
+    skeleton_group(
+        "inbox-list-skeleton",
+        label,
+        LIST_COUNT,
+        LIST_SPACING,
+        |index| inbox_card_skeleton(index, cx),
+    )
     .into_any_element()
 }

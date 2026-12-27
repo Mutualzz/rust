@@ -7,6 +7,7 @@ use mutualzz_client::RestClient;
 use mutualzz_client::expressions::own_expressions;
 use mutualzz_i18n::{t, t_args, t_count};
 use mutualzz_protocol::{EXPRESSION_TYPE_STICKER, Expression};
+use mutualzz_ui::FocusOnMouseDown;
 use mutualzz_ui::{
     ActiveTheme, IconButton, IconButtonProps, InputState, StyledTypography, surface,
 };
@@ -479,6 +480,7 @@ impl Render for StickerPicker {
                                 .rounded(px(SEARCH_RADIUS)),
                             theme.colors.surface.resolve().into(),
                         )
+                        .focus_on_mouse_down(self.search_input.read(cx).focus_handle(cx))
                         .child(
                             Icon::new(IconName::MagnifyingGlass)
                                 .size(px(SEARCH_ICON_SIZE))

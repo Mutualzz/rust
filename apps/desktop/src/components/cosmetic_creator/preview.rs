@@ -194,6 +194,8 @@ impl CosmeticCreatorPage {
             .as_ref()
             .and_then(crate::contexts::profile_theme::build_profile_theme);
         let props = PopoutProps {
+            on_edit_part: None,
+            view_as: None,
             cosmetic_overrides: overrides,
             member_cosmetics: you.member_cosmetics.clone(),
             user: &you.user,

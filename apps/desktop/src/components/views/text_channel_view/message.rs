@@ -1,6 +1,21 @@
 use super::*;
+use crate::components::channel::channel_name::{ChannelNameInTextLook, channel_name_in_text};
 use crate::components::user::user_display_name::{UserDisplayNameProps, user_display_name};
+use mutualzz_client::automod::{
+    AUTOMOD_TIMEOUT_OPTIONS, SPAM_CHECK_KEYS, TRIGGER_SPAM, automod_alert_of,
+    is_automod_alert_message, is_automod_notice,
+};
+use mutualzz_client::system_channel::{
+    SUPPRESS_JOIN_NOTIFICATION_REPLIES, has_system_channel_flag, is_member_join_message,
+    member_join_line_key,
+};
 use mutualzz_i18n::{t, t_args};
+use mutualzz_ui::{Button, ButtonProps};
+use mutualzz_ui_core::Variant;
+
+const AUTOMOD_CARD_RADIUS: f32 = 8.0;
+const AUTOMOD_CARD_MAX_WIDTH: f32 = 520.0;
+const AUTOMOD_AVATAR_SIZE: f32 = 28.0;
 
 impl MessagePane {
     pub(super) fn author_cosmetics(
@@ -508,6 +523,21 @@ impl MessagePane {
                     == message.author_id.as_deref();
             (is_original_poster && !author_hidden).then(|| original_poster_badge(&message.id, cx))
         };
+        let author_timeout_ends_at = {
+            let state = self.client_state.read(cx);
+            state
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.space_id.as_deref())
+                .filter(|space_id| {
+                    mutualzz_client::permissions::has_permission(
+                        state.own_space_permissions(space_id),
+                        mutualzz_client::permissions::PERMISSION_MODERATE_MEMBERS,
+                    )
+                })
+                .zip(message.author_id.as_deref())
+                .and_then(|(space_id, author_id)| state.member_timeout_ends_at(space_id, author_id))
+        };
         let mut author_label = Some(user_display_name(
             UserDisplayNameProps {
                 id: SharedString::from(format!("author-name-{}", message.id)),
@@ -589,7 +619,8 @@ impl MessagePane {
         let can_react = is_sent && self.channel_allows(PERMISSION_ADD_REACTIONS, cx);
         let can_reply = is_sent && !is_own_message;
         let can_edit = is_sent && is_own_message;
-        let can_delete = is_own_message
+        let can_delete = (is_own_message
+            && mutualzz_client::system_channel::author_can_delete(message))
             || self
                 .channel_permissions(cx)
                 .is_some_and(|permissions| has_permission(permissions, PERMISSION_MANAGE_MESSAGES));
@@ -710,33 +741,49 @@ impl MessagePane {
                         &self.channel_id,
                         cx,
                     );
-                    let markdown = markdown_renderer(
-                        &blocks,
-                        MarkdownContext {
-                            line_clamp: Some(1),
-                            line_height: None,
-                            block_effect: None,
-                            block_fill: None,
-                            on_open_profile: Some(
-                                crate::routes::authenticated::profile_popout_opener(
-                                    self.chat_view.clone(),
+                    let markdown = if is_member_join_message(replied) {
+                        let replied_name = replied_author
+                            .as_ref()
+                            .map(|author| author.display_name().to_owned())
+                            .unwrap_or_else(|| t("chat:unknown"));
+                        div()
+                            .typography(TypographyLevel::BodyXs)
+                            .text_color(muted)
+                            .truncate()
+                            .child(t_args(
+                                &member_join_line_key(&replied.id),
+                                &[("name", &replied_name)],
+                            ))
+                            .into_any_element()
+                    } else {
+                        markdown_renderer(
+                            &blocks,
+                            MarkdownContext {
+                                line_clamp: Some(1),
+                                line_height: None,
+                                block_effect: None,
+                                block_fill: None,
+                                on_open_profile: Some(
+                                    crate::routes::authenticated::profile_popout_opener(
+                                        self.chat_view.clone(),
+                                    ),
                                 ),
-                            ),
-                            key: &format!("reply-{}-{}", message.id, replied.id),
-                            rest: &self.rest,
-                            users: &users,
-                            member_names: Some(&member_names),
-                            member_cosmetics: Some(&member_cosmetics),
-                            roles: &roles,
-                            text_color: muted,
-                            font_weight: None,
-                            level: Some(TypographyLevel::BodyXs),
-                            emoji_only: false,
-                            font_scale: 1.0,
-                        },
-                        window,
-                        cx,
-                    );
+                                key: &format!("reply-{}-{}", message.id, replied.id),
+                                rest: &self.rest,
+                                users: &users,
+                                member_names: Some(&member_names),
+                                member_cosmetics: Some(&member_cosmetics),
+                                roles: &roles,
+                                text_color: muted,
+                                font_weight: None,
+                                level: Some(TypographyLevel::BodyXs),
+                                emoji_only: false,
+                                font_scale: 1.0,
+                            },
+                            window,
+                            cx,
+                        )
+                    };
                     div()
                         .flex()
                         .flex_row()
@@ -1117,7 +1164,28 @@ impl MessagePane {
                                                         },
                                                     ),
                                             ),
-                                        ),
+                                        )
+                                        .children(author_timeout_ends_at.map(|ends_at| {
+                                            let date = mutualzz_client::date_format::format_date(
+                                                TIMEOUT_DATE_FORMAT,
+                                                &ends_at.with_timezone(&Local),
+                                            );
+                                            Tooltip::new(
+                                                SharedString::from(format!(
+                                                    "header-timeout-{message_id}"
+                                                )),
+                                                crate::components::tooltip::props(t_args(
+                                                    "space:moderation.timedOutUntil",
+                                                    &[("date", &date)],
+                                                )),
+                                            )
+                                            .child(mutualzz_ui::icon_slot(
+                                                TIMEOUT_ICON_SIZE,
+                                                Icon::new(IconName::Timer)
+                                                    .weight(Weight::Fill)
+                                                    .color(colors.danger),
+                                            ))
+                                        })),
                                 )
                             })
                             .when(!sticker_elements.is_empty(), |content| {
@@ -1388,11 +1456,17 @@ impl MessagePane {
                     .get(&self.channel_id)
                     .is_some_and(|channel| channel.is_thread());
                 let is_forum_post = state.is_forum_post(&self.channel_id);
+                let custom_icon = state
+                    .channels
+                    .get(&self.channel_id)
+                    .filter(|channel| !channel.is_thread())
+                    .and_then(|channel| stored_channel_custom_icon(channel, cx));
                 space_end_message(
                     &channel_name,
                     self.can_read_history(cx),
                     is_thread,
                     is_forum_post,
+                    custom_icon,
                     window,
                     cx,
                 )
@@ -1491,6 +1565,7 @@ impl MessagePane {
                 column.child(
                     crate::components::skeletons::message_skeleton::message_list_skeleton(
                         "history",
+                        mutualzz_i18n::t("chat:loading"),
                         crate::components::skeletons::message_skeleton::MORE_HISTORY_GROUP_COUNT,
                     ),
                 )
@@ -1565,7 +1640,42 @@ impl MessagePane {
             .as_ref()
             .map(|author| author.display_name().to_owned())
             .unwrap_or_else(|| t("chat:unknown").to_owned());
-        let (info, content): (AnyElement, AnyElement) = if is_call_notice_message(message) {
+        let (info, content): (AnyElement, AnyElement) = if is_automod_alert_message(message) {
+            let message = message.clone();
+            self.automod_alert_content(&message, window, cx)
+        } else if is_automod_notice(message) {
+            let notice_color = cx.theme().colors.danger;
+            (
+                icon_slot(
+                    SYSTEM_ICON_SIZE,
+                    Icon::new(IconName::ShieldWarning).weight(Weight::Fill),
+                )
+                .text_color(notice_color)
+                .into_any_element(),
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(text_colors.primary)
+                            .child(t("chat:system.automod.blockedTitle")),
+                    )
+                    .children(
+                        message
+                            .content
+                            .clone()
+                            .filter(|content| !content.is_empty())
+                            .map(secondary_text),
+                    )
+                    .child(
+                        self.ephemeral_footer(ephemeral_id.clone(), cx)
+                            .pt(theme_spacing(0.5)),
+                    )
+                    .into_any_element(),
+            )
+        } else if is_call_notice_message(message) {
             (
                 icon_slot(
                     SYSTEM_ICON_SIZE,
@@ -1574,6 +1684,8 @@ impl MessagePane {
                 .into_any_element(),
                 secondary_text(message.content.clone().unwrap_or_default()).into_any_element(),
             )
+        } else if is_member_join_message(message) {
+            self.member_join_content(message, &author_name, window, cx)
         } else if message.message_type == MESSAGE_TYPE_CHANNEL_PINNED {
             (
                 icon_slot(
@@ -1649,40 +1761,565 @@ impl MessagePane {
                     .child(div().text_color(text_colors.primary).child(author_name))
                     .children(markdown)
                     .when(is_ephemeral, |column| {
-                        column.child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(theme_spacing(0.75))
-                                .child(icon_slot(EPHEMERAL_ICON_SIZE, Icon::new(IconName::Eye)))
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::LabelXs)
-                                        .text_color(text_colors.secondary)
-                                        .child(t("chat:system.ephemeralOnlyYou")),
-                                )
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "dismiss-ephemeral-{ephemeral_id}"
-                                        )))
-                                        .cursor_pointer()
-                                        .text_color(text_colors.accent)
-                                        .hover(|link| link.underline())
-                                        .on_click(cx.listener(move |pane, _event, _window, cx| {
-                                            pane.dismiss_ephemeral(ephemeral_id.clone(), cx);
-                                        }))
-                                        .child(t("chat:system.dismissMessage")),
-                                ),
-                        )
+                        column.child(self.ephemeral_footer(ephemeral_id.clone(), cx))
                     })
                     .into_any_element(),
             )
         };
-        system_message_row(info, content, is_ephemeral.then_some(info_color), cx)
+        let row = system_message_row(info, content, is_ephemeral.then_some(info_color), cx);
+        let message = &self.messages.messages()[index];
+        let is_own = self.current_user_id.is_some()
+            && self.current_user_id.as_deref() == message.author_id.as_deref();
+        let can_delete = !is_ephemeral
+            && ((message.message_type == MESSAGE_TYPE_CHANNEL_PINNED && is_own)
+                || self.channel_permissions(cx).is_some_and(|permissions| {
+                    has_permission(permissions, PERMISSION_MANAGE_MESSAGES)
+                }));
+        if !can_delete {
+            return row;
+        }
+        let message_id = message.id.clone();
+        let pinned = message.pinned;
+        div()
+            .id(SharedString::from(format!("system-notice-{message_id}")))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |pane, event: &MouseDownEvent, window, cx| {
+                    pane.show_message_context_menu(
+                        MessageMenuTarget {
+                            id: message_id.clone(),
+                            content: String::new(),
+                            is_own,
+                            quick_reactions: Vec::new(),
+                            can_delete: false,
+                            can_pin: false,
+                            pinned,
+                            is_pinned_notice: true,
+                            link: None,
+                            thread_action: None,
+                        },
+                        event.position,
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .child(row)
+            .into_any_element()
+    }
+
+    fn ephemeral_footer(&self, message_id: String, cx: &mut Context<Self>) -> gpui::Div {
+        let text_colors = cx.theme().typography.colors;
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(0.75))
+            .child(icon_slot(EPHEMERAL_ICON_SIZE, Icon::new(IconName::Eye)))
+            .child(
+                div()
+                    .typography(TypographyLevel::LabelXs)
+                    .text_color(text_colors.secondary)
+                    .child(t("chat:system.ephemeralOnlyYou")),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "dismiss-ephemeral-{message_id}"
+                    )))
+                    .cursor_pointer()
+                    .text_color(text_colors.accent)
+                    .hover(|link| link.underline())
+                    .on_click(cx.listener(move |pane, _event, _window, cx| {
+                        pane.dismiss_ephemeral(message_id.clone(), cx);
+                    }))
+                    .child(t("chat:system.dismissMessage")),
+            )
+    }
+
+    fn automod_alert_content(
+        &mut self,
+        message: &Message,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, AnyElement) {
+        let colors = cx.theme().colors;
+        let text_colors = cx.theme().typography.colors;
+        let Some(alert) = automod_alert_of(message).cloned() else {
+            return (div().into_any_element(), div().into_any_element());
+        };
+        let (space_id, alert_channel_name, can_moderate) = {
+            let state = self.client_state.read(cx);
+            let space_id = state
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.space_id.clone());
+            let alert_channel_name = alert
+                .channel_id
+                .as_deref()
+                .and_then(|channel_id| state.channels.get(channel_id))
+                .and_then(|channel| channel.name.clone());
+            let can_moderate = space_id.as_deref().is_some_and(|space_id| {
+                has_permission(
+                    state.own_space_permissions(space_id),
+                    mutualzz_client::permissions::PERMISSION_MODERATE_MEMBERS,
+                )
+            });
+            (space_id, alert_channel_name, can_moderate)
+        };
+        let title_look = ChannelNameInTextLook {
+            level: Some(TypographyLevel::BodySm),
+            text_color: text_colors.secondary,
+            bold: false,
+        };
+        let title = if alert.source != "message" {
+            let source = t(&format!("chat:system.automod.sources.{}", alert.source));
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(text_colors.secondary)
+                .child(t_args(
+                    if alert.blocked {
+                        "chat:system.automod.alertBlockedElsewhere"
+                    } else {
+                        "chat:system.automod.alertFlaggedElsewhere"
+                    },
+                    &[("source", &source)],
+                ))
+                .into_any_element()
+        } else {
+            let key = if alert.blocked {
+                "chat:system.automod.alertBlocked"
+            } else {
+                "chat:system.automod.alertFlagged"
+            };
+            match alert_channel_name {
+                Some(name) => channel_name_in_text(
+                    &format!("automod-alert-title-{}", message.id),
+                    |placeholder| t_args(key, &[("channel", &format!("#{placeholder}"))]),
+                    &name,
+                    title_look,
+                    window,
+                    cx,
+                ),
+                None => div()
+                    .typography(TypographyLevel::BodySm)
+                    .text_color(text_colors.secondary)
+                    .child(t_args(key, &[("channel", &t("chat:unknown"))]))
+                    .into_any_element(),
+            }
+        };
+        let author = message.author.clone();
+        let author_name = message
+            .member
+            .as_ref()
+            .and_then(|member| member.nickname.clone())
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                author
+                    .as_ref()
+                    .map(|author| author.display_name().to_owned())
+            })
+            .unwrap_or_else(|| t("chat:unknown"));
+        let can_timeout = can_moderate
+            && author
+                .as_ref()
+                .is_some_and(|author| self.current_user_id.as_deref() != Some(author.id.as_str()));
+        let open_profile = author.clone().map(|user| {
+            let opener =
+                crate::routes::authenticated::profile_popout_opener(self.chat_view.clone());
+            let popout_name = author_name.clone();
+            Rc::new(
+                move |anchor, placement, window: &mut Window, cx: &mut App| {
+                    opener(
+                        user.clone(),
+                        Some(popout_name.clone()),
+                        anchor,
+                        placement,
+                        window,
+                        cx,
+                    )
+                },
+            ) as crate::components::profile::trigger::OpenPopout
+        });
+        let author_row = author
+            .as_ref()
+            .zip(open_profile.clone())
+            .map(|(user, open)| {
+                let name_style = message
+                    .member
+                    .as_ref()
+                    .and_then(|member| member.display_name_style.clone())
+                    .or_else(|| {
+                        self.client_state
+                            .read(cx)
+                            .known_member_name_style(space_id.as_deref()?, &user.id)
+                            .cloned()
+                    });
+                let name_element = user_display_name(
+                    UserDisplayNameProps {
+                        id: SharedString::from(format!("automod-alert-name-{}", message.id)),
+                        text: &author_name,
+                        user_id: Some(user.id.as_str()),
+                        style: name_style.as_ref(),
+                        fallback_color: Some(text_colors.primary),
+                    },
+                    move || {
+                        div()
+                            .typography(TypographyLevel::BodySm)
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(text_colors.primary)
+                    },
+                    window,
+                    cx,
+                );
+                crate::components::profile::trigger::profile_trigger(
+                    SharedString::from(format!("automod-alert-author-{}", message.id)),
+                    crate::components::profile::trigger::PopoverPlacement::Right,
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme_spacing(1.0))
+                        .cursor_pointer()
+                        .child(crate::components::user::user_avatar::user_avatar(
+                            Some(user),
+                            &self.rest,
+                            AUTOMOD_AVATAR_SIZE,
+                            false,
+                            cx,
+                        ))
+                        .child(name_element),
+                    open,
+                )
+            });
+        let content = message.content.clone().unwrap_or_default();
+        let markdown =
+            (!content.is_empty()).then(|| self.system_markdown(&message.id, &content, window, cx));
+        let matched = alert.matched_keyword.clone().map(|keyword| {
+            if alert.trigger_type == TRIGGER_SPAM && SPAM_CHECK_KEYS.contains(&keyword.as_str()) {
+                t(&format!("space:automod.editor.spamCheck.{keyword}.title"))
+            } else {
+                keyword
+            }
+        });
+        let timeout_key = alert.timeout_seconds.and_then(|seconds| {
+            AUTOMOD_TIMEOUT_OPTIONS
+                .iter()
+                .find(|(_key, option_seconds)| *option_seconds == seconds)
+                .map(|(key, _seconds)| *key)
+        });
+        let meta_text = |text: String| {
+            div()
+                .typography(TypographyLevel::LabelXs)
+                .text_color(text_colors.secondary)
+                .child(text)
+        };
+        let timeout_button = (can_timeout && space_id.is_some()).then(|| {
+            let chat = self.chat_view.clone();
+            let space_id = space_id.clone().unwrap_or_default();
+            let user = author.clone();
+            Button::new(
+                SharedString::from(format!("automod-alert-timeout-{}", message.id)),
+                t("chat:system.automod.timeOut"),
+                ButtonProps {
+                    size: SizeValue::Size(Size::Sm),
+                    variant: Variant::Soft,
+                    color: Color::Danger.into(),
+                    ..ButtonProps::default()
+                },
+            )
+            .on_click(move |_event, _window, cx| {
+                let Some(user) = user.clone() else {
+                    return;
+                };
+                let space_id = space_id.clone();
+                let _ = chat.update(cx, |chat, cx| chat.open_member_timeout(space_id, user, cx));
+            })
+        });
+        let profile_button = open_profile.map(|open| {
+            crate::components::profile::trigger::profile_trigger(
+                SharedString::from(format!("automod-alert-profile-{}", message.id)),
+                crate::components::profile::trigger::PopoverPlacement::Right,
+                Button::new(
+                    SharedString::from(format!("automod-alert-profile-button-{}", message.id)),
+                    t("chat:system.automod.viewProfile"),
+                    ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        variant: Variant::Soft,
+                        color: Color::Neutral.into(),
+                        ..ButtonProps::default()
+                    },
+                ),
+                open,
+            )
+        });
+        let card = paper(paper::default_props(), cx)
+            .flex_col()
+            .rounded(px(AUTOMOD_CARD_RADIUS))
+            .p(theme_spacing(1.5))
+            .mt(theme_spacing(0.75))
+            .gap(theme_spacing(1.0))
+            .max_w(px(AUTOMOD_CARD_MAX_WIDTH))
+            .children(author_row)
+            .children(markdown)
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(theme_spacing(1.5))
+                    .child(meta_text(format!(
+                        "{}: {}",
+                        t("chat:system.automod.rule"),
+                        alert.rule_name
+                    )))
+                    .children(matched.map(|matched| {
+                        meta_text(format!("{}: {matched}", t("chat:system.automod.matched")))
+                    }))
+                    .children(timeout_key.map(|key| {
+                        div()
+                            .typography(TypographyLevel::LabelXs)
+                            .text_color(colors.danger)
+                            .child(t_args(
+                                "chat:system.automod.timedOut",
+                                &[(
+                                    "duration",
+                                    &t(&format!("space:moderation.timeoutDurations.{key}")),
+                                )],
+                            ))
+                    })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(theme_spacing(1.0))
+                    .children(timeout_button)
+                    .children(profile_button),
+            );
+        (
+            icon_slot(
+                SYSTEM_ICON_SIZE,
+                Icon::new(IconName::ShieldWarning).weight(Weight::Fill),
+            )
+            .text_color(if alert.blocked {
+                colors.danger
+            } else {
+                colors.warning
+            })
+            .into_any_element(),
+            div()
+                .flex()
+                .flex_col()
+                .child(title)
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
+    fn system_markdown(
+        &mut self,
+        message_id: &str,
+        content: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let text_colors = cx.theme().typography.colors;
+        let blocks = markdown_blocks_for(&mut self.markdown_cache, message_id, content);
+        let roles = if markdown_has_mentions(&blocks, &MentionKind::Role) {
+            space_roles(&self.chat_view, &self.channel_id, cx)
+        } else {
+            Vec::new()
+        };
+        let (users, member_names, member_cosmetics) = mention_users(
+            &blocks,
+            self.messages.messages(),
+            &self.client_state,
+            &self.channel_id,
+            cx,
+        );
+        markdown_renderer(
+            &blocks,
+            MarkdownContext {
+                block_effect: None,
+                block_fill: None,
+                on_open_profile: Some(crate::routes::authenticated::profile_popout_opener(
+                    self.chat_view.clone(),
+                )),
+                key: message_id,
+                rest: &self.rest,
+                users: &users,
+                member_names: Some(&member_names),
+                member_cosmetics: Some(&member_cosmetics),
+                roles: &roles,
+                text_color: text_colors.primary,
+                font_weight: None,
+                level: None,
+                emoji_only: is_emoji_only_message(content),
+                font_scale: account_settings_store::messages(cx).chat_font_scale,
+                line_clamp: None,
+                line_height: None,
+            },
+            window,
+            cx,
+        )
+    }
+
+    fn member_join_content(
+        &self,
+        message: &Message,
+        author_name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, AnyElement) {
+        let text_colors = cx.theme().typography.colors;
+        let success = cx.theme().colors.success;
+        let name = message
+            .member
+            .as_ref()
+            .and_then(|member| member.nickname.clone())
+            .filter(|nickname| !nickname.is_empty())
+            .unwrap_or_else(|| author_name.to_owned());
+        let line = t_args(
+            &member_join_line_key(&message.id),
+            &[("name", &MEMBER_JOIN_NAME_TOKEN)],
+        );
+        let (before_name, after_name) = line
+            .split_once(MEMBER_JOIN_NAME_TOKEN)
+            .map(|(before, after)| (before.to_owned(), after.to_owned()))
+            .unwrap_or((line.clone(), String::new()));
+        let (space_id, space_flags) = {
+            let state = self.client_state.read(cx);
+            let space_id = state
+                .channels
+                .get(&self.channel_id)
+                .and_then(|channel| channel.space_id.clone());
+            let space_flags = space_id.as_deref().and_then(|space_id| {
+                state
+                    .spaces
+                    .iter()
+                    .find(|space| space.id == space_id)
+                    .and_then(|space| space.system_channel_flags)
+            });
+            (space_id, space_flags)
+        };
+        let name_style = message
+            .member
+            .as_ref()
+            .and_then(|member| member.display_name_style.clone())
+            .or_else(|| {
+                let author_id = message.author_id.as_deref()?;
+                self.client_state
+                    .read(cx)
+                    .known_member_name_style(space_id.as_deref()?, author_id)
+                    .cloned()
+            });
+        let author = message.author.clone();
+        let name_element = user_display_name(
+            UserDisplayNameProps {
+                id: SharedString::from(format!("member-join-name-{}", message.id)),
+                text: &name,
+                user_id: author.as_ref().map(|author| author.id.as_str()),
+                style: name_style.as_ref(),
+                fallback_color: Some(text_colors.primary),
+            },
+            move || {
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(text_colors.primary)
+                    .cursor_pointer()
+                    .hover(|name| name.underline())
+            },
+            window,
+            cx,
+        );
+        let name_element = match author.clone() {
+            Some(user) => {
+                let opener =
+                    crate::routes::authenticated::profile_popout_opener(self.chat_view.clone());
+                let popout_name = name.clone();
+                crate::components::profile::trigger::profile_trigger(
+                    SharedString::from(format!("member-join-trigger-{}", message.id)),
+                    crate::components::profile::trigger::PopoverPlacement::Right,
+                    name_element,
+                    Rc::new(move |anchor, placement, window, cx| {
+                        opener(
+                            user.clone(),
+                            Some(popout_name.clone()),
+                            anchor,
+                            placement,
+                            window,
+                            cx,
+                        )
+                    }),
+                )
+            }
+            None => name_element,
+        };
+        let is_sent = self.messages.queued_status(&message.id).is_none();
+        let can_wave = is_sent
+            && author
+                .as_ref()
+                .is_some_and(|author| self.current_user_id.as_deref() != Some(author.id.as_str()))
+            && space_id.is_some()
+            && !has_system_channel_flag(space_flags, SUPPRESS_JOIN_NOTIFICATION_REPLIES)
+            && self.channel_allows(mutualzz_client::permissions::PERMISSION_VIEW_CHANNEL, cx)
+            && self.channel_allows(mutualzz_client::permissions::PERMISSION_SEND_MESSAGES, cx);
+        let wave_message_id = message.id.clone();
+        let wave_button = can_wave.then(|| {
+            div().flex().flex_row().pt(theme_spacing(0.75)).child(
+                Button::new(
+                    SharedString::from(format!("member-join-wave-{}", message.id)),
+                    t_args("chat:system.memberJoin.wave", &[("name", &name)]),
+                    ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        variant: Variant::Soft,
+                        color: Color::Neutral.into(),
+                        ..ButtonProps::default()
+                    },
+                )
+                .start_element(
+                    gpui::img(
+                        crate::components::message::message_reaction_emoji::twemoji_url(WAVE_EMOJI),
+                    )
+                    .size(px(WAVE_EMOJI_SIZE)),
+                )
+                .on_click(cx.listener(move |pane, _event, window, cx| {
+                    pane.send_wave(wave_message_id.clone(), window, cx);
+                })),
+            )
+        });
+        (
+            icon_slot(
+                SYSTEM_ICON_SIZE,
+                Icon::new(IconName::ArrowRight).weight(Weight::Bold),
+            )
+            .text_color(success)
+            .into_any_element(),
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_baseline()
+                        .typography(TypographyLevel::BodySm)
+                        .text_color(text_colors.secondary)
+                        .when(!before_name.is_empty(), |line| line.child(before_name))
+                        .child(name_element)
+                        .when(!after_name.is_empty(), |line| line.child(after_name)),
+                )
+                .children(wave_button)
+                .into_any_element(),
+        )
     }
 }
+
+const MEMBER_JOIN_NAME_TOKEN: &str = "\u{2063}name\u{2063}";
+const WAVE_EMOJI_SIZE: f32 = 20.0;
+pub(super) const WAVE_EMOJI: &str = "👋";
 
 fn system_message_row(
     info: AnyElement,
@@ -1873,7 +2510,7 @@ pub(super) fn markdown_blocks_for_role(
     blocks
 }
 
-pub(super) fn markdown_has_mentions(blocks: &[MarkdownBlock], wanted: &MentionKind) -> bool {
+pub(crate) fn markdown_has_mentions(blocks: &[MarkdownBlock], wanted: &MentionKind) -> bool {
     let mut found = false;
     MarkdownBlock::visit_inlines(blocks, &mut |inline| {
         found |= matches!(inline, MarkdownInline::Mention { kind, .. } if kind == wanted);
@@ -1913,7 +2550,7 @@ pub(super) type MentionUsers = (
     HashMap<String, mutualzz_protocol::EquippedCosmetics>,
 );
 
-pub(super) fn mention_users(
+pub(crate) fn mention_users(
     blocks: &[MarkdownBlock],
     messages: &[Message],
     client_state: &Entity<mutualzz_client::ClientState>,
@@ -2032,6 +2669,8 @@ pub(super) fn mention_users(
     }
 }
 
+const TIMEOUT_ICON_SIZE: f32 = 14.0;
+const TIMEOUT_DATE_FORMAT: &str = "MMM D, YYYY h:mm A";
 const EPHEMERAL_ICON_SIZE: f32 = 14.0;
 
 const OP_BADGE_HEIGHT: f32 = 16.0;
@@ -2206,7 +2845,7 @@ fn pending_attachments_element(
                     .rounded(px(PENDING_IMAGE_RADIUS))
                     .overflow_hidden()
                     .child(
-                        gpui::img(preview_path).rounded(px(PENDING_IMAGE_RADIUS))
+                        crate::utils::local_image::resource_img(preview_path).rounded(px(PENDING_IMAGE_RADIUS))
                             .w(px(width))
                             .h(px(height))
                             .object_fit(gpui::ObjectFit::Contain)

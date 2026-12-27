@@ -268,6 +268,7 @@ impl Render for StaffChildSafety {
             .when(state.is_fetching && incidents.is_empty(), |column| {
                 column.child(list_skeleton(
                     "staff-child-safety-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         lines: SKELETON_LINES,

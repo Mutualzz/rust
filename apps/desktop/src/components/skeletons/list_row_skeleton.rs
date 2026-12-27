@@ -117,11 +117,12 @@ pub fn list_row_skeleton(
 
 pub fn list_skeleton(
     id: &'static str,
+    label: impl Into<SharedString>,
     count: usize,
     props: ListRowSkeletonProps,
     cx: &App,
 ) -> impl IntoElement {
-    skeleton_group(count, LIST_SPACING, move |index| {
+    skeleton_group(id, label, count, LIST_SPACING, move |index| {
         list_row_skeleton(id, index, props, cx)
     })
 }

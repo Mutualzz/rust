@@ -6,13 +6,15 @@ use mutualzz_i18n::t;
 use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonColor, ButtonProps, IconButton, PaperProps, PaperVariant,
-    StyledTypography, Tooltip, TooltipPlacement, TooltipProps, icon_slot,
+    StyledTypography, Tooltip, TooltipPlacement, TooltipProps,
 };
 use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
 
 use crate::components::call::stage::CallStageData;
 use crate::components::call::stage::stage_view::call_stage;
-use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::channel::channel_icon::{
+    CHANNEL_ICON_SIZE, ChannelCustomIcon, channel_icon, channel_icon_or_glyph,
+};
 use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::icon_button;
 use crate::components::paper::{self, embossed, paper};
@@ -26,8 +28,10 @@ pub type ViewAction = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct VoiceViewData {
     pub channel_name: String,
     pub channel_type: ChannelType,
+    pub custom_icon: Option<ChannelCustomIcon>,
     pub stage: CallStageData,
     pub self_on_minecraft: bool,
+    pub live_event_bar: Option<AnyElement>,
     pub show_chat: bool,
     pub on_join: ViewAction,
     pub on_invite: ViewAction,
@@ -101,9 +105,11 @@ fn header(data: &VoiceViewData, name: AnyElement, cx: &App) -> AnyElement {
             .items_center()
             .min_w_0()
             .gap(theme_spacing(1.25))
-            .children(
-                channel_icon(data.channel_type).map(|icon| icon_slot(CHANNEL_ICON_SIZE, icon)),
-            )
+            .children(channel_icon_or_glyph(
+                data.custom_icon.as_ref(),
+                channel_icon(data.channel_type),
+                CHANNEL_ICON_SIZE,
+            ))
             .child(div().font_weight(FontWeight::BOLD).min_w_0().child(name)),
     )
     .child(
@@ -177,7 +183,11 @@ fn empty_channel(data: &VoiceViewData, name: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-pub fn voice_channel_view(data: VoiceViewData, window: &mut Window, cx: &mut App) -> AnyElement {
+pub fn voice_channel_view(
+    mut data: VoiceViewData,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let primary_text = cx.theme().typography.colors.primary;
     let header_name = channel_name(
         &format!("voice-view-header-name-{}", data.stage.channel_id),
@@ -218,6 +228,7 @@ pub fn voice_channel_view(data: VoiceViewData, window: &mut Window, cx: &mut App
         .min_w_0()
         .min_h_0()
         .child(header(&data, header_name, cx))
+        .children(data.live_event_bar.take())
         .when(data.self_on_minecraft, |view| {
             view.child(minecraft_notice(cx))
         })

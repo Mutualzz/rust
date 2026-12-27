@@ -1,4 +1,4 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -585,6 +585,10 @@ fn quick_reaction_slots(
                         surface.resolve().into(),
                     )
                     .id(SharedString::from(format!("quick-reaction-slot-{index}")))
+                    .aria_label(t_args(
+                        "settings:composer.quickReactionSlot",
+                        &[("index", &(index + 1).to_string())],
+                    ))
                     .on_click(move |_event, window, cx| {
                         let (is_open, recently_closed) = {
                             let state = click_state.read(cx);
@@ -691,7 +695,7 @@ fn quick_reaction_slots(
                 .child(
                     Button::new(
                         "clear-quick-reactions",
-                        t("settings:composer.clearRecentEmojisAction"),
+                        t("settings:composer.clearQuickReactions"),
                         ButtonProps {
                             variant: Variant::Plain,
                             size: SizeValue::Size(Size::Sm),

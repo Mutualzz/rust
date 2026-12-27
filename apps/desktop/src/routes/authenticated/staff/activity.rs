@@ -249,6 +249,7 @@ impl Render for StaffActivity {
                 |column| {
                     column.child(list_skeleton(
                         "staff-activity-skeleton",
+                        mutualzz_i18n::t("staff:home.loading"),
                         SKELETON_COUNT,
                         ListRowSkeletonProps {
                             leading: ListRowSkeletonLeading::Avatar,

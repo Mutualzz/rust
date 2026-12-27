@@ -4,7 +4,7 @@ use markdown_it::Node;
 use markdown_it::parser::inline::{Text, TextSpecial};
 use regex::Regex;
 
-use super::emoji_data::emoji_for_shortcode;
+use super::emoji_data::{DefaultEmoji, emoji_for_shortcode, emoji_for_unicode};
 use super::nodes::{
     BareLink, ChannelLinkNode, CustomEmojiNode, EmojiNode, MentionNode, SpoilerNode, TimestampNode,
     split_text_nodes, text_node,
@@ -23,8 +23,16 @@ static OPEN_UNDERSCORE_RE: LazyLock<Regex> =
 static MENTION_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<@!?(\d+)>|<@&(\d+)>|@everyone|@here").expect("valid regex"));
 
-static SHORTCODE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r":[\d+_a-z-]+:").expect("valid regex"));
+static SHORTCODE_OR_UNICODE_EMOJI_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r":[\d+_a-z-]+:",
+        r"|[0-9#*]\x{fe0f}?\x{20e3}",
+        r"|[\x{1f1e6}-\x{1f1ff}]{2}",
+        r"|\p{Extended_Pictographic}[\x{fe0f}\p{Emoji_Modifier}\x{e0020}-\x{e007f}]*",
+        r"(?:\x{200d}\p{Extended_Pictographic}[\x{fe0f}\p{Emoji_Modifier}]*)*",
+    ))
+    .expect("valid regex")
+});
 static UNICODE_EMOJI_BETWEEN_COLONS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r":((?:\p{Extended_Pictographic}|\x{200d}|\x{fe0f})+):").expect("valid regex")
 });
@@ -55,6 +63,19 @@ fn normalize_unicode_emoji_colons(content: &str) -> String {
         .into_owned()
 }
 
+fn find_emoji(matched: &str) -> Option<DefaultEmoji> {
+    if let Some(name) = matched
+        .strip_prefix(':')
+        .and_then(|rest| rest.strip_suffix(':'))
+        .filter(|name| !name.is_empty())
+    {
+        return emoji_for_shortcode(name);
+    }
+    emoji_for_unicode(matched)
+        .or_else(|| emoji_for_unicode(&matched.replace('\u{fe0f}', "")))
+        .or_else(|| emoji_for_unicode(&format!("{matched}\u{fe0f}")))
+}
+
 pub fn process_emoji(children: &mut Vec<Node>) {
     let mut index = 0;
     while index < children.len() {
@@ -66,12 +87,14 @@ pub fn process_emoji(children: &mut Vec<Node>) {
         let mut nodes = Vec::new();
         let mut last_index = 0;
         let mut found_emoji = false;
-        for whole in SHORTCODE_RE.find_iter(&content) {
-            if whole.start() > 0 && content.as_bytes()[whole.start() - 1] == b'<' {
+        for whole in SHORTCODE_OR_UNICODE_EMOJI_RE.find_iter(&content) {
+            if whole.as_str().starts_with(':')
+                && whole.start() > 0
+                && content.as_bytes()[whole.start() - 1] == b'<'
+            {
                 continue;
             }
-            let name = &content[whole.start() + 1..whole.end() - 1];
-            let Some(emoji) = emoji_for_shortcode(name) else {
+            let Some(emoji) = find_emoji(whole.as_str()) else {
                 continue;
             };
             if last_index < whole.start() {

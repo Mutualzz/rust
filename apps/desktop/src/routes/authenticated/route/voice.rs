@@ -2583,6 +2583,9 @@ impl ChatView {
         let channel = state.channels.get(&channel_id)?;
         let channel_name = channel.name.clone().unwrap_or_default();
         let channel_type = channel.channel_type;
+        let custom_icon = crate::components::channel::channel_icon::channel_custom_icon(
+            channel, state, &self.rest,
+        );
         let self_on_minecraft = state
             .current_user
             .as_ref()
@@ -2590,6 +2593,29 @@ impl ChatView {
             .is_some_and(|own_state| {
                 own_state.is_minecraft()
                     && own_state.channel_id.as_deref() == Some(channel_id.as_str())
+            });
+        crate::stores::space_event_queries::ensure_space_events(&self.rest, &space_id, cx);
+        let live_event_bar = crate::stores::space_event_queries::space_events(&space_id, cx)
+            .and_then(|events| {
+                events.into_iter().find(|event| {
+                    event.channel_id.as_deref() == Some(channel_id.as_str())
+                        && mutualzz_client::space_events::is_live(event)
+                })
+            })
+            .map(|event| {
+                let bar_space_id = space_id.clone();
+                crate::components::space_events::space_event_live_bar::space_event_live_bar(
+                    event.name.clone(),
+                    move |window, cx| {
+                        crate::routes::authenticated::open_space_events(
+                            &bar_space_id,
+                            Some(&event.id),
+                            window,
+                            cx,
+                        )
+                    },
+                    cx,
+                )
             });
         let chat = cx.weak_entity();
         let stage = self.call_stage_data(&channel_id, chat.clone(), cx);
@@ -2601,8 +2627,10 @@ impl ChatView {
             VoiceViewData {
                 channel_name,
                 channel_type,
+                custom_icon,
                 stage,
                 self_on_minecraft,
+                live_event_bar,
                 show_chat: self.voice_chat_open,
                 on_join: Rc::new(move |_window, cx| {
                     let _ = join_chat.update(cx, |chat, cx| {

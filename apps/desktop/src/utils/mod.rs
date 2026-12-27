@@ -3,6 +3,7 @@ pub mod icons;
 pub mod idle;
 pub mod interpolate_nodes;
 pub mod list_splice;
+pub mod local_image;
 pub mod looping_video;
 pub mod pasted_files;
 pub mod pinch;

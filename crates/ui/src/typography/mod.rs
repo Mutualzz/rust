@@ -1,6 +1,8 @@
 use gpui::{FontWeight, Styled, px, relative};
 use mutualzz_ui_core::TypographyLevel;
 
+const NAME_CLIP_ROOM_EM: f32 = 0.35;
+
 pub trait StyledTypography: Styled + Sized {
     fn typography(self, level: TypographyLevel) -> Self {
         let style = crate::theme_provider::typography_levels()
@@ -14,6 +16,13 @@ pub trait StyledTypography: Styled + Sized {
             Some(primary) => element.text_color(primary),
             None => element,
         }
+    }
+
+    fn name_clip_room(self, level: TypographyLevel) -> Self {
+        let style = crate::theme_provider::typography_levels()
+            .map_or_else(|| level.style(), |levels| levels.get(level));
+        let room = px(style.font_size * NAME_CLIP_ROOM_EM);
+        self.py(room).my(-room)
     }
 }
 

@@ -4,11 +4,12 @@ pub const FEED_PAGE_LIMIT: usize = 25;
 pub const MAX_POST_FILES: usize = 10;
 pub const MAX_POST_FILE_SIZE: u64 = 100 * 1024 * 1024;
 pub const MAX_POST_STICKERS: usize = 3;
-const ACCEPTED_POST_MIME_TYPES: [&str; 6] = [
+const ACCEPTED_POST_MIME_TYPES: [&str; 7] = [
     "image/jpeg",
     "image/png",
     "image/gif",
     "image/webp",
+    "image/jxl",
     "video/mp4",
     "video/webm",
 ];

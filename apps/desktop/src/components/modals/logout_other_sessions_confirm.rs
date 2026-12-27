@@ -28,6 +28,8 @@ pub fn logout_other_sessions_confirm(
             cancel_label: t("common:cancel").into(),
             pending: props.pending,
             body_opacity: 1.0,
+            confirm_color: mutualzz_ui_core::Color::Danger,
+            confirm_loading: false,
             on_close: props.on_close,
             on_confirm: props.on_confirm,
         },

@@ -625,6 +625,7 @@ pub fn app_registered_games_settings(
                 id: game.id.clone(),
                 name: game.name.clone(),
                 exes: game.exes.clone(),
+                paths: None,
                 arg_matchers: None,
             },
             true,

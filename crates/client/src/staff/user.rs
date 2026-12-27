@@ -9,7 +9,7 @@ pub const STAFF_PAGE_LIMIT: usize = 50;
 pub const DATE_FORMAT: &str = "MMM D, YYYY";
 pub const DATE_TIME_FORMAT: &str = "MMM D, YYYY h:mm A";
 
-pub const STAFF_TOGGLEABLE_USER_FLAGS: [&str; 11] = [
+pub const STAFF_TOGGLEABLE_USER_FLAGS: [&str; 10] = [
     "Staff",
     "Verified",
     "Tester",
@@ -20,7 +20,6 @@ pub const STAFF_TOGGLEABLE_USER_FLAGS: [&str; 11] = [
     "CommunityHelper",
     "Artist",
     "Creator",
-    "AgeConfirmed18Plus",
 ];
 
 pub const RESTRICT_DURATIONS: [(u32, &str); 6] = [
@@ -43,6 +42,7 @@ pub enum StaffSection {
     Notes,
     Reports,
     Audit,
+    SpaceLog,
 }
 
 impl StaffSection {
@@ -56,13 +56,14 @@ impl StaffSection {
         StaffSection::Audit,
     ];
 
-    pub const SPACE: [StaffSection; 6] = [
+    pub const SPACE: [StaffSection; 7] = [
         StaffSection::Info,
         StaffSection::Flags,
         StaffSection::Actions,
         StaffSection::Notes,
         StaffSection::Reports,
         StaffSection::Audit,
+        StaffSection::SpaceLog,
     ];
 
     pub fn title_key(self) -> &'static str {
@@ -74,6 +75,7 @@ impl StaffSection {
             StaffSection::Notes => "staff:sections.notes",
             StaffSection::Reports => "staff:nav.reports",
             StaffSection::Audit => "staff:sections.audit",
+            StaffSection::SpaceLog => "staff:sections.spaceLog",
         }
     }
 }
@@ -89,6 +91,8 @@ pub struct StaffUser {
     pub created_at: Option<String>,
     #[serde(default)]
     pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub age_verified_at: Option<String>,
     #[serde(default)]
     pub upload_quota: Option<crate::upload_quota::UploadQuota>,
     #[serde(default)]
@@ -279,6 +283,11 @@ pub fn describe_action(action: &str) -> Result<ActionDescription, String> {
         "space.lockdown_lift" => Some("staff:auditActions.liftedSpaceLockdown"),
         "space.vanity_update" => Some("staff:auditActions.changedSpaceVanity"),
         "space.application_reject" => Some("staff:auditActions.rejectedApplication"),
+        "child_safety.purge" => Some("staff:auditActions.purgedQuarantine"),
+        "child_safety.legal_hold" => Some("staff:auditActions.placedLegalHold"),
+        "child_safety.legal_hold_clear" => Some("staff:auditActions.clearedLegalHold"),
+        "child_safety.retry" => Some("staff:auditActions.retriedReport"),
+        "child_safety.link_signal_review" => Some("staff:auditActions.reviewedLinkSignal"),
         _ => None,
     };
     if let Some(key) = fixed {

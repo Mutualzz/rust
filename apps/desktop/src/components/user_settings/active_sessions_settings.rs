@@ -149,6 +149,7 @@ pub fn active_sessions_settings(
     let Some(sessions) = sessions else {
         return list_skeleton(
             "sessions-skeleton",
+            mutualzz_i18n::t("settings:account.loadingSessions"),
             SKELETON_COUNT,
             ListRowSkeletonProps {
                 action: true,

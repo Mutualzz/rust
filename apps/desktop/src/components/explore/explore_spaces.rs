@@ -562,6 +562,7 @@ impl Render for ExploreSpaces {
                     .when(is_fetching && !has_spaces, |column| {
                         column.child(list_skeleton(
                             "explore-skeleton",
+                            mutualzz_i18n::t("space:explore.loading"),
                             SKELETON_COUNT,
                             ListRowSkeletonProps {
                                 lines: SKELETON_LINES,

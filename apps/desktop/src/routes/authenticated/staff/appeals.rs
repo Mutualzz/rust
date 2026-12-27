@@ -445,6 +445,7 @@ impl Render for StaffAppeals {
             .when(is_fetching && appeals.is_empty(), |column| {
                 column.child(list_skeleton(
                     "staff-appeals-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         lines: SKELETON_LINES,

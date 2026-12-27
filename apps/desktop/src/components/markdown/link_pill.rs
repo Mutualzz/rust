@@ -12,7 +12,7 @@ use mutualzz_i18n::{t, t_args};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing};
 
-use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_icon::channel_entity_icon;
 use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::open_link::open_path;
 use crate::components::space::space_icon::small_space_icon;
@@ -22,7 +22,7 @@ use crate::routes::authenticated::{
     open_space_menu, open_user_menu,
 };
 use crate::stores::query_client;
-use crate::stores::{client_state_store, link_resolver_store, post_store};
+use crate::stores::{client_state_store, link_resolver_store, post_store, space_event_queries};
 
 const PILL_RADIUS: f32 = 4.0;
 const PILL_ALPHA: f32 = 0x22 as f32 / 255.0;
@@ -234,8 +234,10 @@ pub fn channel_link(
         colors.secondary
     };
     let mut content = Vec::new();
-    if let Some(icon) = visible_channel.and_then(|channel| channel_icon(channel.channel_type)) {
-        content.push(pill_icon(icon, PILL_ICON_SIZE));
+    if let Some(icon) =
+        visible_channel.and_then(|channel| channel_entity_icon(channel, PILL_ICON_SIZE, cx))
+    {
+        content.push(icon);
     }
     let name_index = content.len();
     if space_channel_name.is_none() {
@@ -450,6 +452,60 @@ fn changelog_link(
     )
 }
 
+fn event_link(
+    id: SharedString,
+    space_id: &str,
+    event_id: &str,
+    interactive: bool,
+    rest: &RestClient,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let is_member = client_state_store::get(cx).is_some_and(|state| {
+        state
+            .read(cx)
+            .spaces
+            .iter()
+            .any(|space| space.id == space_id)
+    });
+    if is_member {
+        space_event_queries::ensure_space_events(rest, space_id, cx);
+    }
+    let event = is_member
+        .then(|| space_event_queries::space_events(space_id, cx))
+        .flatten()
+        .and_then(|events| events.into_iter().find(|event| event.id == event_id));
+    let text_colors = cx.theme().typography.colors;
+    let (label, color) = match event.as_ref() {
+        Some(event) => (event.name.clone(), text_colors.primary),
+        None => (t("space:events.unknownEvent"), text_colors.secondary),
+    };
+    let space_id = space_id.to_owned();
+    let event_id = event_id.to_owned();
+    let on_open = event.is_some().then(|| {
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            crate::routes::authenticated::open_space_events(&space_id, Some(&event_id), window, cx)
+        }) as OpenPill
+    });
+    link_pill(
+        id,
+        LinkPill {
+            content: vec![
+                pill_icon(
+                    Icon::new(IconName::CalendarBlank).weight(Weight::Bold),
+                    PILL_ICON_SIZE,
+                ),
+                pill_text(label, color),
+            ],
+            on_open,
+            on_context_menu: None,
+        },
+        interactive,
+        window,
+        cx,
+    )
+}
+
 fn profile_link(
     id: SharedString,
     username: &str,
@@ -568,6 +624,9 @@ pub fn app_link(
         ParsedAppUrl::Post { post_id } => post_link(id, post_id, interactive, rest, window, cx),
         ParsedAppUrl::Changelog { changelog_id } => {
             changelog_link(id, changelog_id, interactive, rest, window, cx)
+        }
+        ParsedAppUrl::Event { space_id, event_id } => {
+            event_link(id, space_id, event_id, interactive, rest, window, cx)
         }
         ParsedAppUrl::Profile { username, space_id } => profile_link(
             id,

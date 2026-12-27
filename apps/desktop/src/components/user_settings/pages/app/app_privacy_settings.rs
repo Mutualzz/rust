@@ -131,6 +131,8 @@ fn nsfw_confirm(
             cancel_label: t("common:cancel").into(),
             pending,
             body_opacity: 1.0,
+            confirm_color: mutualzz_ui_core::Color::Primary,
+            confirm_loading: true,
             on_close: Rc::new(move |_window, cx| close_action(PrivacyAction::CloseNsfwConfirm, cx)),
             on_confirm: Rc::new(move |_window, cx| {
                 confirm_action(PrivacyAction::StartAgeVerification, cx)
@@ -163,6 +165,7 @@ pub fn app_privacy_settings(props: PrivacyProps, window: &Window, cx: &App) -> A
     let who_can_dm_action = on_action.clone();
     let profile_visibility_action = on_action.clone();
     let typing_action = on_action.clone();
+    let insights_action = on_action.clone();
     let privacy_rows = vec![
         settings_select_field(
             "privacy-who-can-dm",
@@ -192,6 +195,23 @@ pub fn app_privacy_settings(props: PrivacyProps, window: &Window, cx: &App) -> A
                 profile_visibility_action(
                     PrivacyAction::Patch(PrivacyPreferencesPatch {
                         profile_visibility: Some(value.to_string()),
+                        ..PrivacyPreferencesPatch::default()
+                    }),
+                    cx,
+                );
+            },
+            cx,
+        )
+        .into_any_element(),
+        settings_toggle_row(
+            "privacy-share-space-insights",
+            &t("settings:privacy.shareSpaceInsights"),
+            Some(&t("settings:privacy.shareSpaceInsightsDescription")),
+            preferences.share_space_insights,
+            move |checked, _window, cx| {
+                insights_action(
+                    PrivacyAction::Patch(PrivacyPreferencesPatch {
+                        share_space_insights: Some(checked),
                         ..PrivacyPreferencesPatch::default()
                     }),
                     cx,

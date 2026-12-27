@@ -383,7 +383,14 @@ impl RenderOnce for WindowTitleBar {
                 ))
             })
             .when_some(chat_view, |right, chat_view| {
-                right.child(NotificationCenterButton::new(chat_view))
+                right.child(
+                    div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .child(NotificationCenterButton::new(chat_view))
+                        .child(crate::components::tour::product_tour::tour_target("inbox")),
+                )
             })
             .when(!IS_MAC, |right| {
                 right.child(

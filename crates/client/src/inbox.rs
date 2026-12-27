@@ -315,6 +315,17 @@ pub fn cosmetic_removed_text(notification: &InboxNotification) -> String {
     t_args("common:notifications.cosmeticRemoved", &[("name", &name)])
 }
 
+pub fn space_event_started_text(notification: &InboxNotification) -> String {
+    let field = |name: &str| notification.data.get(name).cloned().unwrap_or_default();
+    t_args(
+        "common:notifications.spaceEventStarted",
+        &[
+            ("event", &field("eventName")),
+            ("space", &field("spaceName")),
+        ],
+    )
+}
+
 pub fn child_safety_alert_text(notification: &InboxNotification) -> String {
     let kind = notification.data.get("kind").map(String::as_str);
     let key = match kind {

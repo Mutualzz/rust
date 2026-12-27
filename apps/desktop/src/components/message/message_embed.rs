@@ -39,6 +39,7 @@ const GIF_FALLBACK_HEIGHT: f32 = 120.0;
 const GIF_RADIUS: f32 = 8.0;
 const FAVORITE_BUTTON_SIZE: f32 = 28.0;
 const FAVORITE_BUTTON_OFFSET: f32 = 1.5;
+const DOWNLOAD_BUTTON_OFFSET: f32 = 2.5;
 const FAVORITE_BUTTON_RADIUS: f32 = 6.0;
 const FAVORITE_ICON_SIZE: f32 = 14.0;
 const FAVORITE_BACKGROUND_ALPHA: f32 = 0.5;
@@ -552,6 +553,19 @@ fn gif_source(embed: &MessageEmbed) -> Option<String> {
         .filter(|image| !image.is_empty() && !is_video_url(image))
 }
 
+fn overlay_button(id: String) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(SharedString::from(id))
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(FAVORITE_BUTTON_SIZE))
+        .rounded(px(FAVORITE_BUTTON_RADIUS))
+        .bg(hsla(0.0, 0.0, 0.0, FAVORITE_BACKGROUND_ALPHA))
+        .hover(|style| style.bg(hsla(0.0, 0.0, 0.0, FAVORITE_HOVER_BACKGROUND_ALPHA)))
+        .cursor_pointer()
+}
+
 fn gif_embed(
     embed: &MessageEmbed,
     props: &EmbedProps,
@@ -626,16 +640,7 @@ fn gif_embed(
             }),
         )
         .child(
-            div()
-                .id(SharedString::from(format!("{}-gif-favorite", props.key)))
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(FAVORITE_BUTTON_SIZE))
-                .rounded(px(FAVORITE_BUTTON_RADIUS))
-                .bg(hsla(0.0, 0.0, 0.0, FAVORITE_BACKGROUND_ALPHA))
-                .hover(|style| style.bg(hsla(0.0, 0.0, 0.0, FAVORITE_HOVER_BACKGROUND_ALPHA)))
-                .cursor_pointer()
+            overlay_button(format!("{}-gif-favorite", props.key))
                 .on_click(move |_event, window, cx| {
                     cx.stop_propagation();
                     on_toggle(favorite_entry.clone(), window, cx);
@@ -649,6 +654,26 @@ fn gif_embed(
                         })
                         .size(px(FAVORITE_ICON_SIZE))
                         .color(if favorited { warning } else { white }),
+                ),
+        )
+    });
+
+    let download_button = embed.original.as_ref().map(|original| {
+        let url = original.url.clone();
+        Tooltip::new(
+            SharedString::from(format!("{}-gif-download-tooltip", props.key)),
+            crate::components::tooltip::props(t("common:media.download")),
+        )
+        .child(
+            overlay_button(format!("{}-gif-download", props.key))
+                .on_click(move |_event, _window, cx| {
+                    cx.stop_propagation();
+                    cx.open_url(&url);
+                })
+                .child(
+                    Icon::new(IconName::DownloadSimple)
+                        .size(px(FAVORITE_ICON_SIZE))
+                        .color(white),
                 ),
         )
     });
@@ -676,6 +701,22 @@ fn gif_embed(
                     .on_click(move |_event, _window, cx| cx.open_url(&url))
             })
             .child(media)
+            .when_some(download_button, |frame, button| {
+                frame.child(
+                    div()
+                        .id("gif-download-slot")
+                        .absolute()
+                        .top(theme_spacing(FAVORITE_BUTTON_OFFSET))
+                        .right(theme_spacing(DOWNLOAD_BUTTON_OFFSET) + px(FAVORITE_BUTTON_SIZE))
+                        .transition_properties(
+                            &[gpui::TransitionProperty::Opacity],
+                            std::time::Duration::from_millis(150),
+                            gpui::css_ease,
+                        )
+                        .when(!hovered, |slot| slot.opacity(0.0))
+                        .child(button),
+                )
+            })
             .when_some(favorite_button, |frame, button| {
                 frame.child(
                     div()

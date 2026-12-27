@@ -1,9 +1,13 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_count};
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, FontWeight, Pixels, Point, SharedString, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_ui::{ActiveTheme, PaperProps, PaperVariant, StyledTypography, icon_slot};
+use mutualzz_ui::{
+    ActiveTheme, PaperProps, PaperVariant, Skeleton, SkeletonLength, SkeletonProps,
+    SkeletonVariant, StyledNumerals, StyledTypography, Tooltip, TooltipPlacement, TooltipProps,
+    icon_slot,
+};
 use mutualzz_ui_core::{
     ColorValue, SurfaceRole, TypographyLevel, WallpaperSurfaceRole, theme_spacing,
 };
@@ -15,15 +19,14 @@ use crate::components::channel::channel_list_item::{
     ChannelListEntry, ChannelListItemHandlers, ChannelRowDrag, ChannelRowDropTarget,
     ChannelRowExtras, ChannelVoiceSection, channel_list_item, channel_name_markdown,
 };
-use crate::components::dm_channel::bridge_channel_list::BridgeChannelList;
 use crate::components::paper::{self, paper};
 use crate::components::space::space_banner::{space_banner, url_resource};
+use crate::components::space_guide::guide_get_started::guide_get_started;
 use crate::components::unread_indicator::unread_indicator;
 use crate::components::voice::member_drag::ChannelListVoiceDrag;
 use crate::components::voice::member_row::{
     VoiceMemberRowContext, voice_channel_member_row, voice_member_overlay,
 };
-use crate::stores::space_store::SpaceSidebarTab;
 
 const CHANNEL_LIST_RADIUS: f32 = 12.0;
 const LIST_PADDING_BLOCK: f32 = 40.0;
@@ -33,16 +36,47 @@ const NAV_ROW_MIN_HEIGHT: f32 = 24.0;
 const NAV_ROW_ICON_SIZE: f32 = 14.0;
 const NAV_ROW_WEIGHT: f32 = 600.0;
 const NAV_ROW_EMPHASIZED_WEIGHT: f32 = 700.0;
+const NAV_ROW_DIMMED_OPACITY: f32 = 0.5;
+const VISIBLE_BRIDGE_COUNT: usize = 3;
+const NAV_SKELETON_TEXT_FRACTION: f32 = 0.6;
 
 pub type ChannelDragBegin = Rc<dyn Fn(&str, Point<Pixels>, &mut Window, &mut App)>;
 pub type ChannelClickGuard = Rc<dyn Fn(&App) -> bool>;
-pub type SidebarTabHandler = Rc<dyn Fn(SpaceSidebarTab, &mut Window, &mut App)>;
+pub type BridgeOpenHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 
-pub struct ChannelListBridges {
-    pub sidebar_tab: SpaceSidebarTab,
+#[derive(Clone)]
+pub struct BridgeChannelEntry {
+    pub id: String,
+    pub name: SharedString,
+    pub hub_connected: bool,
+    pub online_count: usize,
     pub unread: bool,
-    pub on_select_tab: SidebarTabHandler,
-    pub list: BridgeChannelList,
+    pub active: bool,
+    pub is_member: bool,
+}
+
+pub struct GuideNavEntry {
+    pub progress: mutualzz_client::space_guide::GuideProgress,
+    pub active: bool,
+    pub on_open: NavRowSelect,
+}
+
+pub struct EventsNavEntry {
+    pub count: usize,
+    pub live: bool,
+    pub active: bool,
+    pub on_open: NavRowSelect,
+}
+
+pub struct ChannelListNav {
+    pub loading: bool,
+    pub guide: Option<GuideNavEntry>,
+    pub events: EventsNavEntry,
+    pub browse_active: bool,
+    pub customizable: bool,
+    pub on_browse: NavRowSelect,
+    pub bridges: Vec<BridgeChannelEntry>,
+    pub on_open_bridge: BridgeOpenHandler,
 }
 
 pub struct ChannelListVoice {
@@ -101,19 +135,211 @@ pub struct ChannelList {
     pub entries: Vec<ChannelListEntry>,
     pub handlers: ChannelListItemHandlers,
     pub sortable: Option<ChannelListSortable>,
-    pub bridges: Option<ChannelListBridges>,
+    pub nav: Option<ChannelListNav>,
     pub voice: Option<ChannelListVoice>,
 }
 
-type NavRowSelect = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type NavRowSelect = Rc<dyn Fn(&mut Window, &mut App)>;
 
 struct SidebarNavRow {
-    id: &'static str,
+    id: SharedString,
     label: SharedString,
-    icon: IconName,
+    icon: Icon,
     active: bool,
     unread: bool,
+    dimmed: bool,
+    trailing: Option<AnyElement>,
+    tooltip: Option<SharedString>,
     on_select: Option<NavRowSelect>,
+}
+
+fn bridge_status_label(entry: &BridgeChannelEntry) -> String {
+    let status = if !entry.hub_connected {
+        t("settings:minecraftBridge.hubDisconnected")
+    } else if entry.online_count == 0 {
+        t("settings:minecraftBridge.onlineNone")
+    } else {
+        t_count(
+            "settings:minecraftBridge.onlineCount",
+            entry.online_count as i64,
+            &[],
+        )
+    };
+    if entry.is_member {
+        format!("{status} · {}", t("settings:minecraftBridge.roleMember"))
+    } else {
+        status
+    }
+}
+
+fn bridge_nav_row(
+    entry: BridgeChannelEntry,
+    on_open: BridgeOpenHandler,
+    cx: &App,
+) -> SidebarNavRow {
+    let muted = cx.theme().typography.colors.muted;
+    let trailing = (entry.hub_connected && entry.online_count > 0).then(|| {
+        div()
+            .typography(TypographyLevel::LabelXs)
+            .text_color(muted)
+            .tabular_numbers()
+            .child(entry.online_count.to_string())
+            .into_any_element()
+    });
+    let tooltip = bridge_status_label(&entry);
+    let bridge_id = entry.id.clone();
+    SidebarNavRow {
+        id: SharedString::from(format!("bridge-row-{}", entry.id)),
+        label: entry.name.clone(),
+        icon: Icon::new(IconName::Cube).weight(if entry.active {
+            Weight::Fill
+        } else {
+            Weight::Regular
+        }),
+        active: entry.active,
+        unread: entry.unread,
+        dimmed: !entry.hub_connected,
+        trailing,
+        tooltip: Some(tooltip.into()),
+        on_select: Some(Rc::new(move |window, cx| on_open(&bridge_id, window, cx))),
+    }
+}
+
+fn channel_list_nav_rows(
+    nav: ChannelListNav,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<SidebarNavRow> {
+    let expanded_state =
+        window.use_keyed_state("channel-list-bridges-expanded", cx, |_window, _cx| false);
+    let expanded = *expanded_state.read(cx);
+    let mut rows = Vec::new();
+    if !nav.loading {
+        if let Some(guide) = nav.guide {
+            rows.push(SidebarNavRow {
+                id: "space-guide-row".into(),
+                label: t("space:guide.title").into(),
+                icon: Icon::new(IconName::Signpost).weight(Weight::Bold),
+                active: guide.active,
+                unread: false,
+                dimmed: false,
+                trailing: None,
+                tooltip: None,
+                on_select: Some(guide.on_open),
+            });
+        }
+        let events = nav.events;
+        let live_label = events.live.then(|| {
+            div()
+                .typography(TypographyLevel::BodyXs)
+                .font_weight(FontWeight::BOLD)
+                .text_color(cx.theme().colors.success)
+                .child(t("space:events.live").to_uppercase())
+                .into_any_element()
+        });
+        rows.push(SidebarNavRow {
+            id: "space-events-row".into(),
+            label: if events.count > 0 {
+                t_count("space:events.count", events.count as i64, &[])
+            } else {
+                t("space:events.title")
+            }
+            .into(),
+            icon: Icon::new(IconName::CalendarBlank).weight(Weight::Bold),
+            active: events.active,
+            unread: false,
+            dimmed: false,
+            trailing: live_label,
+            tooltip: None,
+            on_select: Some(events.on_open),
+        });
+        rows.push(SidebarNavRow {
+            id: "browse-channels-row".into(),
+            label: if nav.customizable {
+                t("space:channelsRoles.title")
+            } else {
+                t("space:browseChannels.title")
+            }
+            .into(),
+            icon: Icon::new(IconName::ListMagnifyingGlass).weight(Weight::Bold),
+            active: nav.browse_active,
+            unread: false,
+            dimmed: false,
+            trailing: None,
+            tooltip: None,
+            on_select: Some(nav.on_browse),
+        });
+    }
+    let hidden_count = nav.bridges.len().saturating_sub(VISIBLE_BRIDGE_COUNT);
+    for (index, entry) in nav.bridges.into_iter().enumerate() {
+        if expanded || index < VISIBLE_BRIDGE_COUNT || entry.active {
+            rows.push(bridge_nav_row(entry, nav.on_open_bridge.clone(), cx));
+        }
+    }
+    if hidden_count > 0 {
+        rows.push(SidebarNavRow {
+            id: "bridges-show-more-row".into(),
+            label: if expanded {
+                t("space:sidebar.showFewerBridges")
+            } else {
+                t_count("space:sidebar.showMoreBridges", hidden_count as i64, &[])
+            }
+            .into(),
+            icon: Icon::new(if expanded {
+                IconName::CaretUp
+            } else {
+                IconName::CaretDown
+            })
+            .weight(Weight::Bold),
+            active: false,
+            unread: false,
+            dimmed: false,
+            trailing: None,
+            tooltip: None,
+            on_select: Some(Rc::new(move |_window, cx| {
+                expanded_state.update(cx, |expanded, cx| {
+                    *expanded = !*expanded;
+                    cx.notify();
+                });
+            })),
+        });
+    }
+    rows
+}
+
+fn nav_row_skeleton() -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .ml(theme_spacing(1.5))
+        .mr(theme_spacing(2.5))
+        .px(theme_spacing(1.5))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(1.5))
+                .px(theme_spacing(1.5))
+                .py(theme_spacing(0.5))
+                .min_h(px(NAV_ROW_MIN_HEIGHT))
+                .child(Skeleton::new(
+                    "channel-list-nav-skeleton-icon",
+                    SkeletonProps {
+                        variant: SkeletonVariant::Rounded,
+                        size: Some(NAV_ROW_ICON_SIZE),
+                        ..SkeletonProps::default()
+                    },
+                ))
+                .child(div().flex_1().child(Skeleton::new(
+                    "channel-list-nav-skeleton-text",
+                    SkeletonProps {
+                        width: Some(SkeletonLength::Fraction(NAV_SKELETON_TEXT_FRACTION)),
+                        ..SkeletonProps::default()
+                    },
+                ))),
+        )
+        .into_any_element()
 }
 
 fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -131,7 +357,7 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
     } else {
         NAV_ROW_WEIGHT
     };
-    let inner = mutualzz_ui::paper(
+    let inner = paper(
         PaperProps {
             variant: if row.active {
                 PaperVariant::Soft
@@ -145,7 +371,7 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
             },
             surface_role: (row.active && mutualzz_ui::has_wallpaper())
                 .then_some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Card)),
-            ..PaperProps::default()
+            ..paper::default_props()
         },
         cx,
     )
@@ -171,10 +397,7 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
             .flex_1()
             .min_w_0()
             .gap(theme_spacing(1.5))
-            .child(icon_slot(
-                NAV_ROW_ICON_SIZE,
-                Icon::new(row.icon).weight(Weight::Fill),
-            ))
+            .child(icon_slot(NAV_ROW_ICON_SIZE, row.icon))
             .child(
                 div()
                     .typography(TypographyLevel::LabelSm)
@@ -187,14 +410,27 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
                     .child(row.label.clone()),
             ),
     )
-    .children(unread_indicator(0, row.unread && !row.active, cx));
+    .child(
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(1.0))
+            .children(row.trailing)
+            .children(unread_indicator(0, row.unread && !row.active, cx)),
+    );
 
     let click_select = row.on_select.clone();
     let key_select = row.on_select;
-    div()
-        .id(row.id)
+    let button = div()
+        .id(row.id.clone())
         .role(gpui::accesskit::Role::Button)
         .aria_label(row.label)
+        .aria_toggled(if row.active {
+            gpui::accesskit::Toggled::True
+        } else {
+            gpui::accesskit::Toggled::False
+        })
         .track_focus(&focus_handle)
         .flex()
         .flex_col()
@@ -203,6 +439,9 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
         .mr(theme_spacing(2.5))
         .px(theme_spacing(1.5))
         .cursor_pointer()
+        .when(row.dimmed && !row.active, |button| {
+            button.opacity(NAV_ROW_DIMMED_OPACITY)
+        })
         .on_click(move |_event, window, cx| {
             if let Some(select) = &click_select {
                 select(window, cx);
@@ -217,8 +456,19 @@ fn sidebar_nav_row(row: SidebarNavRow, window: &mut Window, cx: &mut App) -> Any
                 select(window, cx);
             }
         })
-        .child(inner)
-        .into_any_element()
+        .child(inner);
+    match row.tooltip {
+        Some(tooltip) => Tooltip::new(
+            SharedString::from(format!("{}-tooltip", row.id)),
+            TooltipProps {
+                placement: TooltipPlacement::Right,
+                ..crate::components::tooltip::props(tooltip)
+            },
+        )
+        .child(button)
+        .into_any_element(),
+        None => button.into_any_element(),
+    }
 }
 
 impl RenderOnce for ChannelList {
@@ -247,56 +497,31 @@ impl RenderOnce for ChannelList {
             .banner_url
             .as_deref()
             .map(|url| space_banner(url_resource(url), self.banner_color, window, cx));
-        let sidebar_tab = self
-            .bridges
-            .as_ref()
-            .map(|bridges| bridges.sidebar_tab)
-            .unwrap_or_default();
-        let (nav_rows, bridge_list) = match self.bridges {
-            Some(bridges) => {
-                let channels_select = bridges.on_select_tab.clone();
-                let bridges_select = bridges.on_select_tab;
-                (
-                    vec![
-                        SidebarNavRow {
-                            id: "tab-channels",
-                            label: t("space:sidebar.channels").into(),
-                            icon: IconName::Hash,
-                            active: sidebar_tab == SpaceSidebarTab::Channels,
-                            unread: false,
-                            on_select: Some(Rc::new(move |window, cx| {
-                                channels_select(SpaceSidebarTab::Channels, window, cx)
-                            })),
-                        },
-                        SidebarNavRow {
-                            id: "tab-bridges",
-                            label: t("space:sidebar.bridges").into(),
-                            icon: IconName::Cube,
-                            active: sidebar_tab == SpaceSidebarTab::Bridges,
-                            unread: bridges.unread,
-                            on_select: Some(Rc::new(move |window, cx| {
-                                bridges_select(SpaceSidebarTab::Bridges, window, cx)
-                            })),
-                        },
-                    ],
-                    Some(bridges.list),
-                )
+        let leading_nav: Option<AnyElement> = self.nav.as_ref().and_then(|nav| {
+            if nav.loading {
+                Some(nav_row_skeleton())
+            } else {
+                nav.guide.as_ref().and_then(|guide| {
+                    guide_get_started(
+                        "space-guide-get-started",
+                        guide.progress,
+                        guide.on_open.clone(),
+                        cx,
+                    )
+                })
             }
-            None => (
-                vec![SidebarNavRow {
-                    id: "tab-channels",
-                    label: t("space:sidebar.channels").into(),
-                    icon: IconName::Hash,
-                    active: true,
-                    unread: false,
-                    on_select: None,
-                }],
-                None,
-            ),
+        });
+        let nav_rows = match self.nav {
+            Some(nav) => channel_list_nav_rows(nav, window, cx),
+            None => Vec::new(),
         };
-        let nav_rows: Vec<AnyElement> = nav_rows
+        let nav_rows: Vec<AnyElement> = leading_nav
             .into_iter()
-            .map(|row| sidebar_nav_row(row, window, cx))
+            .chain(
+                nav_rows
+                    .into_iter()
+                    .map(|row| sidebar_nav_row(row, window, cx)),
+            )
             .collect();
         let in_channel = self.entries.iter().any(|entry| entry.active);
         let (mut drags, layers) = match self.sortable {
@@ -438,6 +663,9 @@ impl RenderOnce for ChannelList {
         .border_b_0()
         .when(in_channel, |list| list.border_r_0())
         .relative()
+        .child(crate::components::tour::product_tour::tour_target(
+            "channel-list",
+        ))
         .children(layers)
         .children(drag_layers)
         .child(header)
@@ -462,34 +690,28 @@ impl RenderOnce for ChannelList {
                         .gap(px(NAV_ROW_GAP))
                         .children(nav_rows),
                 )
-                .when_some(
-                    bridge_list.filter(|_list| sidebar_tab == SpaceSidebarTab::Bridges),
-                    |scroller, bridge_list| scroller.child(bridge_list),
-                )
-                .when(sidebar_tab == SpaceSidebarTab::Channels, |scroller| {
-                    scroller.child(
-                        div()
-                            .id("channel-list-channels")
-                            .on_mouse_down(gpui::MouseButton::Right, {
-                                let menu_space = list_space_id.clone();
-                                move |event, window, cx| {
-                                    crate::routes::authenticated::open_channel_list_menu(
-                                        menu_space.clone(),
-                                        event.position,
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            })
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .flex_shrink_0()
-                            .pt(px(LIST_PADDING_BLOCK))
-                            .pb(px(LIST_PADDING_BLOCK))
-                            .children(items),
-                    )
-                }),
+                .child(
+                    div()
+                        .id("channel-list-channels")
+                        .on_mouse_down(gpui::MouseButton::Right, {
+                            let menu_space = list_space_id.clone();
+                            move |event, window, cx| {
+                                crate::routes::authenticated::open_channel_list_menu(
+                                    menu_space.clone(),
+                                    event.position,
+                                    window,
+                                    cx,
+                                );
+                            }
+                        })
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .flex_shrink_0()
+                        .pt(px(LIST_PADDING_BLOCK))
+                        .pb(px(LIST_PADDING_BLOCK))
+                        .children(items),
+                ),
         )
     }
 }

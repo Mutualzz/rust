@@ -403,6 +403,7 @@ impl Render for StaffReportDetail {
             .when(state.is_loading(), |column| {
                 column.child(list_skeleton(
                     "staff-report-skeleton",
+                    mutualzz_i18n::t("staff:report.loadingReport"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         leading: ListRowSkeletonLeading::Avatar,

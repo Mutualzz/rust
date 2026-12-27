@@ -29,16 +29,16 @@ pub fn iframe_embed_url(kind: &str, url: Option<&str>) -> Option<String> {
     resolved.embed_url
 }
 
-pub fn embed_kind_label(kind: &str) -> &'static str {
+pub fn embed_kind_label_key(kind: &str) -> &'static str {
     match kind {
-        "appleMusic" => "Apple Music",
-        "github" => "GitHub",
-        "minecraft" => "Minecraft server",
-        "soundcloud" => "SoundCloud",
-        "spotify" => "Spotify",
-        "steam" => "Steam",
-        "twitch" => "Twitch",
-        _ => "YouTube",
+        "appleMusic" => "settings:profile.embed.kinds.appleMusic",
+        "github" => "settings:profile.embed.kinds.github",
+        "minecraft" => "settings:profile.embed.kinds.minecraft",
+        "soundcloud" => "settings:profile.embed.kinds.soundcloud",
+        "spotify" => "settings:profile.embed.kinds.spotify",
+        "steam" => "settings:profile.embed.kinds.steam",
+        "twitch" => "settings:profile.embed.kinds.twitch",
+        _ => "settings:profile.embed.kinds.youtube",
     }
 }
 

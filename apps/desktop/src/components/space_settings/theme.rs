@@ -131,7 +131,7 @@ impl SpaceSettingsModal {
                 div()
                     .flex()
                     .flex_row()
-                    .justify_between()
+                    .gap(theme_spacing(1.25))
                     .items_center()
                     .child(
                         div()
@@ -144,7 +144,7 @@ impl SpaceSettingsModal {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap(theme_spacing(2.5))
+                            .gap(theme_spacing(1.25))
                             .child(
                                 Tooltip::new(
                                     "space-theme-create-tooltip",

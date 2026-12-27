@@ -79,6 +79,7 @@ pub fn call_tile_name(tile: &CallTileData, window: &mut Window, cx: &mut App) ->
     );
     let name = div()
         .typography(TypographyLevel::LabelSm)
+        .name_clip_room(TypographyLevel::LabelSm)
         .min_w_0()
         .overflow_hidden()
         .text_ellipsis()

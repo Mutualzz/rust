@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, Hsla, ImageSource, ObjectFit, Resource, Window, div, img, prelude::*};
+use gpui::{AnyElement, App, Hsla, ObjectFit, Resource, Window, div, prelude::*};
 use mutualzz_client::space_profile::{DEFAULT_BANNER_ASPECT_RATIO, banner_aspect_ratio};
 
 pub fn banner_aspect_ratio_for(
@@ -8,9 +8,7 @@ pub fn banner_aspect_ratio_for(
 ) -> f32 {
     resource
         .and_then(|resource| {
-            let image = window
-                .use_asset::<gpui::ImgResourceLoader>(&resource, cx)?
-                .ok()?;
+            let image = crate::utils::local_image::use_resource(&resource, window, cx)?.ok()?;
             let size = image.size(0);
             banner_aspect_ratio(size.width.0 as f32, size.height.0 as f32)
         })
@@ -35,7 +33,7 @@ pub fn space_banner(
         .overflow_hidden()
         .when_some(banner_color, |banner, color| banner.bg(color))
         .child(
-            img(ImageSource::Resource(banner))
+            crate::utils::local_image::resource_img(banner)
                 .size_full()
                 .object_fit(ObjectFit::Cover),
         )

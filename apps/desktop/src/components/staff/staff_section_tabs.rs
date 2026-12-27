@@ -18,6 +18,7 @@ fn section_icon(section: StaffSection) -> IconName {
         StaffSection::Notes => IconName::NotePencil,
         StaffSection::Reports => IconName::Warning,
         StaffSection::Audit => IconName::ClockCounterClockwise,
+        StaffSection::SpaceLog => IconName::ClipboardText,
     }
 }
 

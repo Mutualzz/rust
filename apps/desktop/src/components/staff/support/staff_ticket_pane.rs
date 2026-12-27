@@ -195,6 +195,7 @@ impl StaffTicketPane {
                 .p(theme_spacing(SKELETON_PADDING))
                 .child(list_skeleton(
                     "staff-ticket-skeleton",
+                    mutualzz_i18n::t("staff:support.loadingTicket"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         leading: ListRowSkeletonLeading::Avatar,

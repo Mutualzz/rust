@@ -3,7 +3,9 @@ use mutualzz_ui::{PaperProps, Skeleton, SkeletonLength, SkeletonProps, SkeletonV
 use mutualzz_ui_core::theme_spacing;
 
 use crate::components::paper::{self, paper};
-use crate::components::skeletons::skeleton_group::{pick_name_width, pick_text_width};
+use crate::components::skeletons::skeleton_group::{
+    loading_status, pick_name_width, pick_text_width,
+};
 
 const CARD_RADIUS: f32 = 12.0;
 const CARD_ELEVATION_EMBOSSED: i8 = 4;
@@ -157,8 +159,8 @@ pub fn post_card_skeleton(index: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub fn post_list_skeleton(count: usize, cx: &App) -> AnyElement {
-    div()
+pub fn post_list_skeleton(label: impl Into<SharedString>, count: usize, cx: &App) -> AnyElement {
+    loading_status("post-list-skeleton", label)
         .flex()
         .flex_col()
         .gap(theme_spacing(1.5))
@@ -211,8 +213,8 @@ pub fn comment_skeleton(index: usize) -> AnyElement {
         .into_any_element()
 }
 
-pub fn comment_list_skeleton(count: usize) -> AnyElement {
-    div()
+pub fn comment_list_skeleton(label: impl Into<SharedString>, count: usize) -> AnyElement {
+    loading_status("comment-list-skeleton", label)
         .flex()
         .flex_col()
         .gap(theme_spacing(2.0))

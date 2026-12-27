@@ -1,11 +1,15 @@
+mod automod;
 mod bans;
+mod community;
 mod discovery;
 mod expressions;
+mod insights;
 mod invites;
 pub mod minecraft_bridge;
+pub mod onboarding;
 mod overview;
 mod partner;
-mod profile;
+pub(crate) mod profile;
 pub mod role_add_members;
 mod role_edit;
 mod role_icon_picker;
@@ -13,6 +17,8 @@ pub mod role_members;
 mod role_preview;
 mod role_row;
 mod roles;
+mod rules_screening;
+mod safety;
 pub mod space_settings_categories;
 mod theme;
 mod vanity;
@@ -42,6 +48,7 @@ use crate::components::settings::SettingsAction;
 use crate::components::settings::expressions::expressions_settings_page::{
     ExpressionEditorTarget, ExpressionsPageState,
 };
+use crate::components::settings::settings_card::settings_card;
 use crate::components::settings::settings_identity_card::{
     SettingsIdentityCardProps, settings_identity_card,
 };
@@ -51,6 +58,7 @@ use crate::components::settings::settings_modal_frame::{
 use crate::components::settings::state::{SettingsState, begin_frame, navigate};
 use crate::components::settings::types::{SettingsLocation, resolve_settings_location};
 use crate::components::space::space_icon::space_icon;
+use crate::components::space_audit_log::space_audit_log_list::SpaceAuditLogList;
 use space_settings_categories::space_settings_categories;
 
 const IDENTITY_ICON_SIZE: f32 = 44.0;
@@ -73,6 +81,7 @@ pub enum SpaceSettingsEvent {
         role_id: String,
     },
     EditExpression(Box<ExpressionEditorTarget>),
+    PreviewOnboarding,
 }
 
 pub struct SpaceSettingsModal {
@@ -88,6 +97,17 @@ pub struct SpaceSettingsModal {
     cropper: Entity<ImageCropperState>,
     remove_icon: bool,
     locale_draft: Option<String>,
+    rules_channel_draft: Option<String>,
+    saving_community: bool,
+    rules_screening: Entity<rules_screening::RulesScreeningSettings>,
+    onboarding: Entity<onboarding::space_onboarding_settings::SpaceOnboardingSettings>,
+    automod: Entity<automod::space_automod_settings::SpaceAutoModSettings>,
+    insights: Entity<insights::SpaceInsightsSettings>,
+    system_channel_draft: Option<String>,
+    system_channel_flags_draft: u32,
+    default_notification_level_draft: u8,
+    verification_level_draft: u8,
+    saving_safety: bool,
     profile_settings: Entity<profile::SpaceProfileSettings>,
     profile_error: Option<String>,
     saving_profile: bool,
@@ -136,6 +156,7 @@ pub struct SpaceSettingsModal {
     role_sortable: crate::components::sortable::SortableList,
     expressions_state: Entity<ExpressionsPageState>,
     minecraft_bridge: Entity<minecraft_bridge::MinecraftBridgeSettings>,
+    audit_log: Option<Entity<SpaceAuditLogList>>,
     space_themes_requested: bool,
     setting_space_theme: bool,
     _invite_ticker: Task<()>,
@@ -160,7 +181,7 @@ impl SpaceSettingsModal {
             .find(|space| space.id == space_id)
             .cloned();
         let name = cx.new(InputState::new);
-        let description = overview::description_input(&rest, cx);
+        let description = community::description_input(&rest, cx);
         let description_toolbar = {
             let input = description.clone();
             cx.new(|cx| crate::components::markdown::hover_toolbar::HoverToolbar::new(input, cx))
@@ -239,6 +260,49 @@ impl SpaceSettingsModal {
                     cx,
                 )
             })
+        };
+        let rules_screening = {
+            let settings = settings.clone();
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|_cx| {
+                rules_screening::RulesScreeningSettings::new(rest, client_state, settings, space_id)
+            })
+        };
+        let onboarding = {
+            let settings = settings.clone();
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|_cx| {
+                onboarding::space_onboarding_settings::SpaceOnboardingSettings::new(
+                    rest,
+                    client_state,
+                    settings,
+                    space_id,
+                )
+            })
+        };
+        let automod = {
+            let settings = settings.clone();
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|_cx| {
+                automod::space_automod_settings::SpaceAutoModSettings::new(
+                    rest,
+                    client_state,
+                    settings,
+                    space_id,
+                )
+            })
+        };
+        let insights = {
+            let space_id = space_id.clone();
+            let rest = rest.clone();
+            let client_state = client_state.clone();
+            cx.new(|_cx| insights::SpaceInsightsSettings::new(rest, client_state, space_id))
         };
         let role_search =
             cx.new(|cx| InputState::new(cx).with_placeholder(t("space:roles.searchPlaceholder")));
@@ -328,6 +392,21 @@ impl SpaceSettingsModal {
             ),
             cx.observe(&settings, |_modal, _settings, cx| cx.notify()),
             cx.observe(&profile_settings, |_modal, _profile, cx| cx.notify()),
+            cx.observe(&rules_screening, |_modal, _rules, cx| cx.notify()),
+            cx.observe(&onboarding, |_modal, _onboarding, cx| cx.notify()),
+            cx.observe(&automod, |_modal, _automod, cx| cx.notify()),
+            cx.observe(&insights, |_modal, _insights, cx| cx.notify()),
+            cx.subscribe(
+                &onboarding,
+                |_modal,
+                 _onboarding,
+                 event: &onboarding::space_onboarding_settings::OnboardingSettingsEvent,
+                 cx| match event {
+                    onboarding::space_onboarding_settings::OnboardingSettingsEvent::Preview => {
+                        cx.emit(SpaceSettingsEvent::PreviewOnboarding)
+                    }
+                },
+            ),
             cx.observe(&client_state, |_modal, _state, cx| cx.notify()),
         ];
         let invite_ticker = cx.spawn(async move |modal, cx| {
@@ -357,6 +436,30 @@ impl SpaceSettingsModal {
             cropper,
             remove_icon: false,
             locale_draft: space.as_ref().and_then(|space| space.locale.clone()),
+            rules_channel_draft: space
+                .as_ref()
+                .and_then(|space| space.rules_channel_id.clone()),
+            saving_community: false,
+            rules_screening,
+            onboarding,
+            automod,
+            insights,
+            system_channel_draft: space
+                .as_ref()
+                .and_then(|space| space.system_channel_id.clone()),
+            system_channel_flags_draft: space
+                .as_ref()
+                .and_then(|space| space.system_channel_flags)
+                .unwrap_or(0),
+            default_notification_level_draft: space
+                .as_ref()
+                .and_then(|space| space.default_notification_level)
+                .unwrap_or(mutualzz_client::DEFAULT_NOTIFICATION_LEVEL),
+            verification_level_draft: space
+                .as_ref()
+                .and_then(|space| space.verification_level)
+                .unwrap_or(mutualzz_client::permissions::VERIFICATION_LEVEL_NONE),
+            saving_safety: false,
             profile_settings,
             profile_error: None,
             saving_profile: false,
@@ -402,6 +505,7 @@ impl SpaceSettingsModal {
             role_sortable: roles::role_sortable(),
             expressions_state,
             minecraft_bridge,
+            audit_log: None,
             space_themes_requested: false,
             setting_space_theme: false,
             _invite_ticker: invite_ticker,
@@ -429,6 +533,13 @@ impl SpaceSettingsModal {
     ) {
         match location.page.id {
             "overview" => self.reset_overview(window, cx),
+            "community" => self.reset_community(window, cx),
+            "safety" => self.reset_safety(cx),
+            "onboarding" => self
+                .onboarding
+                .update(cx, |onboarding, cx| onboarding.reset(cx)),
+            "automod" => self.automod.update(cx, |automod, cx| automod.reset(cx)),
+            "insights" => self.insights.update(cx, |insights, cx| insights.reset(cx)),
             "profile" => self
                 .profile_settings
                 .update(cx, |profile, cx| profile.reset(window, cx)),
@@ -486,7 +597,19 @@ impl SpaceSettingsModal {
             "expressions/sounds" => self.expressions_page(EXPRESSION_TYPE_SOUND, window, cx),
             "roles" => self.roles_page(window, cx),
             "invites" => self.invites_page(window, cx),
+            "safety" => self.safety_page(window, cx),
+            "community" => self.community_page(window, cx),
+            "onboarding" => self
+                .onboarding
+                .update(cx, |onboarding, cx| onboarding.render_page(window, cx)),
+            "automod" => self
+                .automod
+                .update(cx, |automod, cx| automod.render_page(window, cx)),
             "bans" => self.bans_page(window, cx),
+            "audit-log" => self.audit_log_page(cx),
+            "insights" => self
+                .insights
+                .update(cx, |insights, cx| insights.render_page(window, cx)),
             "minecraft-bridge/servers" | "minecraft-bridge/players" => {
                 self.minecraft_bridge.clone().into_any_element()
             }
@@ -499,6 +622,19 @@ impl SpaceSettingsModal {
             "explore" if is_owner => self.discovery_page(cx),
             _ => self.overview_page(window, cx),
         }
+    }
+
+    fn audit_log_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let rest = self.rest.clone();
+        let client_state = self.client_state.clone();
+        let space_id = self.space_id.clone();
+        let list = self
+            .audit_log
+            .get_or_insert_with(|| {
+                cx.new(|cx| SpaceAuditLogList::new(rest, client_state, space_id, cx))
+            })
+            .clone();
+        settings_card(cx).child(list).into_any_element()
     }
 
     fn identity(&self, space: &Space, can_open_overview: bool, cx: &mut App) -> AnyElement {

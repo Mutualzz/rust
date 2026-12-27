@@ -918,6 +918,10 @@ impl InputState {
         true
     }
 
+    pub fn move_to_end(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.move_to(self.content.len(), window, cx);
+    }
+
     pub fn selected_range(&self) -> Range<usize> {
         self.selected_range.clone()
     }
@@ -1550,6 +1554,7 @@ impl EntityInputHandler for InputState {
         cx: &mut Context<Self>,
     ) {
         if self.input_type == InputType::Number
+            && !new_text.is_empty()
             && !number_key_allowed(&self.content, self.selected_range.start, new_text)
         {
             return;

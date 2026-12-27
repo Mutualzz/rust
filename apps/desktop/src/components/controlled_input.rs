@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ElementId, Entity, SharedString, Subscription, Window, div, prelude::*,
+    AnyElement, App, ElementId, Entity, Focusable, SharedString, Subscription, Window, div,
+    prelude::*,
 };
 use mutualzz_ui::{
     Input, InputAtoms, InputProps, InputState, InputStateEvent, Textarea, TextareaProps,
@@ -15,6 +16,7 @@ struct ControlledInputState {
     hover_toolbar: Option<Entity<crate::components::markdown::hover_toolbar::HoverToolbar>>,
     on_change: Option<ChangeHandler>,
     synced_value: Option<SharedString>,
+    focus_request: Option<u64>,
     _subscription: Subscription,
 }
 
@@ -35,6 +37,7 @@ pub struct ControlledInput {
     on_change: Option<ChangeHandler>,
     emoji_rest: Option<mutualzz_client::RestClient>,
     max_length: Option<usize>,
+    focus_request: Option<u64>,
 }
 
 impl ControlledInput {
@@ -50,7 +53,13 @@ impl ControlledInput {
             on_change: None,
             emoji_rest: None,
             max_length: None,
+            focus_request: None,
         }
+    }
+
+    pub fn focus_request(mut self, request: u64) -> Self {
+        self.focus_request = Some(request);
+        self
     }
 
     pub fn max_length(mut self, max_length: usize) -> Self {
@@ -153,6 +162,7 @@ impl RenderOnce for ControlledInput {
                 hover_toolbar,
                 on_change: None,
                 synced_value: None,
+                focus_request: None,
                 _subscription: subscription,
             }
         });
@@ -173,6 +183,14 @@ impl RenderOnce for ControlledInput {
             if value_changed {
                 state.update(cx, |state, _cx| state.synced_value = Some(value));
             }
+        }
+        if let Some(request) = self.focus_request {
+            let previous = state.read(cx).focus_request;
+            if previous.is_some_and(|previous| previous != request) {
+                window.focus(&input.focus_handle(cx), cx);
+                input.update(cx, |input, cx| input.move_to_end(window, cx));
+            }
+            state.update(cx, |state, _cx| state.focus_request = Some(request));
         }
         let field = match self.kind {
             ControlledInputKind::Single(props) => {

@@ -222,8 +222,14 @@ impl ChatView {
                 .end_icon(IconName::Trash, Weight::Fill),
             ));
         }
+        let mut follow_group =
+            vec![self.channel_follow_entry(&space_id, &channel_id, is_category, cx)];
+        if is_category {
+            follow_group.extend(self.show_all_channels_entries(&space_id, cx));
+        }
         let entries = group_entries(vec![
             read_group,
+            follow_group,
             overlay_group,
             manage_group,
             copy_group,
@@ -249,6 +255,7 @@ impl ChatView {
             ChannelCreateEvent, ChannelCreateModal,
         };
         let rest = self.rest.clone();
+        let client_state = self.state.clone();
         let parent_name = parent_id.as_deref().and_then(|parent_id| {
             self.state
                 .read(cx)
@@ -256,8 +263,17 @@ impl ChatView {
                 .get(parent_id)
                 .and_then(|parent| parent.name.clone())
         });
-        let modal = cx
-            .new(|cx| ChannelCreateModal::new(rest, space_id, parent_id, parent_name, window, cx));
+        let modal = cx.new(|cx| {
+            ChannelCreateModal::new(
+                rest,
+                client_state,
+                space_id,
+                parent_id,
+                parent_name,
+                window,
+                cx,
+            )
+        });
         let subscription = cx.subscribe_in(
             &modal,
             window,
@@ -329,10 +345,8 @@ impl ChatView {
                 .end_icon(IconName::PaperPlaneTilt, Weight::Fill),
             ));
         }
-        let entries = group_entries(vec![create_group, invite_group]);
-        if entries.is_empty() {
-            return;
-        }
+        let channels_group = self.show_all_channels_entries(&space_id, cx);
+        let entries = group_entries(vec![channels_group, create_group, invite_group]);
         let elevation = crate::components::paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION);
         self.space_menu.update(cx, |menu, cx| {
             menu.show(position, elevation, entries, window, cx)
@@ -581,6 +595,7 @@ impl ChatView {
                 crate::components::channel::category_create_modal::category_create_modal(
                     crate::components::channel::category_create_modal::CategoryCreateProps {
                         rest: self.rest.clone(),
+                        client_state: self.state.clone(),
                         space_id,
                         on_close: Rc::new(move |_window, cx| {
                             let _ = close.update(cx, |chat, cx| {

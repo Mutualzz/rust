@@ -194,12 +194,13 @@ pub struct PendingBackground {
     pub path: PathBuf,
 }
 
-const BACKGROUND_TYPES: [(&str, &str); 5] = [
+const BACKGROUND_TYPES: [(&str, &str); 6] = [
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
     ("jpeg", "image/jpeg"),
     ("webp", "image/webp"),
     ("gif", "image/gif"),
+    ("jxl", "image/jxl"),
 ];
 
 pub fn background_content_type(path: &std::path::Path) -> Option<&'static str> {

@@ -182,15 +182,19 @@ pub fn soundboard_picker(
             ..icon_button::default_props(cx)
         },
     )
-    .aria_label(label.clone());
+    .aria_label(label.clone())
+    .when(in_user_bar, |button| button.grow());
     let trigger = div()
         .when(in_user_bar, |wrapper| wrapper.flex().flex_1())
-        .child(tooltip(
-            format!("{id_prefix}-tooltip"),
-            &label,
-            TooltipPlacement::Top,
-            trigger_button,
-        ));
+        .child(
+            tooltip(
+                format!("{id_prefix}-tooltip"),
+                &label,
+                TooltipPlacement::Top,
+                trigger_button,
+            )
+            .when(in_user_bar, |tooltip| tooltip.grow()),
+        );
     if disabled {
         return trigger.into_any_element();
     }
@@ -227,6 +231,7 @@ pub fn soundboard_picker(
             },
             elevation: embossed(5, 2),
             padding: px(0.0),
+            full_width: in_user_bar,
             ..PopoverProps::default()
         },
     )
@@ -544,12 +549,19 @@ fn volume_button(
         .into_any_element()
 }
 
-fn section_title(section: &SoundSection, state: &ClientState) -> String {
+fn section_title(
+    section: &SoundSection,
+    state: &ClientState,
+    current_space_id: Option<&str>,
+) -> String {
     match &section.kind {
         SoundSectionKind::Favorites => t("chat:voice.soundboard.favorites"),
         SoundSectionKind::Frequent => t("chat:voice.soundboard.frequentlyUsed"),
         SoundSectionKind::Top => {
-            let space_name = section_space_name(state, section);
+            let space_name = current_space_id
+                .and_then(|space_id| state.spaces.iter().find(|space| space.id == space_id))
+                .map(|space| space.name.clone())
+                .unwrap_or_default();
             t_args("chat:voice.soundboard.topSounds", &[("space", &space_name)])
         }
         SoundSectionKind::Space(space_id) => state
@@ -559,16 +571,6 @@ fn section_title(section: &SoundSection, state: &ClientState) -> String {
             .map_or_else(|| space_id.clone(), |space| space.name.clone()),
         SoundSectionKind::Personal => t("chat:voice.soundboard.yourSounds"),
     }
-}
-
-fn section_space_name(state: &ClientState, section: &SoundSection) -> String {
-    section
-        .sounds
-        .first()
-        .and_then(|sound| sound.space_id.as_deref())
-        .and_then(|space_id| state.spaces.iter().find(|space| space.id == space_id))
-        .map(|space| space.name.clone())
-        .unwrap_or_default()
 }
 
 fn section_icon(
@@ -616,7 +618,7 @@ fn rail_button(
     data: &SoundboardPickerData,
     cx: &App,
 ) -> AnyElement {
-    let title = section_title(section, data.state.read(cx));
+    let title = section_title(section, data.state.read(cx), data.space_id.as_deref());
     let section_id = section.kind.id();
     let jump_picker = picker.clone();
     let background = cx.theme().colors.background.solid();
@@ -679,7 +681,7 @@ fn section_block(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let title = section_title(section, data.state.read(cx));
+    let title = section_title(section, data.state.read(cx), current_space_id);
     let section_id = section.kind.id();
     let toggle_picker = picker.clone();
     let toggle_id = section_id.clone();

@@ -306,6 +306,7 @@ pub fn dm_channel_item(
                                     .flex_initial()
                                     .min_w_0()
                                     .typography(TypographyLevel::LabelSm)
+                                    .name_clip_room(TypographyLevel::LabelSm)
                                     .text_color(text_colors.secondary)
                                     .font_weight(FontWeight(if entry.is_unread || active {
                                         EMPHASIZED_WEIGHT

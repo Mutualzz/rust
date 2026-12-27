@@ -10,6 +10,7 @@ use mutualzz_ui::{Input, InputProps, InputState};
 const DECORATOR_SIZE: f32 = 40.0;
 
 struct Host {
+    container_focus: gpui::FocusHandle,
     input: Entity<InputState>,
     field: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
@@ -18,6 +19,7 @@ impl Render for Host {
     fn render(&mut self, _window: &mut gpui::Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let field = self.field.clone();
         div()
+            .track_focus(&self.container_focus)
             .w(px(400.0))
             .p(px(20.0))
             .flex()
@@ -45,7 +47,8 @@ fn open_host(
     let field = Rc::new(Cell::new(None));
     let host_input = input.clone();
     let host_field = field.clone();
-    let (_view, cx) = cx.add_window_view(|_window, _cx| Host {
+    let (_view, cx) = cx.add_window_view(|_window, cx| Host {
+        container_focus: cx.focus_handle(),
         input: host_input,
         field: host_field,
     });

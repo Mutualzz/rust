@@ -562,7 +562,7 @@ fn volume_button(
 }
 
 fn media_download_button(attachment: &Attachment, cx: &App) -> AnyElement {
-    let url = attachment.url.clone();
+    let url = attachment.download_url().to_owned();
     media_icon_button(
         SharedString::from(format!("attachment-media-download-{}", attachment.id)),
         Icon::new(IconName::DownloadSimple),
@@ -1096,7 +1096,7 @@ fn attachment_content(
             .flex_col()
             .child(download_button(
                 SharedString::from(format!("attachment-download-{}", attachment.id)),
-                attachment.url.clone(),
+                attachment.download_url().to_owned(),
                 cx,
             ))
             .child(
@@ -1162,12 +1162,12 @@ pub fn image_viewer(
                     .flex_row()
                     .items_center()
                     .gap(theme_spacing(1.0))
-                    .child(muted_text(attachment.filename.clone()))
+                    .child(muted_text(attachment.download_name().to_owned()))
                     .child(muted_text("·".to_owned()))
-                    .child(muted_text(format_bytes(attachment.size)))
+                    .child(muted_text(format_bytes(attachment.download_size())))
                     .child(download_button(
                         SharedString::from("image-viewer-download"),
-                        attachment.url.clone(),
+                        attachment.download_url().to_owned(),
                         cx,
                     )),
             ),
@@ -1190,7 +1190,21 @@ mod tests {
             spoiler: false,
             nsfw: None,
             nsfw_status: None,
+            original: None,
         }
+    }
+
+    #[test]
+    fn downloads_prefer_the_original_file() {
+        let mut attachment = video_attachment(None, None);
+        assert_eq!(attachment.download_url(), "https://cdn.example/clip.mp4");
+        attachment.original = serde_json::from_str(
+            r#"{"filename":"photo.jxl","size":9,"contentType":"image/jxl","url":"https://cdn.example/photo.jxl"}"#,
+        )
+        .unwrap();
+        assert_eq!(attachment.download_url(), "https://cdn.example/photo.jxl");
+        assert_eq!(attachment.download_name(), "photo.jxl");
+        assert_eq!(attachment.download_size(), 9);
     }
 
     #[test]

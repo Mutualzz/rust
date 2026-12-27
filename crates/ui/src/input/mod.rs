@@ -302,6 +302,7 @@ impl RenderOnce for Input {
                     move |_event, window, cx| {
                         if !window.default_prevented() {
                             window.focus(&focus_handle, cx);
+                            window.prevent_default();
                         }
                     },
                 )

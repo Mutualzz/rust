@@ -13,7 +13,9 @@ use mutualzz_protocol::{
     RelationshipDeletePayload, Role, Space, SpaceNotificationSettings, TypingStartPayload, User,
     UserSettings,
 };
-use mutualzz_protocol::{Expression, ExpressionDeletePayload, MemberRoleChange, SpaceMember};
+use mutualzz_protocol::{
+    Expression, ExpressionDeletePayload, MemberRoleChange, ReactionEmoji, SpaceMember,
+};
 use serde::Deserialize;
 
 use crate::GatewayEvent;
@@ -105,6 +107,7 @@ pub fn is_notification_mute_active(
 
 pub fn resolve_effective_notification_level(
     space: Option<&SpaceNotificationSettings>,
+    space_default_level: Option<u8>,
     read_state: Option<&ReadState>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> u8 {
@@ -120,7 +123,10 @@ pub fn resolve_effective_notification_level(
     if is_notification_mute_active(space.and_then(|space| space.muted_until.as_deref()), now) {
         return NOTIFICATION_LEVEL_NOTHING;
     }
-    space.map_or(DEFAULT_NOTIFICATION_LEVEL, |space| space.level)
+    space
+        .and_then(|space| space.level)
+        .or(space_default_level)
+        .unwrap_or(DEFAULT_NOTIFICATION_LEVEL)
 }
 
 impl ReadState {
@@ -232,6 +238,8 @@ pub struct ClientState {
     pub notification_preferences: NotificationPreferences,
     pub privacy_preferences: PrivacyPreferences,
     pub nsfw_enabled: bool,
+    pub show_tour: bool,
+    pub profile_editor_tour_seen: bool,
     pub age_verification_pending: bool,
     pub age_verification_checking: bool,
     pub space_positions: Vec<String>,
@@ -254,6 +262,7 @@ pub struct ClientState {
     pub last_mention_messages: HashMap<String, mutualzz_protocol::Message>,
     pub mention_inbox: crate::inbox_mentions::MentionsCache,
     pub space_notification_settings: HashMap<String, SpaceNotificationSettings>,
+    pub space_channel_follows: HashMap<String, mutualzz_protocol::SpaceChannelFollows>,
     pub space_invites: HashMap<String, Vec<crate::Invite>>,
     pub custom_themes: Vec<mutualzz_protocol::ApiTheme>,
     pub saved_theme_ids: Vec<String>,
@@ -274,6 +283,12 @@ impl ClientState {
                 self.bridge_chat.set_players(&bridge_id, players)
             }
             Some(BridgeChatEvent::Removed { bridge_id }) => self.bridge_chat.clear(&bridge_id),
+            Some(BridgeChatEvent::Acked {
+                bridge_id,
+                last_acked_id,
+            }) => self
+                .bridge_chat
+                .apply_remote_ack(&bridge_id, &last_acked_id),
             None => {}
         }
         Ok(())
@@ -543,6 +558,11 @@ impl ClientState {
             }
             "MESSAGE_ACK" => self.apply_ack(serde_json::from_value(data)?),
             "READ_STATE_UPDATE" => self.merge_read_state(serde_json::from_value(data)?),
+            "SPACE_CHANNEL_FOLLOWS_UPDATE" => {
+                let follows: mutualzz_protocol::SpaceChannelFollows = serde_json::from_value(data)?;
+                self.space_channel_follows
+                    .insert(follows.space_id.clone(), follows);
+            }
             "SPACE_NOTIFICATION_SETTINGS_UPDATE" => {
                 let settings: SpaceNotificationSettings = serde_json::from_value(data)?;
                 self.space_notification_settings
@@ -728,6 +748,12 @@ impl ClientState {
             .into_iter()
             .map(|settings| (settings.space_id.clone(), settings))
             .collect();
+        self.space_channel_follows = ready
+            .space_channel_follows
+            .unwrap_or_default()
+            .into_iter()
+            .map(|follows| (follows.space_id.clone(), follows))
+            .collect();
         self.presences = ready.merged_presences;
         self.relationships = ready.relationships;
         self.users = ready
@@ -775,6 +801,8 @@ impl ClientState {
             self.privacy_preferences
                 .apply(&settings.privacy_preferences);
             self.nsfw_enabled = settings.nsfw_enabled.unwrap_or(false);
+            self.show_tour = settings.show_tour.unwrap_or(false);
+            self.profile_editor_tour_seen = settings.profile_editor_tour_seen.unwrap_or(false);
         } else {
             self.space_positions.clear();
             self.current_theme_id = None;
@@ -1196,6 +1224,12 @@ impl ClientState {
         if let Some(Some(changelog_id)) = settings.last_seen_changelog_id {
             self.mark_changelog_seen(&changelog_id);
         }
+        if let Some(show_tour) = settings.show_tour {
+            self.show_tour = show_tour;
+        }
+        if let Some(profile_editor_tour_seen) = settings.profile_editor_tour_seen {
+            self.profile_editor_tour_seen = profile_editor_tour_seen;
+        }
         if let Some(reduced_motion) = settings.reduced_motion {
             self.reduced_motion = reduced_motion;
         }
@@ -1287,9 +1321,11 @@ impl ClientState {
         if self.space_positions.is_empty() {
             return self.spaces.iter().collect();
         }
+        let mut seen_space_ids = HashSet::new();
         let positioned = self
             .space_positions
             .iter()
+            .filter(|space_id| seen_space_ids.insert(space_id.as_str()))
             .filter_map(|space_id| self.spaces.iter().find(|space| &space.id == space_id));
         let unpositioned = self
             .spaces
@@ -1317,14 +1353,6 @@ impl ClientState {
         self.channels
             .values()
             .map(|channel| self.channel_unread(channel).display_mention_count)
-            .sum()
-    }
-
-    pub fn direct_message_mention_count(&self) -> u32 {
-        self.channels
-            .values()
-            .filter(|channel| channel.is_direct_message())
-            .map(|channel| self.channel_unread(channel).mention_count)
             .sum()
     }
 
@@ -1708,7 +1736,168 @@ impl ClientState {
         let Some(member) = self.own_space_member(space_id) else {
             return 0;
         };
-        crate::permissions::member_base_permissions(space, user_id, &member.role_ids())
+        crate::permissions::apply_verification_bits(
+            crate::permissions::apply_timeout_bits(
+                crate::permissions::member_base_permissions(space, user_id, &member.role_ids()),
+                member.timeout_until.as_deref(),
+            ),
+            self.own_verification_block(space_id).as_ref(),
+        )
+    }
+
+    pub fn can_act_on_minecraft_player(
+        &self,
+        space_id: &str,
+        permission: u64,
+        linked_user_id: Option<&str>,
+    ) -> bool {
+        let Some(actor) = self.own_space_member(space_id) else {
+            return false;
+        };
+        let Some(space) = self.spaces.iter().find(|space| space.id == space_id) else {
+            return false;
+        };
+        let linked_role_ids =
+            linked_user_id.and_then(|user_id| self.space_member_role_ids(space, user_id));
+        crate::roles::can_act_on_minecraft_player(
+            &crate::roles::MinecraftPlayerCheck {
+                space,
+                actor_id: &actor.user_id,
+                actor_role_ids: &actor.role_ids(),
+                actor_permissions: self.own_space_permissions(space_id),
+                linked_user_id,
+                linked_role_ids: linked_role_ids.as_deref(),
+            },
+            permission,
+        )
+    }
+
+    fn space_member_role_ids(&self, space: &Space, user_id: &str) -> Option<Vec<String>> {
+        if let Some(member) = space
+            .members
+            .iter()
+            .flatten()
+            .find(|member| member.user_id == user_id)
+        {
+            return Some(member.role_ids());
+        }
+        self.member_list_windows
+            .get(&space.id)?
+            .rows
+            .iter()
+            .flatten()
+            .find_map(|row| match row {
+                crate::MemberListRow::Member(member) if member.user_id == user_id => Some(
+                    member
+                        .roles
+                        .iter()
+                        .flatten()
+                        .map(|role| role.role_id.clone())
+                        .collect(),
+                ),
+                _ => None,
+            })
+    }
+
+    pub fn own_verification_block(
+        &self,
+        space_id: &str,
+    ) -> Option<crate::permissions::VerificationBlock> {
+        let user = self.current_user.as_ref()?;
+        let space = self.spaces.iter().find(|space| space.id == space_id)?;
+        if space.owner_id.as_deref() == Some(user.id.as_str()) {
+            return None;
+        }
+        let member = self.own_space_member(space_id)?;
+        let role_ids = member.role_ids();
+        let role_bits = crate::permissions::member_base_permissions(space, &user.id, &role_ids);
+        if let Some(block) = crate::permissions::rules_screening_block(
+            space.rules_screening_enabled.unwrap_or(false),
+            member.flags,
+            role_bits,
+        ) {
+            return Some(block);
+        }
+        let level = space.verification_level.unwrap_or_default();
+        if level == crate::permissions::VERIFICATION_LEVEL_NONE {
+            return None;
+        }
+        let extra_role_count = role_ids
+            .iter()
+            .filter(|role_id| role_id.as_str() != space_id)
+            .count();
+        if crate::permissions::is_verification_exempt(role_bits, extra_role_count) {
+            return None;
+        }
+        crate::permissions::verification_block_at(
+            level,
+            user.has_flag(mutualzz_protocol::USER_FLAG_VERIFIED),
+            user.created_at.as_deref(),
+            member.joined_at.as_deref(),
+            chrono::Utc::now(),
+        )
+    }
+
+    pub fn mark_onboarding_completed(&mut self, space_id: &str, rules_accepted: bool) {
+        let Some(user_id) = self.current_user.as_ref().map(|user| user.id.clone()) else {
+            return;
+        };
+        if let Some(member) = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_mut())
+            .and_then(|members| members.iter_mut().find(|member| member.user_id == user_id))
+        {
+            member.flags |= mutualzz_protocol::MEMBER_FLAG_ONBOARDING_COMPLETED;
+            if rules_accepted {
+                member.flags &= !mutualzz_protocol::MEMBER_FLAG_PENDING_RULES;
+            }
+        }
+    }
+
+    pub fn guide_rules_todo(&self, space_id: &str) -> Option<crate::space_guide::GuideRulesTodo> {
+        let space = self.spaces.iter().find(|space| space.id == space_id)?;
+        let flags = self
+            .own_space_member(space_id)
+            .map(|member| member.flags)
+            .unwrap_or_default();
+        crate::space_guide::guide_rules_todo(space.rules_screening_enabled.unwrap_or(false), flags)
+    }
+
+    pub fn mark_rules_accepted(&mut self, space_id: &str) {
+        let Some(user_id) = self.current_user.as_ref().map(|user| user.id.clone()) else {
+            return;
+        };
+        if let Some(member) = self
+            .spaces
+            .iter_mut()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.members.as_mut())
+            .and_then(|members| members.iter_mut().find(|member| member.user_id == user_id))
+        {
+            member.flags &= !mutualzz_protocol::MEMBER_FLAG_PENDING_RULES;
+        }
+    }
+
+    pub fn own_timeout_ends_at(&self, space_id: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+        let member = self.own_space_member(space_id)?;
+        let timeout_until = member.timeout_until.as_deref();
+        crate::permissions::is_timed_out(timeout_until)
+            .then(|| crate::permissions::timeout_ends_at(timeout_until))
+            .flatten()
+    }
+
+    pub fn member_timeout_ends_at(
+        &self,
+        space_id: &str,
+        user_id: &str,
+    ) -> Option<chrono::DateTime<chrono::Utc>> {
+        let member = self.known_space_member(space_id, user_id)?;
+        let timeout_until = member.timeout_until.as_deref();
+        crate::permissions::is_timed_out(timeout_until)
+            .then(|| crate::permissions::timeout_ends_at(timeout_until))
+            .flatten()
     }
 
     pub fn own_channel_permissions(&self, channel_id: &str) -> Option<u64> {
@@ -1731,10 +1920,11 @@ impl ClientState {
         if space.roles.as_deref().unwrap_or_default().is_empty() {
             return Some(0);
         }
-        let member_role_ids = self
-            .own_space_member(space_id)
+        let own_member = self.own_space_member(space_id);
+        let member_role_ids = own_member
             .map(|member| member.role_ids())
             .unwrap_or_default();
+        let timeout_until = own_member.and_then(|member| member.timeout_until.clone());
         let base_bits = self.own_space_permissions(space_id);
         if crate::permissions::has_permission(
             base_bits,
@@ -1748,15 +1938,21 @@ impl ClientState {
             .and_then(|parent_id| self.channels.get(parent_id))
             .and_then(|parent| parent.overwrites.as_deref())
             .unwrap_or_default();
-        Some(crate::permissions::resolve_effective_channel_bits(
-            base_bits,
-            &crate::permissions::OverwriteTarget {
-                everyone_role_id: space_id,
-                member_role_ids: &member_role_ids,
-                user_id,
-            },
-            parent_overwrites,
-            channel.overwrites.as_deref().unwrap_or_default(),
+        Some(crate::permissions::apply_verification_bits(
+            crate::permissions::apply_timeout_bits(
+                crate::permissions::resolve_effective_channel_bits(
+                    base_bits,
+                    &crate::permissions::OverwriteTarget {
+                        everyone_role_id: space_id,
+                        member_role_ids: &member_role_ids,
+                        user_id,
+                    },
+                    parent_overwrites,
+                    channel.overwrites.as_deref().unwrap_or_default(),
+                ),
+                timeout_until.as_deref(),
+            ),
+            self.own_verification_block(space_id).as_ref(),
         ))
     }
 
@@ -1796,6 +1992,44 @@ impl ClientState {
                 remaining.as_millis().div_ceil(1000) as u64
             })
             .unwrap_or(0)
+    }
+
+    pub fn channel_access_context(
+        &self,
+        channel_id: &str,
+    ) -> Option<crate::channel_access::ChannelAccessContext> {
+        let channel = self.channels.get(channel_id)?;
+        let space_id = channel.space_id.as_deref()?;
+        let space = self.spaces.iter().find(|space| space.id == space_id)?;
+        let parent = channel
+            .parent_id
+            .as_ref()
+            .and_then(|parent_id| self.channels.get(parent_id));
+        Some(crate::channel_access::ChannelAccessContext {
+            space_id: space_id.to_owned(),
+            roles: space.roles.clone().unwrap_or_default(),
+            parent_drafts: parent.map(|parent| {
+                crate::channel_overwrites::build_overwrite_draft_map(
+                    parent.overwrites.as_deref().unwrap_or_default(),
+                )
+            }),
+        })
+    }
+
+    pub fn is_channel_private(&self, channel_id: &str) -> bool {
+        let Some(channel) = self.channels.get(channel_id) else {
+            return false;
+        };
+        let Some(context) = self.channel_access_context(channel_id) else {
+            return false;
+        };
+        if channel.is_thread() || !context.roles.iter().any(|role| role.id == context.space_id) {
+            return false;
+        }
+        let drafts = crate::channel_overwrites::build_overwrite_draft_map(
+            channel.overwrites.as_deref().unwrap_or_default(),
+        );
+        crate::channel_access::is_channel_private(&drafts, &context)
     }
 
     pub fn has_channel_permission(&self, channel_id: &str, flag: u64) -> bool {
@@ -1975,6 +2209,9 @@ impl ClientState {
             typing_text: member.typing_text.clone(),
             roles: member.roles.clone(),
             equipped_cosmetics: member.equipped_cosmetics.clone(),
+            timeout_until: member.timeout_until.clone(),
+            joined_at: member.joined_at.clone(),
+            flags: 0,
         };
         let window_member = || {
             self.member_list_windows
@@ -2211,6 +2448,7 @@ impl ClientState {
             searched.bio = member.bio.clone();
             searched.pronouns = member.pronouns.clone();
             searched.equipped_cosmetics = member.equipped_cosmetics.clone();
+            searched.timeout_until = member.timeout_until.clone();
             if member.roles.is_some() {
                 searched.roles = member.roles.clone();
             }
@@ -2227,6 +2465,7 @@ impl ClientState {
                     row_member.bio = member.bio.clone();
                     row_member.pronouns = member.pronouns.clone();
                     row_member.equipped_cosmetics = member.equipped_cosmetics.clone();
+                    row_member.timeout_until = member.timeout_until.clone();
                 }
             }
         }
@@ -2296,6 +2535,47 @@ impl ClientState {
                 role_id: change.role_id,
             });
         }
+    }
+
+    pub fn channel_icon_emoji(&self, channel: &Channel) -> Option<ReactionEmoji> {
+        let space_id = channel.space_id.as_deref()?;
+        let expressions = self
+            .spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.expressions.as_deref())
+            .unwrap_or_default();
+        crate::forums::forum_emoji_to_reaction(
+            expressions,
+            channel.icon_emoji_id.as_deref(),
+            channel.icon_emoji_name.as_deref(),
+        )
+    }
+
+    pub fn find_expression(&self, expression_id: &str) -> Option<&Expression> {
+        self.expressions
+            .iter()
+            .chain(
+                self.spaces
+                    .iter()
+                    .flat_map(|space| space.expressions.as_deref().unwrap_or_default()),
+            )
+            .find(|expression| expression.id == expression_id)
+    }
+
+    pub fn forum_emoji(
+        &self,
+        emoji_id: Option<&str>,
+        emoji_name: Option<&str>,
+    ) -> Option<ReactionEmoji> {
+        if let Some(emoji_id) = emoji_id {
+            return self
+                .find_expression(emoji_id)
+                .map(|expression| ReactionEmoji::Expression {
+                    expression: expression.clone(),
+                });
+        }
+        crate::forums::forum_emoji_to_reaction(&[], None, emoji_name)
     }
 
     pub(crate) fn add_expression(&mut self, expression: Expression) {
@@ -2382,6 +2662,10 @@ impl ClientState {
         space.flags = update.flags;
         space.vanity_code = update.vanity_code;
         space.vanity_channel_id = update.vanity_channel_id;
+        space.system_channel_id = update.system_channel_id;
+        space.system_channel_flags = update.system_channel_flags;
+        space.verification_level = update.verification_level;
+        space.default_notification_level = update.default_notification_level;
         if update.nsfw.is_some() {
             space.nsfw = update.nsfw;
         }
@@ -2393,6 +2677,11 @@ impl ClientState {
         space.links = update.links;
         space.show_links = update.show_links;
         space.game_ids = update.game_ids;
+        space.rules_channel_id = update.rules_channel_id;
+        space.guide_banner = update.guide_banner;
+        if update.rules_screening_enabled.is_some() {
+            space.rules_screening_enabled = update.rules_screening_enabled;
+        }
         if let Some(members) = update.members {
             let existing = space.members.get_or_insert_with(Vec::new);
             for member in members {
@@ -2797,6 +3086,23 @@ impl ClientState {
             .collect()
     }
 
+    pub fn rail_direct_message_channels(&self, open_channel_id: Option<&str>) -> Vec<&Channel> {
+        self.direct_message_channels()
+            .into_iter()
+            .filter(|channel| {
+                open_channel_id != Some(channel.id.as_str())
+                    && self.channel_is_unread(channel)
+                    && self.channel_unread(channel).display_mention_count > 0
+                    && !(channel.channel_type == ChannelType::Dm
+                        && channel
+                            .recipients
+                            .iter()
+                            .flatten()
+                            .any(|user| self.i_blocked(&user.id)))
+            })
+            .collect()
+    }
+
     pub fn mentioned_channels(&self) -> Vec<&Channel> {
         let mut channels: Vec<&Channel> = self
             .channels
@@ -2853,6 +3159,13 @@ impl ClientState {
             .author_id
             .as_deref()
             .is_some_and(|author_id| self.i_blocked(author_id));
+        let in_hidden_channel = self
+            .channels
+            .get(&message.channel_id)
+            .and_then(|channel| channel.space_id.as_deref())
+            .is_some_and(|space_id| {
+                self.is_channel_hidden_by_follows(space_id, &message.channel_id)
+            });
         let Some(channel) = self.channels.get_mut(&message.channel_id) else {
             return false;
         };
@@ -2883,6 +3196,7 @@ impl ClientState {
                         current_user_id.is_some()
                             && mention.id.as_deref() == current_user_id.as_deref()
                     }
+                    _ if in_hidden_channel => false,
                     "role" => mention
                         .id
                         .as_ref()
@@ -3058,12 +3372,31 @@ impl ClientState {
         read_state.apply_payload(&payload);
     }
 
+    pub fn space_default_notification_level(&self, space_id: &str) -> Option<u8> {
+        self.spaces
+            .iter()
+            .find(|space| space.id == space_id)
+            .and_then(|space| space.default_notification_level)
+    }
+
+    pub fn space_notification_level(&self, space_id: &str) -> u8 {
+        self.space_notification_settings
+            .get(space_id)
+            .and_then(|settings| settings.level)
+            .or_else(|| self.space_default_notification_level(space_id))
+            .unwrap_or(DEFAULT_NOTIFICATION_LEVEL)
+    }
+
     pub fn effective_notification_level(&self, channel: &Channel) -> u8 {
         resolve_effective_notification_level(
             channel
                 .space_id
                 .as_ref()
                 .and_then(|space_id| self.space_notification_settings.get(space_id)),
+            channel
+                .space_id
+                .as_deref()
+                .and_then(|space_id| self.space_default_notification_level(space_id)),
             self.read_states.get(&channel.id),
             chrono::Utc::now(),
         )
@@ -3275,7 +3608,14 @@ impl ClientState {
             .and_then(|channel_id| self.channels.get(channel_id))
             .and_then(|channel| channel.space_id.as_deref());
         let candidates = match active_space_id {
-            Some(space_id) => self.navigable_space_channels(space_id),
+            Some(space_id) => self
+                .navigable_space_channels(space_id)
+                .into_iter()
+                .filter(|channel| {
+                    Some(channel.id.as_str()) == active_channel_id
+                        || !self.is_channel_hidden_by_follows(space_id, &channel.id)
+                })
+                .collect(),
             None => self.direct_message_channels(),
         };
         let total = candidates.len() as i64;
@@ -3552,6 +3892,43 @@ mod tests {
             ))
             .unwrap();
         assert!(space_ids(&state).is_empty());
+    }
+
+    #[test]
+    fn channel_icon_emoji_only_resolves_emoji_of_the_same_space() {
+        let mut state = ClientState::default();
+        for (space_id, expression_id) in [("7", "20"), ("8", "21")] {
+            state
+                .apply(dispatch(
+                    "SPACE_CREATE",
+                    json!({ "id": space_id, "name": "Space", "icon": null, "ownerId": "1", "channels": [] }),
+                ))
+                .unwrap();
+            state
+                .apply(dispatch(
+                    "EXPRESSION_CREATE",
+                    json!({ "id": expression_id, "type": 1, "name": "wave", "assetHash": "hash", "authorId": "1", "spaceId": space_id, "animated": false }),
+                ))
+                .unwrap();
+        }
+        let icon = |emoji_id: Option<&str>, emoji_name: Option<&str>| {
+            let channel: Channel = serde_json::from_value(json!({
+                "id": "30", "type": 2, "spaceId": "7", "position": 0,
+                "iconEmojiId": emoji_id, "iconEmojiName": emoji_name
+            }))
+            .unwrap();
+            state.channel_icon_emoji(&channel)
+        };
+        assert!(matches!(
+            icon(Some("20"), None),
+            Some(ReactionEmoji::Expression { expression }) if expression.id == "20"
+        ));
+        assert!(icon(Some("21"), None).is_none());
+        assert!(matches!(
+            icon(None, Some("🎮")),
+            Some(ReactionEmoji::Unicode { value }) if value == "🎮"
+        ));
+        assert!(icon(None, None).is_none());
     }
 
     #[test]
@@ -4476,6 +4853,18 @@ mod tests {
         assert_eq!(order(&state), ["30", "10", "20"]);
         assert_eq!(state.move_space(1, 1), None);
         assert_eq!(state.move_space(0, 3), None);
+
+        state
+            .apply(dispatch(
+                "USER_SETTINGS_UPDATE",
+                json!({ "spacePositions": ["20", "20", "30", "20", "10"] }),
+            ))
+            .unwrap();
+        assert_eq!(order(&state), ["20", "30", "10"]);
+        assert_eq!(
+            state.move_space(0, 1),
+            Some(vec!["30".to_owned(), "20".to_owned(), "10".to_owned()])
+        );
     }
 
     #[test]
@@ -4554,6 +4943,49 @@ mod tests {
     }
 
     #[test]
+    fn rail_shows_unread_direct_messages_except_open_muted_and_blocked() {
+        let rail_ids = |state: &ClientState, open_channel_id: Option<&str>| -> Vec<String> {
+            state
+                .rail_direct_message_channels(open_channel_id)
+                .into_iter()
+                .map(|channel| channel.id.clone())
+                .collect()
+        };
+        let mut state = state_with_dms();
+        assert!(rail_ids(&state, None).is_empty());
+
+        for (message_id, channel_id, author_id) in [("2001", "100", "2"), ("2002", "200", "3")] {
+            state
+                .apply(dispatch(
+                    "MESSAGE_CREATE",
+                    json!({ "id": message_id, "channelId": channel_id, "authorId": author_id }),
+                ))
+                .unwrap();
+        }
+        assert_eq!(rail_ids(&state, None), ["200", "100"]);
+        assert_eq!(rail_ids(&state, Some("200")), ["100"]);
+
+        state.read_states.get_mut("200").unwrap().notification_level =
+            Some(NOTIFICATION_LEVEL_NOTHING);
+        assert_eq!(rail_ids(&state, None), ["100"]);
+
+        state
+            .apply(dispatch(
+                "RELATIONSHIP_CREATE",
+                json!({
+                    "id": "1", "userId": "1", "otherUserId": "2",
+                    "type": mutualzz_protocol::RELATIONSHIP_BLOCKED
+                }),
+            ))
+            .unwrap();
+        assert!(rail_ids(&state, None).is_empty());
+
+        state.read_states.get_mut("200").unwrap().notification_level = None;
+        state.mark_channels_read(&["200".to_owned()]);
+        assert!(rail_ids(&state, None).is_empty());
+    }
+
+    #[test]
     fn inbox_counts_split_unread_direct_messages_from_mentioned_channels() {
         let mut state = state_with_dms();
         state
@@ -4591,7 +5023,7 @@ mod tests {
         let past = (now - chrono::Duration::hours(1)).to_rfc3339();
         let space = |level: u8, muted_until: Option<String>| SpaceNotificationSettings {
             space_id: "1".to_owned(),
-            level,
+            level: Some(level),
             muted_until,
             suppress_everyone: false,
             suppress_roles: false,
@@ -4602,12 +5034,13 @@ mod tests {
             ..ReadState::default()
         };
         assert_eq!(
-            resolve_effective_notification_level(None, None, now),
+            resolve_effective_notification_level(None, None, None, now),
             DEFAULT_NOTIFICATION_LEVEL
         );
         assert_eq!(
             resolve_effective_notification_level(
                 Some(&space(NOTIFICATION_LEVEL_ALL, Some(future.clone()))),
+                None,
                 Some(&channel(Some(NOTIFICATION_LEVEL_ALL), None)),
                 now
             ),
@@ -4617,6 +5050,7 @@ mod tests {
             resolve_effective_notification_level(
                 Some(&space(NOTIFICATION_LEVEL_ALL, Some(future.clone()))),
                 None,
+                None,
                 now
             ),
             NOTIFICATION_LEVEL_NOTHING
@@ -4624,10 +5058,24 @@ mod tests {
         assert_eq!(
             resolve_effective_notification_level(
                 Some(&space(NOTIFICATION_LEVEL_ALL, Some(past))),
+                None,
                 Some(&channel(None, Some(future))),
                 now
             ),
             NOTIFICATION_LEVEL_NOTHING
+        );
+        assert_eq!(
+            resolve_effective_notification_level(None, Some(NOTIFICATION_LEVEL_ALL), None, now),
+            NOTIFICATION_LEVEL_ALL
+        );
+        assert_eq!(
+            resolve_effective_notification_level(
+                Some(&space(NOTIFICATION_LEVEL_MENTIONS, None)),
+                Some(NOTIFICATION_LEVEL_ALL),
+                None,
+                now
+            ),
+            NOTIFICATION_LEVEL_MENTIONS
         );
     }
 

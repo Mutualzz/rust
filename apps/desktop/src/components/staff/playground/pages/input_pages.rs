@@ -559,7 +559,6 @@ pub(super) fn select_page(
 #[derive(Debug, Clone, Copy)]
 struct ColorKnobs {
     size: Size,
-    alpha: bool,
     gradient: bool,
     random: bool,
     disabled: bool,
@@ -584,7 +583,6 @@ pub(super) fn input_color_page(
     let state = window.use_keyed_state("playground-input-color-knobs", cx, |_window, _cx| {
         ColorKnobs {
             size: Size::Md,
-            alpha: true,
             gradient: false,
             random: true,
             disabled: false,
@@ -601,13 +599,6 @@ pub(super) fn input_color_page(
         style_handler(&state),
         cx,
     );
-    knob_elements.push(knob_switch(
-        "playground-input-color-alpha",
-        "allowAlpha",
-        knobs.alpha,
-        flag_handler(&state, |knobs| &mut knobs.alpha),
-        cx,
-    ));
     knob_elements.push(knob_switch(
         "playground-input-color-gradient",
         "allowGradient",

@@ -153,6 +153,10 @@ fn nav_groups() -> [StaffNavGroup; 4] {
                         IconName::Newspaper,
                     )
                 },
+                StaffNavItem {
+                    developer_only: true,
+                    ..nav_item(StaffPage::Status, "staff:nav.status", IconName::Heartbeat)
+                },
                 nav_item(
                     StaffPage::Playground,
                     "staff:nav.playground",
@@ -320,7 +324,12 @@ fn nav_id(page: &StaffPage) -> &'static str {
         StaffPage::Applications => "staff-nav-applications",
         StaffPage::Activity => "staff-nav-activity",
         StaffPage::Changelogs => "staff-nav-changelogs",
+        StaffPage::Status => "staff-nav-status",
         StaffPage::Playground => "staff-nav-playground",
+        StaffPage::ChildSafety => "staff-nav-child-safety",
+        StaffPage::SafetyReview => "staff-nav-safety-review",
+        StaffPage::LinkSignals => "staff-nav-link-signals",
+        StaffPage::Discovery => "staff-nav-discovery",
         _ => "staff-nav-lookup",
     }
 }

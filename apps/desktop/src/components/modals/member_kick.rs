@@ -40,15 +40,12 @@ impl MemberKickState {
         on_done: FormDone,
         cx: &mut Context<Self>,
     ) {
-        let reason = if self.edited {
-            self.reason.read(cx).text().to_owned()
-        } else {
-            t("space:bans.noReason")
-        };
+        let reason = self.edited.then(|| self.reason.read(cx).text().to_owned());
         self.kicking = true;
         cx.notify();
         let request = Tokio::spawn_result(cx, async move {
-            rest.kick_member(&space_id, &user_id, &reason).await
+            rest.kick_member(&space_id, &user_id, reason.as_deref())
+                .await
         });
         cx.spawn(async move |state, cx| {
             let result = request.await;

@@ -21,7 +21,7 @@ impl ThemeCreatorPage {
         let rail = SpacesSidebar {
             on_dms: false,
             show_unread_dms_pill: false,
-            dm_mention_count: 0,
+            unread_dms: Vec::new(),
             spaces: data
                 .rail_space_ids
                 .iter()
@@ -70,8 +70,7 @@ impl ThemeCreatorPage {
                     name: row.name.clone(),
                     channel_type: row.channel_type,
                     has_parent: row.nested,
-                    icon_url: None,
-                    rounded_icon: false,
+                    custom_icon: None,
                     is_unread: row.unread,
                     mention_count: row.mention_count,
                     notification_muted: false,
@@ -96,7 +95,7 @@ impl ThemeCreatorPage {
             },
             sortable: None,
             voice: None,
-            bridges: None,
+            nav: None,
         };
         let user_bar = state.current_user.clone().map(|account| {
             let status = data.people[0].status.clone();

@@ -199,6 +199,83 @@ pub fn can_manage_member(check: &ManageCheck, permission: u64) -> bool {
     ) == std::cmp::Ordering::Greater
 }
 
+pub struct MinecraftPlayerCheck<'space> {
+    pub space: &'space Space,
+    pub actor_id: &'space str,
+    pub actor_role_ids: &'space [String],
+    pub actor_permissions: u64,
+    pub linked_user_id: Option<&'space str>,
+    pub linked_role_ids: Option<&'space [String]>,
+}
+
+pub fn can_act_on_minecraft_player(check: &MinecraftPlayerCheck, permission: u64) -> bool {
+    if !crate::permissions::has_minecraft_permission(check.actor_permissions, permission) {
+        return false;
+    }
+    let Some(linked_user_id) = check.linked_user_id else {
+        return true;
+    };
+    let owner_id = check.space.owner_id.as_deref();
+    if linked_user_id == check.actor_id || owner_id == Some(check.actor_id) {
+        return true;
+    }
+    if owner_id == Some(linked_user_id) {
+        return false;
+    }
+    if crate::permissions::has_permission(
+        check.actor_permissions,
+        crate::permissions::PERMISSION_ADMINISTRATOR,
+    ) {
+        return true;
+    }
+    let Some(linked_role_ids) = check.linked_role_ids else {
+        return true;
+    };
+    let top_position = |role_ids: &[String]| {
+        highest_role(check.space, role_ids.iter().map(String::as_str)).map(|role| role.position)
+    };
+    top_position(check.actor_role_ids) > top_position(linked_role_ids)
+}
+
+pub fn can_time_out_member(check: &ManageCheck) -> bool {
+    if check.target_id == check.actor_id {
+        return false;
+    }
+    if check.space.owner_id.as_deref() == Some(check.target_id) {
+        return false;
+    }
+    let target_permissions = crate::permissions::member_base_permissions(
+        check.space,
+        check.target_id,
+        check.target_role_ids,
+    );
+    if crate::permissions::has_permission(
+        target_permissions,
+        crate::permissions::PERMISSION_ADMINISTRATOR,
+    ) {
+        return false;
+    }
+    if !crate::permissions::has_permission(
+        check.actor_permissions,
+        crate::permissions::PERMISSION_MODERATE_MEMBERS,
+    ) {
+        return false;
+    }
+    if check.space.owner_id.as_deref() == Some(check.actor_id)
+        || crate::permissions::has_permission(
+            check.actor_permissions,
+            crate::permissions::PERMISSION_ADMINISTRATOR,
+        )
+    {
+        return true;
+    }
+    compare_role_hierarchy(
+        check.space,
+        check.actor_role_ids.iter().map(String::as_str),
+        check.target_role_ids.iter().map(String::as_str),
+    ) == std::cmp::Ordering::Greater
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoleHierarchy {
     pub actor_is_owner: bool,
@@ -521,6 +598,8 @@ mod tests {
             flags: None,
             vanity_code: None,
             vanity_channel_id: None,
+            system_channel_id: None,
+            system_channel_flags: None,
             nsfw: None,
             roles: Some(vec![
                 role("1", 99),
@@ -550,6 +629,8 @@ mod tests {
             flags: None,
             vanity_code: None,
             vanity_channel_id: None,
+            system_channel_id: None,
+            system_channel_flags: None,
             nsfw: None,
             roles: Some(vec![
                 role("1", 0),
@@ -609,5 +690,62 @@ mod tests {
             message_author_color(true, None, Some("#0f0")).as_deref(),
             Some("#0f0")
         );
+    }
+
+    #[test]
+    fn minecraft_players_follow_the_role_hierarchy() {
+        use crate::permissions::{
+            ALL_BITS, PERMISSION_BAN_MINECRAFT_PLAYERS, PERMISSION_KICK_MINECRAFT_PLAYERS,
+            PERMISSION_MANAGE_SPACE,
+        };
+        let space: Space = serde_json::from_value(serde_json::json!({
+            "id": "1",
+            "name": "Space",
+            "ownerId": "owner",
+            "roles": [
+                { "id": "1", "name": "everyone", "position": 0 },
+                { "id": "10", "name": "low", "position": 1 },
+                { "id": "20", "name": "high", "position": 2 }
+            ]
+        }))
+        .unwrap();
+        let low = ["10".to_owned()];
+        let high = ["20".to_owned()];
+        let allowed = |actor_id: &str,
+                       actor_role_ids: &[String],
+                       actor_permissions: u64,
+                       linked_user_id: Option<&str>,
+                       linked_role_ids: Option<&[String]>| {
+            can_act_on_minecraft_player(
+                &MinecraftPlayerCheck {
+                    space: &space,
+                    actor_id,
+                    actor_role_ids,
+                    actor_permissions,
+                    linked_user_id,
+                    linked_role_ids,
+                },
+                PERMISSION_BAN_MINECRAFT_PLAYERS,
+            )
+        };
+        let ban = PERMISSION_BAN_MINECRAFT_PLAYERS;
+        assert!(!allowed("mod", &high, 0, None, None));
+        assert!(!allowed(
+            "mod",
+            &high,
+            PERMISSION_KICK_MINECRAFT_PLAYERS,
+            None,
+            None
+        ));
+        assert!(allowed("mod", &low, PERMISSION_MANAGE_SPACE, None, None));
+        assert!(allowed("mod", &low, ban, Some("stranger"), None));
+        assert!(allowed("mod", &low, ban, Some("mod"), Some(&low)));
+        assert!(allowed("mod", &high, ban, Some("other"), Some(&low)));
+        assert!(allowed("mod", &low, ban, Some("other"), Some(&[])));
+        assert!(!allowed("mod", &low, ban, Some("other"), Some(&low)));
+        assert!(!allowed("mod", &low, ban, Some("other"), Some(&high)));
+        assert!(allowed("mod", &low, ALL_BITS, Some("other"), Some(&high)));
+        assert!(!allowed("mod", &high, ALL_BITS, Some("owner"), Some(&[])));
+        assert!(allowed("owner", &[], ALL_BITS, Some("other"), Some(&high)));
     }
 }

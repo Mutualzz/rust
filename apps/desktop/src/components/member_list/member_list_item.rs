@@ -1,4 +1,4 @@
-use mutualzz_i18n::t;
+use mutualzz_i18n::{t, t_args};
 use std::rc::Rc;
 
 use gpui::{App, Entity, SharedString, Window, div, prelude::*, px};
@@ -23,6 +23,7 @@ const ITEM_RADIUS: f32 = 8.0;
 const AVATAR_SIZE: f32 = 36.0;
 const OFFLINE_OPACITY: f32 = 0.5;
 const CROWN_SIZE: f32 = 14.0;
+const TIMEOUT_DATE_FORMAT: &str = "MMM D, YYYY h:mm A";
 const SOFT_TINT_ALPHA: u8 = 10;
 const UNSTYLED_NAME_COLOR: u32 = 0x99aab5;
 
@@ -32,6 +33,8 @@ pub struct MemberListItemData {
     pub status: Option<String>,
     pub summary: Option<crate::components::presence::ActivitySummary>,
     pub is_owner: bool,
+    pub timeout_ends_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub pending_rules: bool,
     pub typing: Option<Option<ResolvedTypingEmojis>>,
 }
 
@@ -52,6 +55,7 @@ pub fn member_list_item(
         surface
     };
     let warning = theme.colors.warning;
+    let danger = theme.colors.danger;
     let member = data.member;
     let display_name = member
         .nickname
@@ -247,6 +251,7 @@ pub fn member_list_item(
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .typography(TypographyLevel::LabelSm)
+                                    .name_clip_room(TypographyLevel::LabelSm)
                                     .text_color(name_color)
                                     .child(name_element),
                             )
@@ -262,6 +267,41 @@ pub fn member_list_item(
                             .child(icon_slot(
                                 CROWN_SIZE,
                                 Icon::new(IconName::CrownSimple)
+                                    .weight(Weight::Fill)
+                                    .color(warning),
+                            )),
+                        )
+                    })
+                    .children(data.timeout_ends_at.map(|ends_at| {
+                        let date = mutualzz_client::date_format::format_date(
+                            TIMEOUT_DATE_FORMAT,
+                            &ends_at.with_timezone(&chrono::Local),
+                        );
+                        Tooltip::new(
+                            SharedString::from(format!("timeout-{}", member.user_id)),
+                            crate::components::tooltip::props(t_args(
+                                "space:moderation.timedOutUntil",
+                                &[("date", &date)],
+                            )),
+                        )
+                        .child(icon_slot(
+                            CROWN_SIZE,
+                            Icon::new(IconName::Timer)
+                                .weight(Weight::Fill)
+                                .color(danger),
+                        ))
+                    }))
+                    .when(data.pending_rules, |row| {
+                        row.child(
+                            Tooltip::new(
+                                SharedString::from(format!("pending-rules-{}", member.user_id)),
+                                crate::components::tooltip::props(t(
+                                    "space:moderation.pendingRules",
+                                )),
+                            )
+                            .child(icon_slot(
+                                CROWN_SIZE,
+                                Icon::new(IconName::Scroll)
                                     .weight(Weight::Fill)
                                     .color(warning),
                             )),

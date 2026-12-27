@@ -188,6 +188,7 @@ impl Render for StaffReportsSection {
             return if state.is_fetching {
                 list_skeleton(
                     "staff-target-reports-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps::default(),
                     cx,

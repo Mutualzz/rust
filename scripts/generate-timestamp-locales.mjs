@@ -20,6 +20,8 @@ const STYLES = [
   ["long_date", { dateStyle: "long" }],
   ["long_date_time", { dateStyle: "long", timeStyle: "short" }],
   ["full_date_time", { dateStyle: "full", timeStyle: "short" }],
+  ["event_time", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }],
+  ["month_day", { month: "long", day: "numeric" }],
 ];
 const UNITS = ["second", "minute", "hour", "day", "month", "year"];
 const SAMPLE_COUNTS = [0, 1, 2, 3, 5, 11, 20, 100, 1_000_000];
@@ -49,7 +51,7 @@ const expectSame = (current, next, label) => {
 };
 
 const describeLocale = (locale) => {
-  const names = { months: null, weekdays: null, dayPeriods: null };
+  const names = { months: null, weekdays: null, shortMonths: null, shortWeekdays: null, dayPeriods: null, eventDayPeriods: null };
 
   const describePattern = (options) => {
     const formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
@@ -65,6 +67,14 @@ const describeLocale = (locale) => {
         case "month":
           if (/^\p{Nd}+$/u.test(part.value))
             return isTwoDigit ? "TimestampPart::MonthTwoDigit" : "TimestampPart::Month";
+          if (options.month === "short") {
+            names.shortMonths = expectSame(
+              names.shortMonths,
+              Array.from({ length: 12 }, (_value, month) => partOf(formatter, sample(2026, month, 5), "month")),
+              `${locale} short months`,
+            );
+            return "TimestampPart::MonthShort";
+          }
           names.months = expectSame(
             names.months,
             Array.from({ length: 12 }, (_value, month) => partOf(formatter, sample(2026, month, 5), "month")),
@@ -74,6 +84,14 @@ const describeLocale = (locale) => {
         case "day":
           return isTwoDigit ? "TimestampPart::DayTwoDigit" : "TimestampPart::Day";
         case "weekday":
+          if (options.weekday === "short") {
+            names.shortWeekdays = expectSame(
+              names.shortWeekdays,
+              Array.from({ length: 7 }, (_value, weekday) => partOf(formatter, sample(2023, 0, 1 + weekday), "weekday")),
+              `${locale} short weekdays`,
+            );
+            return "TimestampPart::WeekdayShort";
+          }
           names.weekdays = expectSame(
             names.weekdays,
             Array.from({ length: 7 }, (_value, weekday) => partOf(formatter, sample(2023, 0, 1 + weekday), "weekday")),
@@ -91,6 +109,10 @@ const describeLocale = (locale) => {
           const periods = Array.from({ length: 24 }, (_value, hour) =>
             partOf(formatter, sample(2026, 2, 5, hour), "dayPeriod"),
           );
+          if (!options.timeStyle) {
+            names.eventDayPeriods = expectSame(names.eventDayPeriods, periods, `${locale} event day periods`);
+            return "TimestampPart::EventDayPeriod";
+          }
           names.dayPeriods = expectSame(names.dayPeriods, periods, `${locale} day periods`);
           return "TimestampPart::DayPeriod";
         }
@@ -138,7 +160,10 @@ const describeLocale = (locale) => {
         tag: ${rustString(locale)},
         months: ${rustStringArray(names.months ?? Array(12).fill(""))},
         weekdays: ${rustStringArray(names.weekdays ?? Array(7).fill(""))},
+        short_months: ${rustStringArray(names.shortMonths ?? Array(12).fill(""))},
+        short_weekdays: ${rustStringArray(names.shortWeekdays ?? Array(7).fill(""))},
         day_periods: ${rustStringArray(names.dayPeriods ?? Array(24).fill(""))},
+        event_day_periods: ${rustStringArray(names.eventDayPeriods ?? Array(24).fill(""))},
 ${patterns.join("\n")}
         group_separator: ${rustString(groupOf(1_234_567))},
         groups_four_digits: ${groupOf(1234) !== ""},

@@ -20,12 +20,14 @@ use crate::components::expression::emoji_picker::{EmojiPicker, EmojiPickerEvent,
 use crate::components::message::message_reaction_emoji::twemoji_url;
 use crate::components::settings::settings_card::{card_heading, settings_card};
 use crate::utils::emojis::{unified_for, unified_to_emoji};
+use crate::utils::local_image::resource_source;
 
 const ICON_PREVIEW_SIZE: f32 = 48.0;
-const ACCEPTED_ICON_TYPES: [(&str, &str); 5] = [
+const ACCEPTED_ICON_TYPES: [(&str, &str); 6] = [
     ("png", "image/png"),
     ("gif", "image/gif"),
     ("webp", "image/webp"),
+    ("jxl", "image/jxl"),
     ("jpeg", "image/jpeg"),
     ("jpg", "image/jpeg"),
 ];
@@ -88,7 +90,7 @@ pub fn role_icon_preview(
             .role_icon_source(role)
             .map(|source| ImageSource::from(SharedString::from(source))),
         Some(RoleIconChange::Remove) => None,
-        Some(RoleIconChange::Upload { path, .. }) => Some(ImageSource::from(path.clone())),
+        Some(RoleIconChange::Upload { path, .. }) => Some(resource_source(path.clone())),
         Some(RoleIconChange::Unicode { preview_url, .. })
         | Some(RoleIconChange::Custom { preview_url, .. }) => {
             Some(ImageSource::from(SharedString::from(preview_url.clone())))
@@ -206,6 +208,7 @@ impl SpaceSettingsModal {
             .size(px(ICON_PREVIEW_SIZE))
             .child(match preview {
                 Some(source) => img(source)
+                    .id("space-role-icon-preview")
                     .size_full()
                     .object_fit(ObjectFit::Contain)
                     .into_any_element(),

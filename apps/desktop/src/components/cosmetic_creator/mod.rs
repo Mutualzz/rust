@@ -1,6 +1,6 @@
 pub mod cosmetic_creator_actions;
 mod cosmetic_creator_rail;
-mod cosmetic_row;
+pub mod cosmetic_row;
 pub mod cosmetics_field;
 mod layers_page;
 mod pages;

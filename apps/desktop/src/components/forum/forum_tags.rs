@@ -3,14 +3,15 @@ use std::time::Duration;
 
 use gpui::{AnyElement, App, FontWeight, SharedString, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::forums::{forum_emoji_to_reaction, tag_picker_entries};
+use mutualzz_client::forums::tag_picker_entries;
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::t;
-use mutualzz_protocol::ForumTag;
+use mutualzz_protocol::{ForumTag, ReactionEmoji};
 use mutualzz_ui::{ActiveTheme, StyledTypography, icon_slot};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing, with_alpha};
 
 use crate::components::message::message_reaction_emoji::message_reaction_emoji;
+use crate::stores::expression_store::{self, ExpressionLookup};
 
 const PILL_HEIGHT: f32 = 24.0;
 const PILL_PADDING_INLINE: f32 = 2.0;
@@ -36,8 +37,38 @@ pub fn forum_tag_emoji(
     state: &ClientState,
     rest: &RestClient,
 ) -> Option<AnyElement> {
-    let emoji = forum_emoji_to_reaction(&state.expressions, emoji_id, emoji_name)?;
-    Some(message_reaction_emoji(&emoji, size, rest))
+    match (state.forum_emoji(emoji_id, emoji_name), emoji_id) {
+        (Some(emoji), _) => Some(message_reaction_emoji(&emoji, size, rest)),
+        (None, Some(expression_id)) => Some(
+            FetchedForumEmoji {
+                expression_id: expression_id.to_owned(),
+                size,
+                rest: rest.clone(),
+            }
+            .into_any_element(),
+        ),
+        (None, None) => None,
+    }
+}
+
+#[derive(IntoElement)]
+struct FetchedForumEmoji {
+    expression_id: String,
+    size: f32,
+    rest: RestClient,
+}
+
+impl RenderOnce for FetchedForumEmoji {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        match expression_store::lookup(&self.expression_id, &self.rest, cx) {
+            ExpressionLookup::Found(expression) => message_reaction_emoji(
+                &ReactionEmoji::Expression { expression },
+                self.size,
+                &self.rest,
+            ),
+            ExpressionLookup::Pending | ExpressionLookup::Missing => div().into_any_element(),
+        }
+    }
 }
 
 pub struct TagPillOptions {

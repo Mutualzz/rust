@@ -29,6 +29,29 @@ pub fn sticky_top(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    sticky(id.into(), scroll, gap, bar, Some(content), window, cx)
+}
+
+pub fn sticky_column(
+    id: impl Into<ElementId>,
+    scroll: &ScrollHandle,
+    column: AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    sticky(id.into(), scroll, px(0.0), column, None, window, cx)
+}
+
+fn sticky(
+    id: ElementId,
+    scroll: &ScrollHandle,
+    gap: Pixels,
+    bar: AnyElement,
+    content: Option<AnyElement>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let fills_parent = content.is_none();
     let metrics: Rc<StickyMetrics> = window
         .use_keyed_state(id, cx, |_window, _cx| Rc::new(StickyMetrics::default()))
         .read(cx)
@@ -46,6 +69,7 @@ pub fn sticky_top(
         .flex()
         .flex_col()
         .w_full()
+        .when(fills_parent, |outer| outer.flex_grow(1.0).flex_shrink_0())
         .on_children_prepainted(move |children: Vec<Bounds<Pixels>>, window, _cx| {
             let Some(container) = children.first() else {
                 return;
@@ -64,9 +88,12 @@ pub fn sticky_top(
                 .flex()
                 .flex_col()
                 .w_full()
+                .when(fills_parent, |container| {
+                    container.flex_grow(1.0).flex_shrink_0()
+                })
                 .gap(gap)
                 .child(div().flex_none().h(spacer))
-                .child(content)
+                .children(content)
                 .child(
                     div()
                         .absolute()
@@ -93,7 +120,76 @@ pub fn sticky_top(
 
 #[cfg(test)]
 mod tests {
+    use gpui::{Context, Render, TestAppContext, point, size};
+
     use super::*;
+
+    const ROW_HEIGHT: f32 = 1000.0;
+    const COLUMN_HEIGHT: f32 = 100.0;
+    const VIEWPORT_HEIGHT: f32 = 400.0;
+
+    struct Host {
+        scroll: ScrollHandle,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let column = div()
+                .debug_selector(|| "column".to_owned())
+                .w_full()
+                .h(px(COLUMN_HEIGHT))
+                .into_any_element();
+            let column = sticky_column("column", &self.scroll, column, window, cx);
+            div()
+                .id("scroll")
+                .flex()
+                .flex_col()
+                .w_full()
+                .h(px(VIEWPORT_HEIGHT))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_none()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_none()
+                                .w(px(190.0))
+                                .child(column),
+                        )
+                        .child(div().flex_1().h(px(ROW_HEIGHT))),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn a_column_stays_in_view_next_to_taller_content(cx: &mut TestAppContext) {
+        cx.update(mutualzz_ui::init);
+        let (host, cx) = cx.add_window_view(|_window, _cx| Host {
+            scroll: ScrollHandle::new(),
+        });
+        cx.simulate_resize(size(px(800.0), px(VIEWPORT_HEIGHT)));
+        for scroll_top in [0.0, 300.0, 600.0] {
+            host.update(cx, |host, cx| {
+                host.scroll.set_offset(point(px(0.0), px(-scroll_top)));
+                cx.notify();
+            });
+            for _ in 0..4 {
+                cx.run_until_parked();
+                cx.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+            }
+            let bounds = cx.debug_bounds("column").expect("the column is painted");
+            assert_eq!(bounds.top(), px(0.0), "scrolled to {scroll_top}");
+            assert_eq!(bounds.size, size(px(190.0), px(COLUMN_HEIGHT)));
+        }
+    }
 
     #[test]
     fn the_bar_follows_the_scroll_inside_its_container() {

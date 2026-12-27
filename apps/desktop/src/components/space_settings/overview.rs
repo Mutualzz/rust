@@ -1,31 +1,34 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, BoxShadow, Context, CursorStyle, Entity, Focusable, FontWeight, MouseButton,
-    PathPromptOptions, Window, div, point, prelude::*, px,
-};
+use gpui::{AnyElement, App, Context, FontWeight, PathPromptOptions, Window, div, prelude::*, px};
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
-use mutualzz_client::space_profile::space_language_options;
-use mutualzz_client::{
-    AvatarFile, RestClient, SpaceIconChange, UpdateSpaceProfileRequest, rest_error,
+use mutualzz_client::system_channel::{
+    SUPPRESS_JOIN_NOTIFICATION_REPLIES, SUPPRESS_JOIN_NOTIFICATIONS, has_system_channel_flag,
 };
+use mutualzz_client::{
+    AvatarFile, DEFAULT_NOTIFICATION_LEVEL, NOTIFICATION_LEVEL_ALL, NOTIFICATION_LEVEL_MENTIONS,
+    SpaceIconChange, UpdateSpaceProfileRequest, rest_error,
+};
+use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, PaperProps, Select,
-    SelectOption, SelectProps, StyledTypography,
+    ActiveTheme, Button, ButtonProps, Input, InputProps, PaperProps, Select, SelectOption,
+    SelectProps, StyledTypography,
 };
 use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
+use std::collections::HashSet;
 
 use super::SpaceSettingsModal;
 use super::profile::space_profile_field::{
     SpaceProfileFieldProps, section_divider, space_profile_field, with_dividers,
 };
+use crate::components::channel::channel_name::{channel_name_option_content, channel_name_plain};
 use crate::components::image_cropper::{
     CropShape, ImageCropperProps, image_cropper, rotate_button, sized_magnifier, zoom_slider,
 };
-use crate::components::markdown::markdown_input::element::MarkdownInputElements;
 use crate::components::paper::{self, paper};
+use crate::components::radio_card::{RadioCardProps, radio_card};
 use crate::components::settings::state::register_draft;
 use crate::components::settings::types::SettingsDraft;
 use crate::components::space::space_icon::space_icon;
@@ -38,93 +41,23 @@ const PREVIEW_DIM_ALPHA: f32 = 0.3;
 const PLACEHOLDER_RADIUS: f32 = 10.0;
 const CAMERA_ICON_SIZE: f32 = 18.0;
 const CHANGE_LABEL_SIZE: f32 = 9.0;
-const DESCRIPTION_ROWS: usize = 1;
-const DESCRIPTION_MIN_HEIGHT: f32 = 80.0;
-const DESCRIPTION_PADDING: f32 = 8.0;
-const DESCRIPTION_RADIUS: f32 = 8.0;
-const DESCRIPTION_EDITABLE_PADDING_EM: f32 = 0.25;
-const DESCRIPTION_FOCUS_OUTLINE: f32 = 2.0;
-const DESCRIPTION_DISABLED_OPACITY: f32 = 0.5;
 const OVERVIEW_MAX_WIDTH: f32 = 640.0;
-const LANGUAGE_SELECT_WIDTH: f32 = 280.0;
-const NO_LANGUAGE: &str = "none";
-
-pub(super) fn description_input(
-    rest: &RestClient,
-    cx: &mut Context<SpaceSettingsModal>,
-) -> Entity<InputState> {
-    let atoms: Rc<dyn mutualzz_ui::InputAtoms> = Rc::new(MarkdownInputElements::new(
-        rest.clone(),
-        Rc::new(|_user_id: &str, _cx: &App| None),
-        Rc::new(|_role_id: &str, _cx: &App| None),
-    ));
-    cx.new(|cx| {
-        InputState::new(cx)
-            .with_atoms(atoms)
-            .with_multiline(DESCRIPTION_ROWS, None)
-            .with_placeholder(t("space:profile.descriptionPlaceholder"))
-    })
-}
+const NO_SYSTEM_CHANNEL: &str = "none";
 
 impl SpaceSettingsModal {
-    fn description_field(&self, disabled: bool, window: &Window, cx: &App) -> AnyElement {
-        let neutral = cx.theme().colors.neutral;
-        let focus_handle = self.description.read(cx).focus_handle(cx);
-        let focused = focus_handle.is_focused(window);
-        let font_size = window.text_style().font_size.to_pixels(window.rem_size());
-        div()
-            .id("space-settings-description")
-            .relative()
-            .flex()
-            .flex_row()
-            .items_start()
-            .w_full()
-            .min_h(px(DESCRIPTION_MIN_HEIGHT))
-            .p(px(DESCRIPTION_PADDING))
-            .rounded(px(DESCRIPTION_RADIUS))
-            .border_1()
-            .border_color(neutral)
-            .when(focused && !disabled, |field| {
-                field.shadow(vec![BoxShadow {
-                    color: neutral,
-                    offset: point(px(0.0), px(0.0)),
-                    blur_radius: px(0.0),
-                    spread_radius: px(DESCRIPTION_FOCUS_OUTLINE),
-                    inset: false,
-                }])
-            })
-            .map(|field| {
-                if disabled {
-                    field
-                        .opacity(DESCRIPTION_DISABLED_OPACITY)
-                        .cursor(CursorStyle::OperationNotAllowed)
-                } else {
-                    field
-                        .cursor(CursorStyle::IBeam)
-                        .on_mouse_down(MouseButton::Left, move |_event, window, cx| {
-                            window.focus(&focus_handle, cx)
-                        })
-                }
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .p(font_size * DESCRIPTION_EDITABLE_PADDING_EM)
-                    .child(self.description.clone()),
-            )
-            .into_any_element()
-    }
-
     fn overview_has_changes(&self, cx: &App) -> bool {
         let Some(space) = self.space(cx) else {
             return false;
         };
         self.name.read(cx).text().trim() != space.name
-            || self.description.read(cx).text() != space.description.as_deref().unwrap_or_default()
             || self.cropper.read(cx).file.is_some()
             || self.remove_icon
-            || self.locale_draft != space.locale
+            || self.system_channel_draft != space.system_channel_id
+            || self.system_channel_flags_draft != space.system_channel_flags.unwrap_or(0)
+            || self.default_notification_level_draft
+                != space
+                    .default_notification_level
+                    .unwrap_or(DEFAULT_NOTIFICATION_LEVEL)
     }
 
     fn pick_space_icon(&mut self, cx: &mut Context<Self>) {
@@ -160,33 +93,94 @@ impl SpaceSettingsModal {
     }
 
     pub(super) fn reset_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (name, description, locale) = self
+        let (name, system_channel_id, system_channel_flags) = self
             .space(cx)
             .map(|space| {
                 (
                     space.name.clone(),
-                    space.description.clone().unwrap_or_default(),
-                    space.locale.clone(),
+                    space.system_channel_id.clone(),
+                    space.system_channel_flags.unwrap_or(0),
                 )
             })
             .unwrap_or_default();
-        self.locale_draft = locale;
+        self.default_notification_level_draft = self.space_default_notification_level(cx);
+        self.system_channel_draft = system_channel_id;
+        self.system_channel_flags_draft = system_channel_flags;
         self.name
             .update(cx, |input, cx| input.set_content(name, window, cx));
-        self.description
-            .update(cx, |input, cx| input.set_content(description, window, cx));
         self.clear_space_icon(cx);
         self.remove_icon = false;
         self.profile_error = None;
         cx.notify();
     }
 
+    fn space_default_notification_level(&self, cx: &App) -> u8 {
+        self.space(cx)
+            .and_then(|space| space.default_notification_level)
+            .unwrap_or(DEFAULT_NOTIFICATION_LEVEL)
+    }
+
+    fn default_notifications_section(&self, saving: bool, cx: &mut Context<Self>) -> AnyElement {
+        let cards = [
+            (NOTIFICATION_LEVEL_ALL, "space:defaultNotifications.all"),
+            (
+                NOTIFICATION_LEVEL_MENTIONS,
+                "space:defaultNotifications.mentions",
+            ),
+        ]
+        .into_iter()
+        .map(|(level, title_key)| {
+            let modal = cx.weak_entity();
+            radio_card(
+                format!("space-default-notifications-{level}"),
+                RadioCardProps {
+                    selected: self.default_notification_level_draft == level,
+                    disabled: saving,
+                    icon: None,
+                    title: t(title_key),
+                    description: None,
+                },
+                move |_window, cx| {
+                    let _ = modal.update(cx, |modal, cx| {
+                        modal.default_notification_level_draft = level;
+                        cx.notify();
+                    });
+                },
+                cx,
+            )
+            .into_any_element()
+        })
+        .collect::<Vec<_>>();
+        div()
+            .id("space-default-notifications")
+            .role(gpui::accesskit::Role::RadioGroup)
+            .flex()
+            .flex_col()
+            .gap(theme_spacing(1.25))
+            .children(cards)
+            .into_any_element()
+    }
+
     fn save_overview(&mut self, cx: &mut Context<Self>) {
         if self.saving_profile {
             return;
         }
-        let space_locale = self.space(cx).and_then(|space| space.locale.clone());
-        let locale = (self.locale_draft != space_locale).then(|| self.locale_draft.clone());
+        let (space_system_channel_id, space_system_channel_flags) = self
+            .space(cx)
+            .map(|space| {
+                (
+                    space.system_channel_id.clone(),
+                    space.system_channel_flags.unwrap_or(0),
+                )
+            })
+            .unwrap_or_default();
+        let system_channel_id = (self.system_channel_draft != space_system_channel_id)
+            .then(|| self.system_channel_draft.clone());
+        let system_channel_flags = (self.system_channel_flags_draft != space_system_channel_flags)
+            .then_some(self.system_channel_flags_draft);
+        let default_notification_level = (self.default_notification_level_draft
+            != self.space_default_notification_level(cx))
+        .then_some(self.default_notification_level_draft);
         let cropper = self.cropper.read(cx);
         let icon = if self.remove_icon {
             SpaceIconChange::Remove
@@ -209,9 +203,10 @@ impl SpaceSettingsModal {
         };
         let request = UpdateSpaceProfileRequest {
             name: self.name.read(cx).text().trim().to_owned(),
-            description: self.description.read(cx).text().to_owned(),
             icon,
-            locale,
+            system_channel_id,
+            system_channel_flags,
+            default_notification_level,
         };
         self.saving_profile = true;
         cx.notify();
@@ -226,7 +221,11 @@ impl SpaceSettingsModal {
                 modal.saving_profile = false;
                 match result {
                     Ok(space) => {
-                        modal.locale_draft = space.locale.clone();
+                        modal.system_channel_draft = space.system_channel_id.clone();
+                        modal.system_channel_flags_draft = space.system_channel_flags.unwrap_or(0);
+                        modal.default_notification_level_draft = space
+                            .default_notification_level
+                            .unwrap_or(DEFAULT_NOTIFICATION_LEVEL);
                         modal.client_state.update(cx, |state, cx| {
                             state.update_space(space);
                             cx.notify();
@@ -400,60 +399,131 @@ impl SpaceSettingsModal {
         .into_any_element()
     }
 
-    fn language_select(&self, disabled: bool, cx: &mut Context<Self>) -> AnyElement {
-        let mut options = vec![SelectOption {
-            value: NO_LANGUAGE.into(),
-            label: t("space:profile.noLanguage").into(),
+    fn system_channel_flag_on(&self, flag: u32) -> bool {
+        has_system_channel_flag(Some(self.system_channel_flags_draft), flag)
+    }
+
+    fn set_system_channel_flag(&mut self, flag: u32, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.system_channel_flags_draft |= flag;
+        } else {
+            self.system_channel_flags_draft &= !flag;
+        }
+        cx.notify();
+    }
+
+    fn system_messages_section(&self, saving: bool, cx: &mut Context<Self>) -> AnyElement {
+        use crate::components::user_settings::settings_field::{
+            ToggleRowProps, settings_toggle_row_with,
+        };
+        let options: Vec<SelectOption> = std::iter::once(SelectOption {
+            value: NO_SYSTEM_CHANNEL.into(),
+            label: t("space:systemMessages.none").into(),
             variant: None,
             content: None,
-        }];
-        options.extend(
-            space_language_options(self.locale_draft.as_deref())
+        })
+        .chain(
+            self.client_state
+                .read(cx)
+                .flattened_space_channels(&self.space_id, &HashSet::new())
                 .into_iter()
-                .map(|(code, name)| SelectOption {
-                    value: code.into(),
-                    label: name.into(),
-                    variant: None,
-                    content: None,
+                .filter(|channel| channel.channel_type == ChannelType::Text)
+                .map(|channel| {
+                    let raw_name = channel.name.clone().unwrap_or_default();
+                    SelectOption {
+                        value: channel.id.clone().into(),
+                        label: format!("#{}", channel_name_plain(&raw_name)).into(),
+                        variant: None,
+                        content: Some(channel_name_option_content(
+                            format!("system-channel-{}", channel.id),
+                            raw_name,
+                            true,
+                        )),
+                    }
                 }),
-        );
-        let value = self
-            .locale_draft
-            .clone()
-            .unwrap_or_else(|| NO_LANGUAGE.to_owned());
-        let modal = cx.weak_entity();
+        )
+        .collect();
+        let has_channel = self.system_channel_draft.is_some();
+        let join_messages_on = !self.system_channel_flag_on(SUPPRESS_JOIN_NOTIFICATIONS);
+        let wave_button_on = !self.system_channel_flag_on(SUPPRESS_JOIN_NOTIFICATION_REPLIES);
+        let select_modal = cx.weak_entity();
+        let join_modal = cx.weak_entity();
+        let wave_modal = cx.weak_entity();
         div()
-            .w(px(LANGUAGE_SELECT_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(theme_spacing(2.0))
             .child(
                 Select::new(
-                    "space-settings-language",
+                    "space-settings-system-channel",
                     SelectProps {
-                        size: SizeValue::Size(Size::Sm),
                         color: Color::Neutral.into(),
-                        variant: Variant::Outlined,
-                        disabled,
+                        disabled: saving,
+                        ..SelectProps::default()
                     },
                     options,
-                    Some(value.into()),
+                    Some(
+                        self.system_channel_draft
+                            .clone()
+                            .unwrap_or_else(|| NO_SYSTEM_CHANNEL.to_owned())
+                            .into(),
+                    ),
                 )
                 .on_change(move |value, _window, cx| {
-                    let _ = modal.update(cx, |modal, cx| {
-                        modal.locale_draft =
-                            (value.as_ref() != NO_LANGUAGE).then(|| value.to_string());
+                    let _ = select_modal.update(cx, |modal, cx| {
+                        modal.system_channel_draft =
+                            (value.as_ref() != NO_SYSTEM_CHANNEL).then(|| value.to_string());
                         cx.notify();
                     });
                 }),
             )
+            .child(settings_toggle_row_with(
+                "space-settings-join-messages",
+                ToggleRowProps {
+                    title: t("space:systemMessages.joinMessages").into(),
+                    description: None,
+                    checked: join_messages_on,
+                    disabled: saving || !has_channel,
+                    before_switch: None,
+                    description_danger: None,
+                },
+                move |checked, _window, cx| {
+                    let _ = join_modal.update(cx, |modal, cx| {
+                        modal.set_system_channel_flag(SUPPRESS_JOIN_NOTIFICATIONS, !checked, cx)
+                    });
+                },
+                cx,
+            ))
+            .child(settings_toggle_row_with(
+                "space-settings-wave-button",
+                ToggleRowProps {
+                    title: t("space:systemMessages.waveButton").into(),
+                    description: Some(t("space:systemMessages.waveButtonDescription").into()),
+                    checked: wave_button_on,
+                    disabled: saving || !has_channel || !join_messages_on,
+                    before_switch: None,
+                    description_danger: None,
+                },
+                move |checked, _window, cx| {
+                    let _ = wave_modal.update(cx, |modal, cx| {
+                        modal.set_system_channel_flag(
+                            SUPPRESS_JOIN_NOTIFICATION_REPLIES,
+                            !checked,
+                            cx,
+                        )
+                    });
+                },
+                cx,
+            ))
             .into_any_element()
     }
 
     pub(super) fn overview_page(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let danger = cx.theme().colors.danger;
-        let description_field = self.description_field(self.saving_profile, window, cx);
         let saving = self.saving_profile;
         let has_icon = self.space(cx).is_some_and(|space| space.icon.is_some());
         let cropper_props = ImageCropperProps {
@@ -580,7 +650,8 @@ impl SpaceSettingsModal {
             );
         }
         let nsfw_row = self.nsfw_row(cx);
-        let language_select = self.language_select(saving, cx);
+        let system_messages = self.system_messages_section(saving, cx);
+        let default_notifications = self.default_notifications_section(saving, cx);
         let sections = vec![
             space_profile_field(
                 SpaceProfileFieldProps {
@@ -626,23 +697,25 @@ impl SpaceSettingsModal {
             space_profile_field(
                 SpaceProfileFieldProps {
                     label: div()
-                        .child(t("space:profile.description"))
+                        .child(t("space:systemMessages.channel"))
                         .into_any_element(),
-                    description: None,
+                    description: Some(t("space:systemMessages.channelDescription")),
                     count: None,
                     header_action: None,
                 },
-                vec![description_field],
+                vec![system_messages],
                 cx,
             ),
             space_profile_field(
                 SpaceProfileFieldProps {
-                    label: div().child(t("space:profile.language")).into_any_element(),
-                    description: Some(t("space:profile.languageHint")),
+                    label: div()
+                        .child(t("space:defaultNotifications.title"))
+                        .into_any_element(),
+                    description: Some(t("space:defaultNotifications.description")),
                     count: None,
                     header_action: None,
                 },
-                vec![language_select],
+                vec![default_notifications],
                 cx,
             ),
         ];

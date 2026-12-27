@@ -21,12 +21,45 @@ use mutualzz_client::permissions::{
 };
 use mutualzz_client::permissions::{PERMISSION_CREATE_INVITES, has_permission};
 use mutualzz_client::voice::MAX_USER_VOICE_VOLUME;
-use mutualzz_client::{ManageCheck, RoleHierarchy, can_manage_member, roles_by_hierarchy};
+use mutualzz_client::{
+    ManageCheck, RoleHierarchy, can_manage_member, can_time_out_member, roles_by_hierarchy,
+};
 use mutualzz_ui::{ButtonColor, StyledTypography};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel};
 
 const MENU_ELEVATION: i8 = 1;
 const ROLES_SUBMENU_HEIGHT: f32 = 240.0;
+
+pub(super) fn member_timeout_allowed(
+    chat: &ChatView,
+    user_id: &str,
+    space_member: &MenuSpaceMember,
+    cx: &App,
+) -> bool {
+    let state = chat.state.read(cx);
+    let Some(space) = state
+        .spaces
+        .iter()
+        .find(|space| space.id == space_member.space_id)
+    else {
+        return false;
+    };
+    let Some(me) = state.current_user.as_ref() else {
+        return false;
+    };
+    let my_role_ids = state
+        .own_space_member(&space.id)
+        .map(|member| member.role_ids())
+        .unwrap_or_default();
+    can_time_out_member(&ManageCheck {
+        space,
+        actor_id: &me.id,
+        actor_role_ids: &my_role_ids,
+        actor_permissions: state.own_space_permissions(&space.id),
+        target_id: user_id,
+        target_role_ids: &space_member.role_ids,
+    })
+}
 
 pub(super) fn member_permission(
     chat: &ChatView,
@@ -245,6 +278,10 @@ pub(super) enum MemberModal {
         space_id: String,
         user: User,
     },
+    Timeout {
+        space_id: String,
+        user: User,
+    },
 }
 
 #[derive(Clone)]
@@ -310,6 +347,12 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) {
         self.user_menu_role_overrides.clear();
+        let is_self_target = self
+            .state
+            .read(cx)
+            .current_user
+            .as_ref()
+            .is_some_and(|account| account.id == target.user.id);
         let (entries, unknown_membership) = self.user_menu_entries(&target, cx);
         let elevation = paper::embossed(MENU_ELEVATION_EMBOSSED, MENU_ELEVATION);
         self.user_menu.update(cx, |menu, cx| {
@@ -323,10 +366,13 @@ impl ChatView {
                 cx,
             );
         }
+        if !is_self_target {
+            self.resolve_viewer_can_dm(&target.user.id, cx);
+        }
         self.user_menu_target = Some(target);
     }
 
-    fn refresh_user_menu(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_user_menu(&mut self, cx: &mut Context<Self>) {
         let Some(target) = self.user_menu_target.clone() else {
             return;
         };
@@ -359,6 +405,7 @@ impl ChatView {
                 .map(|relationship| &relationship.user_id)
                 == me.as_ref();
         let they_blocked_me = is_blocked && !i_blocked_them;
+        let cannot_dm = self.viewer_cannot_dm(&user_id);
         let dm_read = target
             .inside_dms
             .then(|| state.direct_message_channel_with(&user_id))
@@ -476,7 +523,7 @@ impl ChatView {
                         )
                     },
                 )
-                .disabled(i_blocked_them || they_blocked_me),
+                .disabled(i_blocked_them || they_blocked_me || cannot_dm),
             ));
         }
         if is_self {
@@ -577,7 +624,7 @@ impl ChatView {
             let mut invite_submenu = ContextSubmenu::new(t("chat:contextMenu.inviteToSpace"));
             invite_submenu.arrow = (IconName::ArrowLeft, Weight::Regular);
             invite_submenu.items = invite_items;
-            invite_submenu.disabled = i_blocked_them || they_blocked_me;
+            invite_submenu.disabled = i_blocked_them || they_blocked_me || cannot_dm;
             invite_submenu.max_height = Some(INVITE_SUBMENU_MAX_HEIGHT);
             invite_submenu.empty_text =
                 Some(SharedString::from(t("chat:contextMenu.noSpacesToInvite")));
@@ -726,6 +773,46 @@ impl ChatView {
             let voice_moderation =
                 self.voice_moderation_entries(&user_id, &space_member.space_id, cx);
             let mut member_moderation = Vec::new();
+            if member_timeout_allowed(self, &user_id, space_member, cx) {
+                let space_id = space_member.space_id.clone();
+                let timed_out = self
+                    .state
+                    .read(cx)
+                    .member_timeout_ends_at(&space_id, &user_id)
+                    .is_some();
+                let member_user = user.clone();
+                let label = if timed_out {
+                    t("chat:contextMenu.removeTimeout")
+                } else {
+                    t_args(
+                        "chat:contextMenu.timeoutMember",
+                        &[("username", &user.username)],
+                    )
+                };
+                member_moderation.push(ContextMenuEntry::Item(
+                    ContextItem::new(label, {
+                        let chat = cx.weak_entity();
+                        move |_window, cx| {
+                            let space_id = space_id.clone();
+                            let member_user = member_user.clone();
+                            let _ = chat.update(cx, |chat, cx| {
+                                if timed_out {
+                                    chat.remove_member_timeout(space_id, member_user, cx);
+                                } else {
+                                    chat.open_member_modal(
+                                        MemberModal::Timeout {
+                                            space_id,
+                                            user: member_user,
+                                        },
+                                        cx,
+                                    );
+                                }
+                            });
+                        }
+                    })
+                    .color(Color::Danger),
+                ));
+            }
             if !is_self {
                 for (permission, label, kick) in [
                     (PERMISSION_KICK_MEMBERS, "chat:contextMenu.kickMember", true),
@@ -1354,6 +1441,15 @@ impl ChatView {
         })
     }
 
+    pub(crate) fn open_member_timeout(
+        &mut self,
+        space_id: String,
+        user: User,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_member_modal(MemberModal::Timeout { space_id, user }, cx);
+    }
+
     pub(super) fn open_member_modal(&mut self, modal: MemberModal, cx: &mut Context<Self>) {
         self.member_modal = Some(modal);
         cx.notify();
@@ -1421,6 +1517,20 @@ impl ChatView {
                     cx,
                 )
             }
+            MemberModal::Timeout { space_id, user } => {
+                crate::components::modals::member_timeout::member_timeout(
+                    crate::components::modals::member_timeout::MemberTimeoutProps {
+                        rest: self.rest.clone(),
+                        space_id,
+                        user_id: user.id.clone(),
+                        name: user.display_name().to_owned(),
+                        on_close,
+                        on_done,
+                    },
+                    window,
+                    cx,
+                )
+            }
             MemberModal::Ban { space_id, user } => {
                 crate::components::modals::member_ban::member_ban(
                     crate::components::modals::member_ban::MemberBanProps {
@@ -1437,6 +1547,26 @@ impl ChatView {
             }
         };
         Some(element)
+    }
+
+    fn remove_member_timeout(&mut self, space_id: String, user: User, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let user_id = user.id.clone();
+        let name = user.display_name().to_owned();
+        let request = gpui_tokio::Tokio::spawn_result(cx, async move {
+            rest.timeout_member(&space_id, &user_id, None, None).await
+        });
+        cx.spawn(async move |_chat, cx| {
+            let result = request.await;
+            cx.update(|cx| match result {
+                Ok(_) => crate::components::toast::show_success(
+                    t_args("space:moderation.timeoutRemoved", &[("name", &name)]),
+                    cx,
+                ),
+                Err(error) => crate::components::toast::show_error(error.to_string(), cx),
+            })
+        })
+        .detach();
     }
 
     fn toggle_member_role(

@@ -82,6 +82,7 @@ pub fn settings_identity_card(props: SettingsIdentityCardProps, cx: &App) -> Any
                 .child(
                     truncated()
                         .typography(TypographyLevel::BodyMd)
+                        .name_clip_room(TypographyLevel::BodyMd)
                         .font_weight(FontWeight::BOLD)
                         .child(title),
                 )

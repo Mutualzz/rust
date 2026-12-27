@@ -39,7 +39,12 @@ pub fn space_trait_pill_with_end(
         .gap(theme_spacing(1.0))
         .rounded_full()
         .py(theme_spacing(0.75))
-        .px(theme_spacing(2.0))
+        .pl(theme_spacing(2.0))
+        .pr(theme_spacing(if end_decorator.is_some() {
+            0.75
+        } else {
+            2.0
+        }))
         .bg(with_alpha(neutral, PILL_BACKGROUND_ALPHA))
         .children(space_trait.emoji.as_ref().map(|emoji| {
             img(trait_emoji_url(emoji, rest))

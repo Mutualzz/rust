@@ -1,4 +1,5 @@
 use mutualzz_i18n::{t, t_args};
+use mutualzz_ui::FocusOnMouseDown;
 use std::path::PathBuf;
 
 use mutualzz_client::chat_attachments::{combine_chat_files, is_accepted_chat_file_type};
@@ -21,6 +22,7 @@ use mutualzz_client::reminders::{
     MESSAGE_SCHEDULE_PRESETS, resolve_message_schedule_preset, schedule_preset_label,
 };
 
+const TIMEOUT_DATE_FORMAT: &str = "MMM D, YYYY h:mm A";
 const SMALL_ICON_SIZE: f32 = 16.0;
 const UPLOAD_PREVIEW_SIZE: f32 = 64.0;
 const MAX_STICKERS: usize = 3;
@@ -52,7 +54,7 @@ fn pending_attachment(file: &PendingFile) -> PendingAttachment {
     let preview_path = file.is_image.then(|| file.path.clone());
     let preview_size = preview_path
         .as_ref()
-        .and_then(|path| image::image_dimensions(path).ok());
+        .and_then(|path| crate::utils::local_image::file_dimensions(path));
     PendingAttachment {
         name: file.name.clone(),
         size: file.size,
@@ -634,8 +636,34 @@ impl MessagePane {
                     let _ = pane.update(cx, |pane, cx| {
                         pane.apply_event(MessageEvent::Created(message), cx)
                     });
+                    cx.update(|cx| {
+                        crate::stores::space_guide_queries::mark_chat_guide_todos_done(
+                            &result_channel_id,
+                            cx,
+                        )
+                    });
                     if had_files {
                         cx.update(|cx| query_client::invalidate(&[UPLOAD_QUOTA_QUERY], cx));
+                    }
+                }
+                Err(error) if mutualzz_client::automod::is_automod_block_error(&error) => {
+                    let removed_in_pane = pane
+                        .update(cx, |pane, cx| {
+                            if pane.messages.queued_status(&nonce).is_none() {
+                                return false;
+                            }
+                            pane.remove_queued(&nonce, cx);
+                            true
+                        })
+                        .unwrap_or(false);
+                    if !removed_in_pane {
+                        cx.update(|cx| {
+                            crate::stores::message_store::remove_queued(
+                                &result_channel_id,
+                                &nonce,
+                                cx,
+                            )
+                        });
                     }
                 }
                 Err(error) => {
@@ -666,6 +694,102 @@ impl MessagePane {
                         });
                     }
                 }
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn send_wave(
+        &mut self,
+        message_id: String,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(author) = self
+            .chat_view
+            .upgrade()
+            .and_then(|chat_view| chat_view.read(cx).current_user(cx))
+        else {
+            return;
+        };
+        let replied_to = self
+            .messages
+            .messages()
+            .iter()
+            .find(|message| message.id == message_id)
+            .cloned()
+            .map(Box::new);
+        let nonce = generate_snowflake();
+        let content = super::message::WAVE_EMOJI.to_owned();
+        let queued = Message {
+            id: nonce.clone(),
+            channel_id: self.channel_id.clone(),
+            content: Some(content.clone()),
+            created_at: chrono::Utc::now().to_rfc3339(),
+            author_id: Some(author.id.clone()),
+            author: Some(author),
+            member: None,
+            replied_to_id: Some(message_id.clone()),
+            replied_to,
+            message_type: MESSAGE_TYPE_REPLY,
+            flags: None,
+            attachments: Vec::new(),
+            embeds: None,
+            coded_links: None,
+            expressions: None,
+            pinned: false,
+            reactions: Vec::new(),
+            mentions: Vec::new(),
+            edited: false,
+            updated_at: None,
+            nonce: Some(nonce.clone()),
+            channel: None,
+            thread: None,
+        };
+        let MessageChange::Inserted(index) = self.messages.enqueue(queued) else {
+            return;
+        };
+        self.list_state.splice(index..index, 1);
+        let rest = self.rest.clone();
+        let channel_id = self.channel_id.clone();
+        let request_nonce = nonce.clone();
+        let guide_channel_id = channel_id.clone();
+        let request = Tokio::spawn_result(cx, async move {
+            rest.send_message_reply(
+                &channel_id,
+                &content,
+                &request_nonce,
+                Some(message_id.as_str()),
+                true,
+                &[],
+            )
+            .await
+        });
+        cx.spawn(async move |pane, cx| match request.await {
+            Ok(message) => {
+                let _ = pane.update(cx, |pane, cx| {
+                    pane.apply_event(MessageEvent::Created(message), cx)
+                });
+                cx.update(|cx| {
+                    crate::stores::space_guide_queries::mark_chat_guide_todos_done(
+                        &guide_channel_id,
+                        cx,
+                    )
+                });
+            }
+            Err(error) if mutualzz_client::automod::is_automod_block_error(&error) => {
+                let _ = pane.update(cx, |pane, cx| pane.remove_queued(&nonce, cx));
+            }
+            Err(error) => {
+                let retry_after = mutualzz_client::slowmode::retry_after_seconds(&error);
+                let error_text = format!("{error:#}");
+                let _ = pane.update(cx, |pane, cx| {
+                    if let Some(seconds) = retry_after {
+                        pane.start_slowmode(Some(seconds), cx);
+                    }
+                    pane.fail_queued(&nonce, error_text, cx);
+                });
             }
         })
         .detach();
@@ -714,7 +838,8 @@ impl MessagePane {
                         .client_state
                         .read(cx)
                         .slowmode_remaining_seconds(&pane.channel_id)
-                        > 0;
+                        > 0
+                        || pane.own_timeout_ends_at(cx).is_some();
                     if !counting {
                         pane.slowmode_ticker = None;
                     }
@@ -744,6 +869,320 @@ impl MessagePane {
         }
         window.request_animation_frame();
         Some(slowmode_shake_offset_at(progress))
+    }
+
+    pub(super) fn own_timeout_ends_at(&self, cx: &App) -> Option<chrono::DateTime<chrono::Utc>> {
+        let state = self.client_state.read(cx);
+        let space_id = state.channels.get(&self.channel_id)?.space_id.as_deref()?;
+        state.own_timeout_ends_at(space_id)
+    }
+
+    pub(super) fn own_verification_block(
+        &self,
+        cx: &App,
+    ) -> Option<mutualzz_client::permissions::VerificationBlock> {
+        let state = self.client_state.read(cx);
+        let space_id = state.channels.get(&self.channel_id)?.space_id.as_deref()?;
+        if state.own_timeout_ends_at(space_id).is_some() {
+            return None;
+        }
+        state.own_verification_block(space_id)
+    }
+
+    pub(super) fn needs_email_verification(&self, cx: &App) -> bool {
+        self.editing_message_id.is_none()
+            && self.own_verification_block(cx).is_some_and(|block| {
+                block.reason == mutualzz_client::permissions::VerificationBlockReason::Email
+            })
+    }
+
+    pub(super) fn verification_wait_notice(&self, cx: &App) -> Option<String> {
+        if self.editing_message_id.is_some() {
+            return None;
+        }
+        let ends_at = self.own_verification_block(cx)?.ends_at?;
+        let remaining = (ends_at - chrono::Utc::now()).num_milliseconds();
+        if remaining <= 0 {
+            return None;
+        }
+        let seconds = (remaining as u64).div_ceil(1000);
+        let time = mutualzz_client::slowmode::format_slowmode_countdown(seconds);
+        Some(t_args(
+            "chat:composer.verificationEndsIn",
+            &[("time", &time)],
+        ))
+    }
+
+    pub(super) fn send_email_code(&mut self, cx: &mut Context<Self>) {
+        if self.sending_email_code {
+            return;
+        }
+        self.sending_email_code = true;
+        cx.notify();
+        let rest = self.rest.clone();
+        let request = Tokio::spawn_result(cx, async move { rest.send_email_code().await });
+        cx.spawn(async move |pane, cx| {
+            let result = request.await;
+            let _ = pane.update(cx, |pane, cx| {
+                pane.sending_email_code = false;
+                match result {
+                    Ok(_) => pane.email_verify_open = true,
+                    Err(error) => {
+                        let message = mutualzz_client::rest_error(&error)
+                            .map(|rest_error| rest_error.message.clone())
+                            .filter(|message| !message.is_empty())
+                            .unwrap_or_else(|| t("chat:unknownError"));
+                        crate::components::toast::show_error(message, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn email_verification_notice(&self, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors;
+        let text_colors = cx.theme().typography.colors;
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(theme_spacing(1.0))
+            .ml_auto()
+            .child(
+                Icon::new(IconName::EnvelopeSimple)
+                    .size(px(SLOWMODE_ICON_SIZE))
+                    .color(colors.warning),
+            )
+            .child(
+                div()
+                    .text_size(px(chat_text_size(cx)))
+                    .text_color(text_colors.secondary)
+                    .child(t("chat:composer.verifyEmailNotice")),
+            )
+            .child(
+                mutualzz_ui::Button::new(
+                    "composer-verify-email",
+                    t("chat:composer.verifyEmail"),
+                    mutualzz_ui::ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        variant: mutualzz_ui_core::Variant::Soft,
+                        color: Color::Primary.into(),
+                        disabled: self.sending_email_code,
+                        ..crate::components::button::default_props()
+                    },
+                )
+                .on_click(cx.listener(|pane, _event, _window, cx| pane.send_email_code(cx))),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn rules_space_id(&self, cx: &App) -> Option<String> {
+        if self.editing_message_id.is_some() {
+            return None;
+        }
+        let block = self.own_verification_block(cx)?;
+        if block.reason != mutualzz_client::permissions::VerificationBlockReason::Rules {
+            return None;
+        }
+        self.client_state
+            .read(cx)
+            .channels
+            .get(&self.channel_id)?
+            .space_id
+            .clone()
+    }
+
+    pub(super) fn open_rules_modal(&mut self, space_id: String, cx: &mut Context<Self>) {
+        use crate::components::space_rules::space_rules_modal::{
+            SpaceRulesClosed, SpaceRulesModal,
+        };
+        let rest = self.rest.clone();
+        let client_state = self.client_state.clone();
+        let modal = cx.new(|cx| SpaceRulesModal::new(rest, client_state, space_id, cx));
+        let subscription = cx.subscribe(&modal, |pane, _modal, _event: &SpaceRulesClosed, cx| {
+            pane.rules_modal = None;
+            cx.notify();
+        });
+        self.rules_modal = Some((modal, subscription));
+        cx.notify();
+    }
+
+    pub(super) fn rules_modal_element(&self) -> Option<AnyElement> {
+        let (modal, _subscription) = self.rules_modal.as_ref()?;
+        let pane = self.weak_self.clone();
+        Some(
+            mutualzz_ui::Modal::new(
+                SharedString::from("space-rules-modal"),
+                Rc::new(move |_window, cx| {
+                    let _ = pane.update(cx, |pane, cx| {
+                        pane.rules_modal = None;
+                        cx.notify();
+                    });
+                }),
+                modal.clone(),
+            )
+            .show_close_button(false)
+            .into_any_element(),
+        )
+    }
+
+    pub(super) fn rules_notice(&self, space_id: String, cx: &mut Context<Self>) -> AnyElement {
+        let colors = cx.theme().colors;
+        let text_colors = cx.theme().typography.colors;
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(theme_spacing(1.0))
+            .ml_auto()
+            .child(
+                Icon::new(IconName::Scroll)
+                    .size(px(SLOWMODE_ICON_SIZE))
+                    .color(colors.primary),
+            )
+            .child(
+                div()
+                    .text_size(px(chat_text_size(cx)))
+                    .text_color(text_colors.secondary)
+                    .child(t("chat:composer.rulesNotice")),
+            )
+            .child(
+                mutualzz_ui::Button::new(
+                    "composer-read-rules",
+                    t("chat:composer.readRules"),
+                    mutualzz_ui::ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        variant: mutualzz_ui_core::Variant::Soft,
+                        color: Color::Primary.into(),
+                        ..crate::components::button::default_props()
+                    },
+                )
+                .on_click(cx.listener(move |pane, _event, _window, cx| {
+                    pane.open_rules_modal(space_id.clone(), cx)
+                })),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn preview_target(&self, cx: &App) -> Option<(String, String)> {
+        if self.editing_message_id.is_some() {
+            return None;
+        }
+        let state = self.client_state.read(cx);
+        let channel = state.channels.get(&self.channel_id)?;
+        let space_id = channel.space_id.clone()?;
+        let target_id = if channel.is_thread() {
+            channel.parent_id.clone()?
+        } else {
+            channel.id.clone()
+        };
+        state
+            .is_channel_hidden_by_follows(&space_id, &target_id)
+            .then_some((space_id, target_id))
+    }
+
+    pub(super) fn preview_notice(
+        &self,
+        space_id: String,
+        target_id: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let text_colors = cx.theme().typography.colors;
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(theme_spacing(1.0))
+            .ml_auto()
+            .child(
+                Icon::new(IconName::Eye)
+                    .size(px(SLOWMODE_ICON_SIZE))
+                    .color(text_colors.secondary),
+            )
+            .child(
+                div()
+                    .text_size(px(chat_text_size(cx)))
+                    .text_color(text_colors.secondary)
+                    .child(t("chat:composer.previewNotice")),
+            )
+            .child(
+                mutualzz_ui::Button::new(
+                    "composer-follow-channel",
+                    t("chat:composer.follow"),
+                    mutualzz_ui::ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        variant: mutualzz_ui_core::Variant::Soft,
+                        color: Color::Primary.into(),
+                        ..crate::components::button::default_props()
+                    },
+                )
+                .on_click(cx.listener(move |pane, _event, _window, cx| {
+                    let space_id = space_id.clone();
+                    let target_id = target_id.clone();
+                    let _ = pane.chat_view.update(cx, |chat, cx| {
+                        chat.set_channel_followed(
+                            space_id,
+                            target_id,
+                            true,
+                            "chat:composer.followFailed",
+                            cx,
+                        )
+                    });
+                })),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn email_verify_element(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.email_verify_open {
+            return None;
+        }
+        let close_pane = cx.weak_entity();
+        let done_pane = cx.weak_entity();
+        Some(
+            crate::components::modals::email_verify_code::email_verify_code(
+                crate::components::modals::email_verify_code::EmailVerifyCodeProps {
+                    rest: self.rest.clone(),
+                    on_close: Rc::new(move |_window, cx| {
+                        let _ = close_pane.update(cx, |pane, cx| {
+                            pane.email_verify_open = false;
+                            cx.notify();
+                        });
+                    }),
+                    on_done: Rc::new(move |cx| {
+                        let _ = done_pane.update(cx, |pane, cx| {
+                            pane.email_verify_open = false;
+                            cx.notify();
+                        });
+                    }),
+                },
+                window,
+                cx,
+            ),
+        )
+    }
+
+    pub(super) fn timeout_notice(&self, cx: &App) -> Option<String> {
+        if self.editing_message_id.is_some() {
+            return None;
+        }
+        let ends_at = self.own_timeout_ends_at(cx)?;
+        let remaining = (ends_at - chrono::Utc::now()).num_milliseconds();
+        if remaining <= 0 {
+            return None;
+        }
+        let seconds = (remaining as u64).div_ceil(1000);
+        let time = mutualzz_client::slowmode::format_slowmode_countdown(seconds);
+        Some(t_args("chat:composer.timeoutEndsIn", &[("time", &time)]))
     }
 
     pub(super) fn slowmode_notice(&self, cx: &App) -> Option<String> {
@@ -934,6 +1373,7 @@ impl MessagePane {
                 .key_context(EDIT_KEY_CONTEXT)
                 .on_action(cx.listener(Self::save_edit))
                 .on_action(cx.listener(Self::cancel_edit))
+                .focus_on_mouse_down(self.edit_input.read(cx).focus_handle(cx))
                 .p(theme_spacing(1.75))
                 .rounded(px(COMPOSER_RADIUS))
                 .w_full()
@@ -1075,7 +1515,31 @@ impl MessagePane {
         }
         let allowed = state.has_channel_permission(&self.channel_id, PERMISSION_VIEW_CHANNEL)
             && state.has_channel_permission(&self.channel_id, PERMISSION_SEND_MESSAGES);
-        (!allowed).then(|| t("chat:composer.placeholder.noPermission"))
+        if allowed {
+            return None;
+        }
+        if let Some(ends_at) = self.own_timeout_ends_at(cx) {
+            let date = mutualzz_client::date_format::format_date(
+                TIMEOUT_DATE_FORMAT,
+                &ends_at.with_timezone(&chrono::Local),
+            );
+            return Some(t_args(
+                "chat:composer.placeholder.timedOut",
+                &[("date", &date)],
+            ));
+        }
+        if let Some(block) = self.own_verification_block(cx) {
+            return Some(match block.reason {
+                mutualzz_client::permissions::VerificationBlockReason::Rules => {
+                    t("chat:composer.placeholder.acceptRules")
+                }
+                mutualzz_client::permissions::VerificationBlockReason::Email => {
+                    t("chat:composer.placeholder.verifyEmail")
+                }
+                _ => t("chat:composer.placeholder.verificationWait"),
+            });
+        }
+        Some(t("chat:composer.placeholder.noPermission"))
     }
 
     pub(super) fn sync_send_denial(&mut self, cx: &mut Context<Self>) {
@@ -1390,6 +1854,27 @@ impl MessagePane {
                 .start_icon(IconName::FileArrowUp, Weight::Fill),
             ));
         }
+        let can_create_thread =
+            {
+                let state = self.client_state.read(cx);
+                state.channels.get(&self.channel_id).is_some_and(|channel| {
+                    channel.channel_type == mutualzz_protocol::ChannelType::Text
+                }) && state.can_create_thread(&self.channel_id, false)
+            };
+        if can_create_thread {
+            let parent_id = self.channel_id.clone();
+            entries.push(ContextMenuEntry::Item(
+                ContextItem::new(t("chat:threads.create"), move |window, cx| {
+                    crate::routes::authenticated::open_create_thread(
+                        parent_id.clone(),
+                        None,
+                        window,
+                        cx,
+                    )
+                })
+                .start_icon(IconName::ChatsCircle, Weight::Fill),
+            ));
+        }
         let mut schedule_items: Vec<ContextItem> = MESSAGE_SCHEDULE_PRESETS
             .iter()
             .map(|preset| {
@@ -1468,10 +1953,12 @@ impl MessagePane {
                                 .object_fit(gpui::ObjectFit::Cover)
                                 .into_any_element(),
                             (true, None) => div().size_full().into_any_element(),
-                            (false, _) => gpui::img(file.path.clone())
-                                .size_full()
-                                .object_fit(gpui::ObjectFit::Cover)
-                                .into_any_element(),
+                            (false, _) => {
+                                crate::utils::local_image::resource_img(file.path.clone())
+                                    .size_full()
+                                    .object_fit(gpui::ObjectFit::Cover)
+                                    .into_any_element()
+                            }
                         })
                         .into_any_element()
                 } else {
@@ -1670,11 +2157,18 @@ fn slowmode_shake_offset_at(progress: f32) -> f32 {
 
 pub(super) fn composer_placeholder(channel_label: &str) -> String {
     if let Some(channel_name) = channel_label.strip_prefix("# ") {
+        let channel_name = channel_name_plain(channel_name);
+        if channel_name.trim().is_empty() {
+            return t("chat:composer.placeholder.channelFallback");
+        }
         return t_args(
             "chat:composer.placeholder.channel",
-            &[("channel", &channel_name_plain(channel_name))],
+            &[("channel", &channel_name)],
         );
     }
     let conversation = channel_label.strip_prefix("@ ").unwrap_or(channel_label);
+    if conversation.trim().is_empty() {
+        return t("chat:composer.placeholder.dmFallback");
+    }
     t_args("chat:composer.placeholder.dm", &[("name", &conversation)])
 }

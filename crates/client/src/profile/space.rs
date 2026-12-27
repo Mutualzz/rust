@@ -118,7 +118,12 @@ pub fn merge_space_profile(
         blocks: space_profile
             .and_then(|space_profile| space_profile.blocks.clone())
             .unwrap_or_else(|| main_profile.blocks.clone()),
-        mobile_blocks: main_profile.mobile_blocks.clone(),
+        mobile_layout: match space_profile {
+            Some(space_profile) if space_profile.blocks.is_some() => {
+                Some(space_profile.mobile_layout.clone().unwrap_or_default())
+            }
+            _ => Some(main_profile.mobile_layout.clone().unwrap_or_default()),
+        },
         updated_at: main_profile.updated_at.clone(),
     }
 }

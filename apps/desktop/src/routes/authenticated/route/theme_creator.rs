@@ -258,6 +258,8 @@ impl ChatView {
                     cancel_label: t("settings:profile.editor.keepEditing").into(),
                     pending: false,
                     body_opacity: 1.0,
+                    confirm_color: mutualzz_ui_core::Color::Danger,
+                    confirm_loading: false,
                     on_close: Rc::new(move |_window, cx| {
                         close_page.update(cx, |page, cx| {
                             page.confirm_leave = false;

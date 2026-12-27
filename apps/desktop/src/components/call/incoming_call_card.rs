@@ -132,6 +132,7 @@ pub fn incoming_call_card(
                     .child(
                         div()
                             .typography(TypographyLevel::BodyMd)
+                            .name_clip_room(TypographyLevel::BodyMd)
                             .font_weight(FontWeight::BOLD)
                             .truncate()
                             .child(name),

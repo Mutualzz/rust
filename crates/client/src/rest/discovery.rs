@@ -20,6 +20,15 @@ impl RestClient {
         read_json(response).await
     }
 
+    pub async fn popular_discovery_spaces(&self, limit: usize) -> Result<DiscoverableSpacesPage> {
+        let url = reqwest::Url::parse_with_params(
+            &format!("{}/discovery/spaces", self.base_url),
+            [("sort", "members".to_owned()), ("limit", limit.to_string())],
+        )?;
+        let response = self.http.get(url).send().await?;
+        read_json(response).await
+    }
+
     pub async fn join_discoverable_space(&self, space_id: &str) -> Result<()> {
         self.http
             .put(format!("{}/spaces/{space_id}/members", self.base_url))

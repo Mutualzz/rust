@@ -12,6 +12,7 @@ impl ChatView {
             || self.needs_onboarding(cx)
             || self.profile_nudge_pending
             || self.profile_nudge_open
+            || self.state.read(cx).show_tour
         {
             return;
         }

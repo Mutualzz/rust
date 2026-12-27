@@ -50,18 +50,20 @@ const ROW_HOVER_ALPHA: u8 = 6;
 const ROW_DIVIDER_ALPHA: u8 = 10;
 const SOUND_EMOJI_SIZE: f32 = 18.0;
 
-const EMOJI_TYPES: [(&str, &str); 5] = [
+const EMOJI_TYPES: [(&str, &str); 6] = [
     ("gif", "image/gif"),
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
     ("jpeg", "image/jpeg"),
     ("webp", "image/webp"),
+    ("jxl", "image/jxl"),
 ];
-const STICKER_TYPES: [(&str, &str); 4] = [
+const STICKER_TYPES: [(&str, &str); 5] = [
     ("png", "image/png"),
     ("apng", "image/apng"),
     ("gif", "image/gif"),
     ("webp", "image/webp"),
+    ("jxl", "image/jxl"),
 ];
 const SOUND_TYPES: [(&str, &str); 2] = [("mp3", "audio/mpeg"), ("ogg", "audio/ogg")];
 

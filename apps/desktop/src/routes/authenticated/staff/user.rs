@@ -144,6 +144,7 @@ impl StaffUserPage {
     fn handle_updated(&mut self, mut user: StaffUser, cx: &mut Context<Self>) {
         if let Some(previous) = query_client::data::<StaffUser>(&user_key(&self.user_id), cx) {
             user.last_seen_at = previous.last_seen_at.clone();
+            user.age_verified_at = previous.age_verified_at.clone();
             user.upload_quota = previous.upload_quota.clone();
         }
         query_client::set_data(&user_key(&self.user_id), user, QueryOptions::default(), cx);
@@ -370,7 +371,7 @@ impl StaffUserPage {
                             )
                         }))
                     }
-                    StaffSection::Audit => SectionView::Audit(
+                    StaffSection::Audit | StaffSection::SpaceLog => SectionView::Audit(
                         cx.new(|cx| StaffAuditSection::for_user(rest, user_id, cx)),
                     ),
                 });
@@ -475,6 +476,7 @@ impl Render for StaffUserPage {
             }
             None if state.is_loading() => list_skeleton(
                 "staff-user-skeleton",
+                mutualzz_i18n::t("chat:loading"),
                 SKELETON_COUNT,
                 ListRowSkeletonProps::default(),
                 cx,

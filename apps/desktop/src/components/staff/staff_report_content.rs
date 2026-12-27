@@ -350,22 +350,42 @@ pub fn staff_report_content(
                 |author| author.display_name().to_owned(),
             );
             let cosmetic = &data.cosmetic;
+            let kind = serde_json::from_value::<mutualzz_protocol::CosmeticKind>(
+                serde_json::Value::String(cosmetic.kind.clone()),
+            )
+            .unwrap_or(mutualzz_protocol::CosmeticKind::Unknown);
+            let row = crate::components::cosmetic_creator::cosmetic_row::cosmetic_row(
+                crate::components::cosmetic_creator::cosmetic_row::CosmeticRow {
+                    id: SharedString::from(format!("staff-report-cosmetic-{}", cosmetic.id)),
+                    kind,
+                    name: cosmetic.name.clone().into(),
+                    detail: Some(
+                        t(&format!(
+                            "staff:report.content.cosmeticKinds.{}",
+                            cosmetic.kind
+                        ))
+                        .into(),
+                    ),
+                    spec: cosmetic.spec.clone(),
+                    selected: false,
+                    disabled: false,
+                    actions: Vec::new(),
+                    on_select: None,
+                },
+                None,
+                rest,
+                window,
+                cx,
+            );
             Some(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(theme_spacing(0.5))
-                    .child(text(TypographyLevel::TitleMd, cosmetic.name.clone()))
+                    .gap(theme_spacing(1.0))
+                    .child(row)
                     .child(muted(
                         TypographyLevel::BodyXs,
-                        format!(
-                            "{} · {}",
-                            t(&format!(
-                                "staff:report.content.cosmeticKinds.{}",
-                                cosmetic.kind
-                            )),
-                            t_args("staff:report.content.byAuthor", &[("author", &author)])
-                        ),
+                        t_args("staff:report.content.byAuthor", &[("author", &author)]),
                         cx,
                     ))
                     .when_some(cosmetic.description.clone(), |column, description| {

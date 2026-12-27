@@ -25,7 +25,7 @@ use crate::components::dm_channel::recipient_row::{
 };
 use crate::components::icon_button;
 use crate::components::image_cropper::{
-    CropShape, GIF_CONTENT_TYPE, ImageCropperProps, ImageCropperState, image_cropper,
+    CropShape, ImageCropperProps, ImageCropperState, image_cropper, is_cropped_by_server,
     rotate_button, sized_magnifier, zoom_slider,
 };
 use crate::components::paper::{self, paper};
@@ -194,7 +194,7 @@ impl DmChannelCreate {
         let request = Tokio::spawn_result(cx, async move {
             let icon = match file {
                 Some((bytes, filename, content_type)) => Some(match area {
-                    Some(area) if content_type != GIF_CONTENT_TYPE => AvatarFile {
+                    Some(area) if !is_cropped_by_server(content_type, &bytes) => AvatarFile {
                         bytes: crop_avatar_image(&bytes, &area, rotation)?,
                         filename,
                         content_type: PNG_CONTENT_TYPE.to_owned(),

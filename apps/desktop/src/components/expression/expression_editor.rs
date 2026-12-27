@@ -4,9 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Image, ImageFormat, ImageSource, MouseButton,
-    MouseDownEvent, MouseMoveEvent, ObjectFit, PinchEvent, Pixels, Point, ScrollEvent,
-    Subscription, Window, canvas, div, fill, img, point, prelude::*, px, rgb, rgba, size,
+    AnyElement, App, Bounds, Context, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ObjectFit, PinchEvent, Pixels, Point, ScrollEvent, Subscription, Window, canvas, div, fill,
+    img, point, prelude::*, px, rgb, rgba, size,
 };
 use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
@@ -32,12 +32,13 @@ use mutualzz_ui_core::{
 
 use crate::components::button;
 use crate::components::icon_button;
+use crate::components::image_cropper::is_cropped_by_server;
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::paper::{self, paper};
+use crate::utils::local_image::{PreviewImage, image_dimensions};
 use crate::utils::pinch::PinchWheel;
 
 const ASPECT: f64 = 1.0;
-const GIF_CONTENT_TYPE: &str = "image/gif";
 const PNG_CONTENT_TYPE: &str = "image/png";
 const WHEEL_ZOOM_DIVISOR: f64 = 200.0;
 const WHEEL_LINE_HEIGHT: f32 = 40.0;
@@ -84,8 +85,8 @@ pub struct PendingExpression {
 struct LoadedMedia {
     natural_width: f64,
     natural_height: f64,
-    original: Arc<Image>,
-    rotated: Arc<Image>,
+    original: PreviewImage,
+    rotated: PreviewImage,
 }
 
 struct DragStart {
@@ -155,38 +156,26 @@ impl ExpressionEditorState {
         let bytes = self.pending.bytes.clone();
         let rotation = self.rotation;
         let task = cx.background_spawn(async move {
-            let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes.as_slice()))
-                .with_guessed_format()
-                .ok()?
-                .into_dimensions()
-                .ok()?;
-            let format = image::guess_format(&bytes).ok()?;
-            let gpui_format = match format {
-                image::ImageFormat::Gif => ImageFormat::Gif,
-                image::ImageFormat::Jpeg => ImageFormat::Jpeg,
-                image::ImageFormat::WebP => ImageFormat::Webp,
-                _ => ImageFormat::Png,
+            let (width, height) = image_dimensions(&bytes)?;
+            let original = PreviewImage::from_bytes(&bytes)?;
+            let rotated = if rotation.rem_euclid(FULL_TURN) == 0 {
+                original.clone()
+            } else {
+                PreviewImage::from_bytes(&rotate_image_bytes(&bytes, rotation)?)?
             };
-            let rotated = rotate_image_bytes(&bytes, rotation)?;
-            Some((width, height, gpui_format, rotated))
+            Some(LoadedMedia {
+                natural_width: f64::from(width),
+                natural_height: f64::from(height),
+                original,
+                rotated,
+            })
         });
-        let original_bytes = self.pending.bytes.clone();
         cx.spawn(async move |state, cx| {
-            let Some((width, height, format, rotated)) = task.await else {
+            let Some(media) = task.await else {
                 return;
             };
             let _ = state.update(cx, |state, cx| {
-                let rotated_image = if rotation.rem_euclid(FULL_TURN) == 0 {
-                    Arc::new(Image::from_bytes(format, original_bytes.as_ref().clone()))
-                } else {
-                    Arc::new(Image::from_bytes(ImageFormat::Png, rotated))
-                };
-                state.media = Some(LoadedMedia {
-                    natural_width: f64::from(width),
-                    natural_height: f64::from(height),
-                    original: Arc::new(Image::from_bytes(format, original_bytes.as_ref().clone())),
-                    rotated: rotated_image,
-                });
+                state.media = Some(media);
                 cx.notify();
             });
         })
@@ -332,11 +321,11 @@ impl ExpressionEditorState {
         }
         let pending = self.pending.clone();
         let rotation = self.rotation;
-        let is_gif = pending.content_type == GIF_CONTENT_TYPE;
+        let server_crops = is_cropped_by_server(&pending.content_type, &pending.bytes);
         self.creating = true;
         cx.notify();
         let request = Tokio::spawn_result(cx, async move {
-            let file = if is_gif {
+            let file = if server_crops {
                 AvatarFile {
                     bytes: pending.bytes.as_ref().clone(),
                     filename: pending.filename,
@@ -354,7 +343,7 @@ impl ExpressionEditorState {
                 &name,
                 pending.expression_type,
                 pending.space_id.as_deref(),
-                is_gif.then_some(area),
+                server_crops.then_some(area),
             )
             .await
         });
@@ -429,7 +418,7 @@ fn preview_box(state: &ExpressionEditorState, container: f32) -> AnyElement {
         .size(px(PREVIEW_SIZE))
         .overflow_hidden()
         .child(
-            img(ImageSource::Image(media.original.clone()))
+            img(media.original.source())
                 .absolute()
                 .left(px((-(area.x as f64) * scale_x) as f32))
                 .top(px((-(area.y as f64) * scale_y) as f32))
@@ -488,7 +477,7 @@ pub fn expression_editor(
             let shown = rotate_size(media_size.width, media_size.height, rotation);
             let image_width = shown.width * snapshot.zoom;
             let image_height = shown.height * snapshot.zoom;
-            img(ImageSource::Image(media.rotated.clone()))
+            img(media.rotated.source())
                 .absolute()
                 .left(px(
                     (f64::from(container) / 2.0 + crop.x - image_width / 2.0) as f32,

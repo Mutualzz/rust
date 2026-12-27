@@ -211,6 +211,8 @@ pub struct ReportedCosmetic {
     pub kind: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
+    pub spec: mutualzz_protocol::CosmeticSpec,
 }
 
 #[derive(Debug, Clone, Deserialize)]

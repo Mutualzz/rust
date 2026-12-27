@@ -57,8 +57,11 @@ pub fn nsfw_media_blur(
         return child;
     }
     let label = label.unwrap_or_else(|| t("chat:nsfwMedia.label").into());
+    let key_revealed_state = revealed_state.clone();
     div()
         .id(SharedString::from(format!("nsfw-blur-cover-{key}")))
+        .role(gpui::accesskit::Role::Button)
+        .aria_label(t("chat:nsfwMedia.reveal"))
         .relative()
         .flex()
         .flex_none()
@@ -119,6 +122,16 @@ pub fn nsfw_media_blur(
                             .child(t("chat:nsfwMedia.reveal")),
                     ),
                 ),
+        )
+        .child(
+            mutualzz_ui::KeyTarget::new(SharedString::from(format!("nsfw-blur-key-{key}")))
+                .radius(px(border_radius))
+                .on_click(move |_event, _window, cx| {
+                    key_revealed_state.update(cx, |revealed, cx| {
+                        *revealed = true;
+                        cx.notify();
+                    });
+                }),
         )
         .on_click(move |_event, _window, cx| {
             revealed_state.update(cx, |revealed, cx| {

@@ -209,10 +209,10 @@ pub fn non_custom_activities(activities: &[PresenceActivity]) -> Vec<&PresenceAc
         .collect()
 }
 
-pub fn activity_type_label(activity_type: &str) -> Option<&'static str> {
+pub fn activity_type_label(activity_type: &str) -> Option<String> {
     match activity_type {
-        "playing" => Some("Playing"),
-        "listening" => Some("Listening"),
+        "playing" => Some(mutualzz_i18n::t("common:activity.playing")),
+        "listening" => Some(mutualzz_i18n::t("common:activity.listening")),
         _ => None,
     }
 }

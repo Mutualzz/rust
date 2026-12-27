@@ -48,11 +48,12 @@ const ICON_PLACEHOLDER_OPACITY: f32 = 0.5;
 
 const EMPTY_PADDING_Y: f32 = 32.0;
 const SKELETON_COUNT: usize = 2;
-const ACCEPTED_ICON_TYPES: [(&str, &str); 4] = [
+const ACCEPTED_ICON_TYPES: [(&str, &str); 5] = [
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
     ("jpeg", "image/jpeg"),
     ("webp", "image/webp"),
+    ("jxl", "image/jxl"),
 ];
 
 fn rest_error_message(error: &anyhow::Error) -> String {
@@ -753,6 +754,7 @@ pub fn user_applications_settings(
         None => vec![
             list_skeleton(
                 "applications-skeleton",
+                mutualzz_i18n::t("chat:loading"),
                 SKELETON_COUNT,
                 ListRowSkeletonProps {
                     leading: ListRowSkeletonLeading::Icon,

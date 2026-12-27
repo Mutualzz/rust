@@ -42,8 +42,7 @@ pub fn channel_settings_categories(
                 "permissions",
                 "space:channels.pages.permissions",
                 IconName::GearSix,
-            )
-            .full_width(),
+            ),
             PERMISSION_MANAGE_ROLES,
         ),
         visible(

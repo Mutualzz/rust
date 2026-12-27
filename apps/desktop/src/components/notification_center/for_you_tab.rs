@@ -87,7 +87,11 @@ fn icon_bubble(icon: IconName, cx: &App) -> AnyElement {
         .text_color(colors.primary)
         .child(
             Icon::new(icon)
-                .weight(Weight::Fill)
+                .weight(if matches!(icon, IconName::TextAa | IconName::Sparkle) {
+                    Weight::Bold
+                } else {
+                    Weight::Fill
+                })
                 .size(px(BUBBLE_ICON_SIZE)),
         )
         .into_any_element()
@@ -178,48 +182,54 @@ fn notification_entry(
 }
 
 fn notification_list_skeleton() -> AnyElement {
-    skeleton_group(SKELETON_COUNT, 0.25, |index| {
-        div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(1.25))
-            .px(theme_spacing(1.0))
-            .py(theme_spacing(0.75))
-            .child(Skeleton::new(
-                SharedString::from(format!("inbox-notification-skeleton-{index}-avatar")),
-                SkeletonProps {
-                    variant: SkeletonVariant::Circular,
-                    width: Some(SkeletonLength::Pixels(LEADING_SIZE)),
-                    height: Some(LEADING_SIZE),
-                    ..SkeletonProps::default()
-                },
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Skeleton::new(
-                        SharedString::from(format!("inbox-notification-skeleton-{index}-text")),
-                        SkeletonProps {
-                            width: Some(SkeletonLength::Fraction(pick_text_width(index, 2))),
-                            font_size: Some(SKELETON_LINE_FONT_SIZE),
-                            ..SkeletonProps::default()
-                        },
-                    ))
-                    .child(Skeleton::new(
-                        SharedString::from(format!("inbox-notification-skeleton-{index}-time")),
-                        SkeletonProps {
-                            width: Some(SkeletonLength::Pixels(SKELETON_TIME_WIDTH)),
-                            font_size: Some(SKELETON_TIME_FONT_SIZE),
-                            ..SkeletonProps::default()
-                        },
-                    )),
-            )
-            .into_any_element()
-    })
+    skeleton_group(
+        "inbox-notification-skeleton",
+        mutualzz_i18n::t("common:notifications.loading"),
+        SKELETON_COUNT,
+        0.25,
+        |index| {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(theme_spacing(1.25))
+                .px(theme_spacing(1.0))
+                .py(theme_spacing(0.75))
+                .child(Skeleton::new(
+                    SharedString::from(format!("inbox-notification-skeleton-{index}-avatar")),
+                    SkeletonProps {
+                        variant: SkeletonVariant::Circular,
+                        width: Some(SkeletonLength::Pixels(LEADING_SIZE)),
+                        height: Some(LEADING_SIZE),
+                        ..SkeletonProps::default()
+                    },
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Skeleton::new(
+                            SharedString::from(format!("inbox-notification-skeleton-{index}-text")),
+                            SkeletonProps {
+                                width: Some(SkeletonLength::Fraction(pick_text_width(index, 2))),
+                                font_size: Some(SKELETON_LINE_FONT_SIZE),
+                                ..SkeletonProps::default()
+                            },
+                        ))
+                        .child(Skeleton::new(
+                            SharedString::from(format!("inbox-notification-skeleton-{index}-time")),
+                            SkeletonProps {
+                                width: Some(SkeletonLength::Pixels(SKELETON_TIME_WIDTH)),
+                                font_size: Some(SKELETON_TIME_FONT_SIZE),
+                                ..SkeletonProps::default()
+                            },
+                        )),
+                )
+                .into_any_element()
+        },
+    )
     .into_any_element()
 }
 

@@ -1,4 +1,4 @@
-use gpui::{AnyElement, App, SharedString, Window, prelude::*, px};
+use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px};
 use mutualzz_client::RestClient;
 use mutualzz_ui::Tooltip;
 
@@ -11,9 +11,24 @@ pub fn message_sticker(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let image = gpui::img(rest.expression_url(sticker))
-        .size(px(MESSAGE_STICKER_SIZE))
-        .object_fit(gpui::ObjectFit::Contain)
+    let accessible_label = sticker
+        .details
+        .description
+        .clone()
+        .filter(|description| !description.is_empty())
+        .unwrap_or_else(|| sticker.name.clone());
+    let image = div()
+        .id(SharedString::from(format!(
+            "message-sticker-image-{key}-{}",
+            sticker.id
+        )))
+        .role(gpui::accesskit::Role::Image)
+        .aria_label(accessible_label)
+        .child(
+            gpui::img(rest.expression_url(sticker))
+                .size(px(MESSAGE_STICKER_SIZE))
+                .object_fit(gpui::ObjectFit::Contain),
+        )
         .into_any_element();
     Tooltip::new(
         SharedString::from(format!("message-sticker-tooltip-{key}-{}", sticker.id)),

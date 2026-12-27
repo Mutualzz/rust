@@ -54,6 +54,18 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 label: "Manage Space",
                 description: "Allow members to change this space",
             },
+            PermissionItem {
+                flag: "ViewAuditLog",
+                bit: 128,
+                label: "View Audit Log",
+                description: "Allow members to see who changed what in this space",
+            },
+            PermissionItem {
+                flag: "ViewSpaceInsights",
+                bit: 256,
+                label: "View Space Insights",
+                description: "Allow members to see growth and activity charts for this space",
+            },
         ],
     },
     PermissionGroup {
@@ -242,6 +254,37 @@ pub const SPACE_PERMISSION_GROUPS: &[PermissionGroup] = &[
                 bit: 16384,
                 label: "Move Members",
                 description: "Allow members to move other members between voice channels and disconnect them",
+            },
+        ],
+    },
+    PermissionGroup {
+        id: "minecraft",
+        title: "Minecraft Permissions",
+        channel_types: &[],
+        items: &[
+            PermissionItem {
+                flag: "ManageMinecraftBridge",
+                bit: 1125899906842624,
+                label: "Manage Minecraft Bridge",
+                description: "Allow members to set up servers and tokens, link Discord and voice channels, and archive or delete the Minecraft bridge",
+            },
+            PermissionItem {
+                flag: "KickMinecraftPlayers",
+                bit: 2251799813685248,
+                label: "Kick Players",
+                description: "Allow members to kick players from the space's Minecraft servers",
+            },
+            PermissionItem {
+                flag: "BanMinecraftPlayers",
+                bit: 4503599627370496,
+                label: "Ban Players",
+                description: "Allow members to ban and unban players on the space's Minecraft servers and see who is banned",
+            },
+            PermissionItem {
+                flag: "ManageMinecraftInventories",
+                bit: 9007199254740992,
+                label: "Manage Player Inventories",
+                description: "Allow members to view, edit and delete other players' Minecraft inventories",
             },
         ],
     },

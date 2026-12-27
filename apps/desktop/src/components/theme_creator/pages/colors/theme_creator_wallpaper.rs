@@ -84,7 +84,9 @@ impl ThemeCreatorPage {
     ) -> Option<gpui::ImageSource> {
         let state = theme_creator_store::read(cx);
         if let Some(pending) = &state.pending_background {
-            return Some(pending.path.clone().into());
+            return Some(crate::utils::local_image::resource_source(
+                pending.path.clone(),
+            ));
         }
         if state.clear_background_image {
             return None;
@@ -130,6 +132,7 @@ impl ThemeCreatorPage {
         let image = preview_url.clone().map(|url| {
             div().flex().w_full().max_h(px(PREVIEW_MAX_HEIGHT)).child(
                 img(url)
+                    .id("theme-creator-background-preview")
                     .w_full()
                     .max_h(px(PREVIEW_MAX_HEIGHT))
                     .object_fit(ObjectFit::Cover)

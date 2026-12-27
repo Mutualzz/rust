@@ -156,6 +156,8 @@ pub fn overlay(window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
                             cancel_label: t("common:cancel").into(),
                             pending: *pending,
                             body_opacity: 1.0,
+                            confirm_color: mutualzz_ui_core::Color::Danger,
+                            confirm_loading: false,
                             on_close: on_close.clone(),
                             on_confirm: Rc::new(|_window, cx| confirm_delete(cx)),
                         },

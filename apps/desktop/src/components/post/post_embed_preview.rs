@@ -96,9 +96,18 @@ pub fn post_embed_preview(
             )
             .into_any_element();
     }
-    preview_card(props.compact, surface, cx)
-        .flex_col()
-        .child(post_embed_skeleton(&props.key))
+    div()
+        .id(SharedString::from(format!(
+            "post-embed-loading-{}",
+            props.key
+        )))
+        .role(gpui::accesskit::Role::Status)
+        .aria_label(t("chat:feed.embed.loadingPost"))
+        .child(
+            preview_card(props.compact, surface, cx)
+                .flex_col()
+                .child(post_embed_skeleton(&props.key)),
+        )
         .into_any_element()
 }
 

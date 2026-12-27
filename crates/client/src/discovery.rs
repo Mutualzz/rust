@@ -10,6 +10,9 @@ pub const EXPLORE_VISIBLE_GAME_LIMIT: usize = 5;
 pub const DISCOVERY_PITCH_MIN_LENGTH: usize = 20;
 pub const DISCOVERY_PITCH_MAX_LENGTH: usize = 1000;
 pub const EXPLORE_CARD_MIN_WIDTH: f32 = 280.0;
+pub const ONBOARDING_DISCOVERY_QUERY_KEY: &str = "onboarding-discovery-spaces";
+pub const ONBOARDING_DISCOVERY_LIMIT: usize = 10;
+pub const ONBOARDING_SUGGESTED_SPACE_LIMIT: usize = 5;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,6 +187,17 @@ impl ExploreFilters {
     }
 }
 
+pub fn suggested_spaces(
+    page: &DiscoverableSpacesPage,
+    is_member: impl Fn(&str) -> bool,
+) -> Vec<&DiscoverableSpace> {
+    page.spaces
+        .iter()
+        .filter(|discoverable| !is_member(&discoverable.space.id))
+        .take(ONBOARDING_SUGGESTED_SPACE_LIMIT)
+        .collect()
+}
+
 pub fn next_explore_offset(pages: &[DiscoverableSpacesPage]) -> Option<usize> {
     let last_page = pages.last()?;
     let loaded: usize = pages.iter().map(|page| page.spaces.len()).sum();
@@ -227,6 +241,17 @@ mod tests {
         assert_eq!(space.space.flag_bits(), 128);
         assert!(space.space.traits.is_empty());
         assert_eq!(space.space.game_ids, vec!["minecraft".to_owned()]);
+    }
+
+    #[test]
+    fn suggested_spaces_skip_joined_ones_and_keep_five() {
+        let loaded = page(10, 10);
+        let suggested = suggested_spaces(&loaded, |space_id| space_id == "1" || space_id == "3");
+        let ids: Vec<&str> = suggested
+            .iter()
+            .map(|discoverable| discoverable.space.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["0", "2", "4", "5", "6"]);
     }
 
     #[test]

@@ -21,6 +21,9 @@ use mutualzz_ui_core::{
 };
 
 use super::channel_search_panel::{ChannelSearch, FilterTab, FiltersAnchor};
+use crate::components::channel::channel_icon::{
+    channel_icon, channel_icon_or_glyph, stored_channel_custom_icon,
+};
 use crate::components::user::user_avatar::user_avatar;
 
 pub const PANEL_WIDTH: f32 = 360.0;
@@ -368,7 +371,7 @@ impl ChannelSearch {
     fn channel_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let parsed = parse_message_search_query(&self.filter_query(cx));
-        let channels: Vec<(String, String)> = self
+        let channels: Vec<(String, String, Option<AnyElement>)> = self
             .space_id
             .as_deref()
             .map(|space_id| {
@@ -382,7 +385,15 @@ impl ChannelSearch {
                             .name
                             .clone()
                             .filter(|name| !name.trim().is_empty())
-                            .map(|name| (channel.id.clone(), name))
+                            .map(|name| {
+                                let icon = channel_icon_or_glyph(
+                                    stored_channel_custom_icon(channel, cx).as_ref(),
+                                    channel_icon(channel.channel_type)
+                                        .map(|icon| icon.weight(Weight::Bold)),
+                                    ROW_ICON_SIZE,
+                                );
+                                (channel.id.clone(), name, icon)
+                            })
                     })
                     .collect()
             })
@@ -393,7 +404,7 @@ impl ChannelSearch {
         channels
             .into_iter()
             .take(IN_LIMIT)
-            .map(|(channel_id, name)| {
+            .map(|(channel_id, name, icon)| {
                 let active = parsed
                     .in_channel
                     .as_deref()
@@ -414,12 +425,11 @@ impl ChannelSearch {
                     search.change_filter_query(next, window, cx);
                 }))
                 .child(
-                    icon_slot(
-                        ROW_ICON_SIZE,
-                        Icon::new(IconName::Hash).weight(Weight::Bold),
-                    )
-                    .text_color(theme.typography.colors.muted)
-                    .flex_none(),
+                    div()
+                        .flex()
+                        .flex_none()
+                        .text_color(theme.typography.colors.muted)
+                        .children(icon),
                 )
                 .child(
                     div()

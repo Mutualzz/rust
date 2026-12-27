@@ -12,7 +12,7 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::{TypographyLevel, dynamic_elevation, theme_spacing};
 
-use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_icon};
+use crate::components::channel::channel_icon::{CHANNEL_ICON_SIZE, channel_entity_icon};
 use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::paper;
 use crate::fonts::monospace_font;
@@ -218,6 +218,12 @@ impl ChannelPicker {
         );
         let hover = dynamic_elevation(theme.colors.surface.solid(), ROW_HOVER_ELEVATION);
         let channel_id = channel.id.clone();
+        let icon_element = self
+            .client_state
+            .read(cx)
+            .channels
+            .get(&channel.id)
+            .and_then(|channel| channel_entity_icon(channel, CHANNEL_ICON_SIZE, cx));
         let row = div()
             .id(SharedString::from(format!(
                 "channel-candidate-{}",
@@ -246,10 +252,7 @@ impl ChannelPicker {
                     .flex_row()
                     .items_center()
                     .gap(theme_spacing(1.25))
-                    .children(
-                        channel_icon(channel.channel_type)
-                            .map(|icon| icon.size(px(CHANNEL_ICON_SIZE))),
-                    )
+                    .children(icon_element)
                     .child(
                         div()
                             .min_w_0()

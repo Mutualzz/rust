@@ -10,6 +10,7 @@ mod playground;
 mod reports;
 mod safety_review;
 mod space;
+mod status;
 pub(crate) mod support;
 mod user;
 
@@ -46,6 +47,7 @@ use playground::StaffPlayground;
 use reports::{StaffReportDetail, StaffReports};
 use safety_review::StaffSafetyReview;
 use space::StaffSpacePage;
+use status::StaffStatus;
 use support::StaffSupport;
 use user::StaffUserPage;
 
@@ -131,6 +133,7 @@ pub struct StaffPanel {
     appeals: Option<Entity<StaffAppeals>>,
     support: Option<Entity<StaffSupport>>,
     changelogs: Option<Entity<StaffChangelogs>>,
+    status: Option<Entity<StaffStatus>>,
     playground: Option<Entity<StaffPlayground>>,
 }
 
@@ -168,6 +171,7 @@ impl StaffPanel {
             appeals: None,
             support: None,
             changelogs: None,
+            status: None,
             playground: None,
         }
     }
@@ -194,6 +198,9 @@ impl StaffPanel {
         }
         if page != StaffPage::Changelogs {
             self.changelogs = None;
+        }
+        if page != StaffPage::Status {
+            self.status = None;
         }
         let support_ticket = match &page {
             StaffPage::Support => Some(None),
@@ -357,6 +364,14 @@ impl StaffPanel {
                 let rest = self.rest.clone();
                 self.changelogs
                     .get_or_insert_with(|| cx.new(|cx| StaffChangelogs::new(rest, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            StaffPage::Status => {
+                let chat = self.chat.clone();
+                let rest = self.rest.clone();
+                self.status
+                    .get_or_insert_with(|| cx.new(|cx| StaffStatus::new(chat, rest, window, cx)))
                     .clone()
                     .into_any_element()
             }

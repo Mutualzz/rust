@@ -5,6 +5,7 @@ mod models;
 mod opcode;
 mod payloads;
 mod profile_blocks;
+mod profile_layout;
 mod voice;
 
 pub use cosmetics::*;
@@ -20,11 +21,12 @@ pub use models::{
 };
 pub use models::{
     ApiTheme, ApiThemeAuthor, ApiThemeColors, ApiThemeCommonColors, ApiThemeTypography,
-    ApiThemeTypographyColors, ApiTypographyLevel, Attachment, BitfieldValue,
+    ApiThemeTypographyColors, ApiTypographyLevel, Attachment, AutoModAlert, BitfieldValue,
     CHANNEL_FLAG_NSFW_LOCKED, CHANNEL_FLAG_ROUNDED_ICON, Channel, ChannelDeletePayload,
-    ChannelType, DefaultAvatar, EmbedAuthor, EmbedFooter, Expression, InviteDeletePayload,
-    MESSAGE_FLAG_EPHEMERAL, MESSAGE_TYPE_CALL_ENDED, MESSAGE_TYPE_CALL_MISSED,
-    MESSAGE_TYPE_CHANNEL_PINNED, MESSAGE_TYPE_DEFAULT, MESSAGE_TYPE_REPLY, MESSAGE_TYPE_SYSTEM,
+    ChannelFollow, ChannelType, DefaultAvatar, EmbedAuthor, EmbedFooter, Expression,
+    InviteDeletePayload, MESSAGE_FLAG_EPHEMERAL, MESSAGE_TYPE_AUTOMOD_ALERT,
+    MESSAGE_TYPE_CALL_ENDED, MESSAGE_TYPE_CALL_MISSED, MESSAGE_TYPE_CHANNEL_PINNED,
+    MESSAGE_TYPE_DEFAULT, MESSAGE_TYPE_MEMBER_JOIN, MESSAGE_TYPE_REPLY, MESSAGE_TYPE_SYSTEM,
     MemberRole, Message, MessageAckPayload, MessageChannel, MessageDeletePayload, MessageEmbed,
     MessageMember, MessageMention, MessagePreferencesPatch, MessageReaction,
     MessageReactionAddPayload, MessageReactionRemoveAllPayload, MessageReactionRemoveEmojiPayload,
@@ -33,8 +35,8 @@ pub use models::{
     RELATIONSHIP_BLOCKED, RELATIONSHIP_FRIEND, RELATIONSHIP_INCOMING_REQUEST,
     RELATIONSHIP_OUTGOING_REQUEST, ReactionEmoji, ReadStatePayload, ReadyPayload, Relationship,
     RelationshipDeletePayload, Role, RoleStyle, SYSTEM_USER_ID, Space, SpaceBan,
-    SpaceBanRemovePayload, SpaceLink, SpaceNotificationSettings, SpaceTrait, TypingStartPayload,
-    User, UserSettings,
+    SpaceBanRemovePayload, SpaceChannelFollows, SpaceLink, SpaceNotificationSettings, SpaceTrait,
+    TypingStartPayload, User, UserSettings,
 };
 pub use models::{
     BookmarkWithMessage, CodedLink, CodedLinkChannel, CodedLinkSpace, EmbedPost, Hashtag,
@@ -59,6 +61,9 @@ pub use models::{
 };
 pub use models::{InviteDetails, InviteSpace, InviteSpaceMember};
 pub use models::{
+    MEMBER_FLAG_ONBOARDING_COMPLETED, MEMBER_FLAG_ONBOARDING_STARTED, MEMBER_FLAG_PENDING_RULES,
+};
+pub use models::{
     SPACE_FLAG_ARCHIVED, SPACE_FLAG_DISCOVERABLE, SPACE_FLAG_LOCKDOWN, SPACE_FLAG_LOCKED,
     SPACE_FLAG_NSFW, SPACE_FLAG_NSFW_LOCKED, SPACE_FLAG_OFFICIAL, SPACE_FLAG_PARTNERED,
     SPACE_FLAG_VERIFIED,
@@ -69,6 +74,7 @@ pub use profile_blocks::{
     ProfileBlock, ProfileBlockAppearance, ProfileBlockContent, ProfileGalleryImage,
     ProfileLinkItem, parse_profile_blocks,
 };
+pub use profile_layout::*;
 pub use voice::{
     ApiCall, CallStatus, VOICE_CLIENT_MINECRAFT, VoiceServerUpdatePayload, VoiceState,
     VoiceStateSyncPayload,

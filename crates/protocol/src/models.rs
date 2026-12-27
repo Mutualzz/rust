@@ -14,6 +14,8 @@ pub struct ReadyPayload {
     #[serde(default)]
     pub space_notification_settings: Option<Vec<SpaceNotificationSettings>>,
     #[serde(default)]
+    pub space_channel_follows: Option<Vec<SpaceChannelFollows>>,
+    #[serde(default)]
     pub merged_presences: HashMap<String, PresencePayload>,
     #[serde(default)]
     pub relationships: Vec<Relationship>,
@@ -320,6 +322,8 @@ pub const MESSAGE_TYPE_SYSTEM: u8 = 2;
 pub const MESSAGE_TYPE_CALL_MISSED: u8 = 3;
 pub const MESSAGE_TYPE_CALL_ENDED: u8 = 4;
 pub const MESSAGE_TYPE_CHANNEL_PINNED: u8 = 5;
+pub const MESSAGE_TYPE_MEMBER_JOIN: u8 = 6;
+pub const MESSAGE_TYPE_AUTOMOD_ALERT: u8 = 7;
 pub const MESSAGE_FLAG_EPHEMERAL: u64 = 1;
 pub const SYSTEM_USER_ID: &str = "1";
 pub const READ_STATE_TYPE_MESSAGES: u8 = 0;
@@ -341,11 +345,29 @@ pub struct ReadStatePayload {
     pub muted_until: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelFollow {
+    pub channel_id: String,
+    pub followed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceChannelFollows {
+    pub space_id: String,
+    #[serde(default)]
+    pub hide_unfollowed: bool,
+    #[serde(default)]
+    pub follows: Vec<ChannelFollow>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpaceNotificationSettings {
     pub space_id: String,
-    pub level: u8,
+    #[serde(default)]
+    pub level: Option<u8>,
     #[serde(default)]
     pub muted_until: Option<String>,
     #[serde(default)]
@@ -402,6 +424,10 @@ pub struct UserSettings {
     pub preferred_self_deaf: Option<bool>,
     #[serde(default)]
     pub nsfw_enabled: Option<bool>,
+    #[serde(default)]
+    pub show_tour: Option<bool>,
+    #[serde(default)]
+    pub profile_editor_tour_seen: Option<bool>,
     #[serde(flatten)]
     pub message_preferences: MessagePreferencesPatch,
     #[serde(flatten)]
@@ -419,6 +445,8 @@ pub struct PrivacyPreferencesPatch {
     pub profile_visibility: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub convert_emoticons: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub share_space_insights: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -515,6 +543,8 @@ pub struct User {
     pub badge_settings: Option<BadgeSettings>,
     #[serde(default)]
     pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 pub const USER_FLAG_VERIFIED: u32 = 1;
@@ -708,7 +738,7 @@ pub struct UserProfile {
     #[serde(default, deserialize_with = "lenient_profile_blocks")]
     pub blocks: Vec<crate::ProfileBlock>,
     #[serde(default)]
-    pub mobile_blocks: Option<serde_json::Value>,
+    pub mobile_layout: Option<Vec<crate::ProfileMobileLayoutEntry>>,
     #[serde(default)]
     pub updated_at: Option<String>,
 }
@@ -744,6 +774,8 @@ pub struct SpaceMemberProfile {
     pub profile_music: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "lenient_optional_profile_blocks")]
     pub blocks: Option<Vec<crate::ProfileBlock>>,
+    #[serde(default)]
+    pub mobile_layout: Option<Vec<crate::ProfileMobileLayoutEntry>>,
     #[serde(default)]
     pub updated_at: Option<String>,
 }
@@ -836,6 +868,14 @@ pub struct Space {
     #[serde(default)]
     pub vanity_channel_id: Option<String>,
     #[serde(default)]
+    pub system_channel_id: Option<String>,
+    #[serde(default)]
+    pub system_channel_flags: Option<u32>,
+    #[serde(default)]
+    pub verification_level: Option<u8>,
+    #[serde(default)]
+    pub default_notification_level: Option<u8>,
+    #[serde(default)]
     pub nsfw: Option<bool>,
     #[serde(default)]
     pub banner: Option<String>,
@@ -853,6 +893,12 @@ pub struct Space {
     pub show_links: Option<bool>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub game_ids: Vec<String>,
+    #[serde(default)]
+    pub rules_channel_id: Option<String>,
+    #[serde(default)]
+    pub rules_screening_enabled: Option<bool>,
+    #[serde(default)]
+    pub guide_banner: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -973,9 +1019,23 @@ pub struct SpaceMember {
     pub roles: Option<Vec<MemberRole>>,
     #[serde(default)]
     pub equipped_cosmetics: Option<crate::EquippedCosmetics>,
+    #[serde(default)]
+    pub timeout_until: Option<String>,
+    #[serde(default)]
+    pub joined_at: Option<String>,
+    #[serde(default, deserialize_with = "bitfield_bits")]
+    pub flags: u64,
 }
 
+pub const MEMBER_FLAG_ONBOARDING_STARTED: u64 = 1 << 2;
+pub const MEMBER_FLAG_ONBOARDING_COMPLETED: u64 = 1 << 3;
+pub const MEMBER_FLAG_PENDING_RULES: u64 = 1 << 4;
+
 impl SpaceMember {
+    pub fn has_flag(&self, flag: u64) -> bool {
+        self.flags & flag == flag
+    }
+
     pub fn role_ids(&self) -> Vec<String> {
         self.roles
             .iter()
@@ -993,7 +1053,9 @@ pub struct MemberRoleChange {
     pub role_id: String,
 }
 
-fn bitfield_bits<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
+pub(crate) fn bitfield_bits<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<u64, D::Error> {
     Ok(Option::<BitfieldValue>::deserialize(deserializer)?
         .map(|value| value.bits())
         .unwrap_or_default())
@@ -1022,6 +1084,26 @@ pub struct MessageEmbed {
     #[serde(default)]
     pub nsfw: Option<bool>,
     pub post: Option<EmbedPost>,
+    pub automod: Option<AutoModAlert>,
+    pub original: Option<AttachmentOriginal>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoModAlert {
+    #[serde(default)]
+    pub rule_id: String,
+    #[serde(default)]
+    pub rule_name: String,
+    #[serde(default)]
+    pub trigger_type: u8,
+    #[serde(default)]
+    pub source: String,
+    pub channel_id: Option<String>,
+    pub matched_keyword: Option<String>,
+    #[serde(default)]
+    pub blocked: bool,
+    pub timeout_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1295,6 +1377,10 @@ pub struct Channel {
     #[serde(default)]
     pub owner_id: Option<String>,
     pub icon: Option<String>,
+    #[serde(default)]
+    pub icon_emoji_id: Option<String>,
+    #[serde(default)]
+    pub icon_emoji_name: Option<String>,
     pub flags: Option<BitfieldValue>,
     #[serde(default)]
     pub overwrites: Option<Vec<PermissionOverwrite>>,
@@ -1663,6 +1749,15 @@ pub struct MessageChannel {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AttachmentOriginal {
+    pub filename: String,
+    pub size: u64,
+    pub content_type: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: String,
     pub filename: String,
@@ -1677,9 +1772,29 @@ pub struct Attachment {
     pub nsfw: Option<bool>,
     #[serde(default)]
     pub nsfw_status: Option<String>,
+    #[serde(default)]
+    pub original: Option<AttachmentOriginal>,
 }
 
 impl Attachment {
+    pub fn download_url(&self) -> &str {
+        self.original
+            .as_ref()
+            .map_or(&self.url, |original| &original.url)
+    }
+
+    pub fn download_name(&self) -> &str {
+        self.original
+            .as_ref()
+            .map_or(&self.filename, |original| &original.filename)
+    }
+
+    pub fn download_size(&self) -> u64 {
+        self.original
+            .as_ref()
+            .map_or(self.size, |original| original.size)
+    }
+
     pub fn is_nsfw(&self) -> bool {
         self.nsfw == Some(true)
     }

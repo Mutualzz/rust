@@ -9,7 +9,7 @@ use mutualzz_protocol::{Channel, User};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, theme_spacing, with_alpha};
 
-use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_icon::channel_entity_icon;
 use crate::components::channel::channel_name::{ChannelNameLook, channel_name, channel_name_plain};
 use crate::components::dm_channel::dm_group_avatar::dm_group_avatar;
 use crate::components::unread_indicator::unread_indicator;
@@ -77,7 +77,7 @@ fn channel_tile(channel: &Channel, cx: &App) -> AnyElement {
         .size(px(AVATAR_SIZE))
         .rounded(px(ROW_RADIUS))
         .bg(with_alpha(cx.theme().typography.colors.primary, TILE_ALPHA))
-        .children(channel_icon(channel.channel_type).map(|icon| icon.size(px(CHANNEL_ICON_SIZE))))
+        .children(channel_entity_icon(channel, CHANNEL_ICON_SIZE, cx))
         .into_any_element()
 }
 
@@ -239,6 +239,7 @@ impl QuickSwitcherRow {
                     .child(
                         div()
                             .typography(TypographyLevel::BodySm)
+                            .name_clip_room(TypographyLevel::BodySm)
                             .font_weight(if self.is_unread {
                                 FontWeight::BOLD
                             } else {

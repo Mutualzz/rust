@@ -444,7 +444,10 @@ impl PostList {
                     .child(t("chat:feed.empty.postUnavailable"))
                     .into_any_element(),
             ],
-            None => vec![column_item(post_list_skeleton(1, cx), 0.0)],
+            None => vec![column_item(
+                post_list_skeleton(mutualzz_i18n::t("chat:loading"), 1, cx),
+                0.0,
+            )],
         }
     }
 
@@ -630,7 +633,11 @@ impl PostList {
         let footer = self.footer;
         if footer.loading || footer.fetching_more {
             return column_item(
-                post_list_skeleton(if footer.loading { 3 } else { 1 }, cx),
+                post_list_skeleton(
+                    mutualzz_i18n::t("chat:loading"),
+                    if footer.loading { 3 } else { 1 },
+                    cx,
+                ),
                 CARD_GAP,
             );
         }

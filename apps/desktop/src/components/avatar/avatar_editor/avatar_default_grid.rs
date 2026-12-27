@@ -13,6 +13,8 @@ const AVATAR_CDN_SIZE: u32 = 128;
 const RING_WIDTH: f32 = 2.0;
 const DEFAULT_SWATCH_ELEVATION: i8 = 10;
 
+const UNSELECTED_SHADOW_LEVEL: usize = 5;
+
 pub(crate) fn selection_ring(color: Hsla) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color,
@@ -90,7 +92,11 @@ pub fn avatar_default_grid(
         )
         .relative()
         .rounded_full()
-        .when(is_selected, |tile| tile.shadow(selection_ring(ring_color)))
+        .shadow(if is_selected {
+            selection_ring(ring_color)
+        } else {
+            cx.theme().shadow(UNSELECTED_SHADOW_LEVEL)
+        })
         .cursor(cursor)
         .on_click(move |_event, _window, cx| {
             select_state.update(cx, |state, cx| state.select(avatar_type, cx));

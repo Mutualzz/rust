@@ -42,10 +42,22 @@ for (const emoji of defaultEmojis) {
   registerEmoji(emoji);
 }
 
+const twemojiFileName = (hexcode) => {
+  const codePoints = hexcode
+    .toLowerCase()
+    .split("-")
+    .map((codePoint) => codePoint.replace(/^0+(?=.)/, ""));
+  return (
+    codePoints.includes("200d")
+      ? codePoints
+      : codePoints.filter((codePoint) => codePoint !== "fe0f")
+  ).join("-");
+};
+
 const byUtf8 = ([left], [right]) => Buffer.compare(Buffer.from(left), Buffer.from(right));
 const rowOf = ([key, emoji]) => {
   const name = emoji.shortcodes?.[0] || emoji.emoji;
-  return `    (${JSON.stringify(key)}, ${JSON.stringify(emoji.emoji)}, ${JSON.stringify(emoji.hexcode.toLowerCase())}, ${JSON.stringify(name)}),`;
+  return `    (${JSON.stringify(key)}, ${JSON.stringify(emoji.emoji)}, ${JSON.stringify(twemojiFileName(emoji.hexcode))}, ${JSON.stringify(name)}),`;
 };
 const rows = [...lookup.entries()]
   .filter(([key]) => SHORTCODE_KEY.test(key))
@@ -62,7 +74,7 @@ const unicodeRows = [...lookup.entries()]
 
 const orderedRows = defaultEmojis.map(
   (emoji) =>
-    `    OrderedEmoji { unicode: ${JSON.stringify(emoji.emoji)}, hexcode: ${JSON.stringify(emoji.hexcode.toLowerCase())}, shortcodes: &[${(emoji.shortcodes ?? []).map((shortcode) => JSON.stringify(shortcode)).join(", ")}] },`,
+    `    OrderedEmoji { unicode: ${JSON.stringify(emoji.emoji)}, hexcode: ${JSON.stringify(twemojiFileName(emoji.hexcode))}, shortcodes: &[${(emoji.shortcodes ?? []).map((shortcode) => JSON.stringify(shortcode)).join(", ")}] },`,
 );
 
 const source = `pub struct DefaultEmoji {

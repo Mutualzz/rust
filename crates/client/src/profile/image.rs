@@ -59,7 +59,7 @@ pub struct BlurredBackdrop {
 }
 
 pub fn blurred_backdrop(bytes: &[u8], target_width: u32, sigma: f32) -> Option<BlurredBackdrop> {
-    let decoded = image::load_from_memory(bytes).ok()?;
+    let decoded = crate::jxl::load_image(bytes).ok()?;
     let target_width = target_width.max(1);
     let target_height = ((decoded.height() as f32 / decoded.width().max(1) as f32)
         * target_width as f32)

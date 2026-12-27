@@ -42,6 +42,11 @@ pub fn cancel_recording(cx: &mut App) {
     cx.refresh_windows();
 }
 
+pub fn is_recording(cx: &App) -> bool {
+    cx.try_global::<KeybindRecorder>()
+        .is_some_and(|recorder| recorder.recording.is_some() || recorder.recording_overlay)
+}
+
 fn shifted_symbol(keystroke: &Keystroke, shift_held: bool) -> Option<String> {
     let produced = keystroke.key_char.as_ref()?;
     let mut characters = produced.chars();

@@ -14,7 +14,7 @@ use crate::components::icon_button;
 use crate::components::paper::{self, embossed, paper};
 
 const PANEL_RADIUS: f32 = 12.0;
-const RAIL_LABEL_SIZE: f32 = 11.0;
+const RAIL_LABEL_SIZE: f32 = 12.0;
 
 pub type MethodChange = Rc<dyn Fn(AvatarEditorMethod, &mut Window, &mut App)>;
 

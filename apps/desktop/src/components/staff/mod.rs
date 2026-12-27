@@ -11,6 +11,7 @@ pub mod staff_report_safety_actions;
 pub mod staff_requests;
 pub mod staff_section_tabs;
 pub mod staff_sidebar;
+pub mod status;
 pub mod support;
 
 use std::future::Future;

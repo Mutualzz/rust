@@ -201,6 +201,11 @@ impl ChatView {
                         })
                     })
                     .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .child(crate::components::tour::product_tour::tour_target("profile-save"))
+                            .child(
                         Button::new(
                             "profile-editor-save",
                             t("common:save"),
@@ -216,6 +221,7 @@ impl ChatView {
                             let profile = own_profile(&owner_id, cx);
                             save_editor.update(cx, |editor, cx| editor.save(&profile, cx));
                         }),
+                            ),
                     )
                     .into_any_element(),
             ],
@@ -265,6 +271,8 @@ impl ChatView {
                 .as_ref()
                 .and_then(crate::contexts::profile_theme::build_profile_theme);
             let props = PopoutProps {
+                on_edit_part: None,
+                view_as: None,
                 cosmetic_overrides: Default::default(),
                 member_cosmetics: None,
                 user: &popout_owner,
@@ -330,6 +338,8 @@ impl ChatView {
                         cancel_label: t("settings:profile.editor.keepEditing").into(),
                         pending: false,
                         body_opacity: 0.85,
+                        confirm_color: mutualzz_ui_core::Color::Danger,
+                        confirm_loading: false,
                         on_close,
                         on_confirm: Rc::new(move |window, cx| {
                             leave_editor.update(cx, |editor, cx| {
@@ -356,7 +366,6 @@ impl ChatView {
             }
             EditorConfirm::Reset => {
                 let reset_editor = editor.clone();
-                let owner_id = owner.id.clone();
                 confirm_dialog(
                     ConfirmDialogProps {
                         id: "profile-reset",
@@ -366,11 +375,11 @@ impl ChatView {
                         cancel_label: t("common:cancel").into(),
                         pending: resetting,
                         body_opacity: 0.85,
+                        confirm_color: mutualzz_ui_core::Color::Danger,
+                        confirm_loading: false,
                         on_close,
                         on_confirm: Rc::new(move |_window, cx| {
-                            let profile = own_profile(&owner_id, cx);
-                            reset_editor
-                                .update(cx, |editor, cx| editor.reset_to_empty(&profile, cx));
+                            reset_editor.update(cx, |editor, cx| editor.reset_to_empty(cx));
                         }),
                     },
                     window,

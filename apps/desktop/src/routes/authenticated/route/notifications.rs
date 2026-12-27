@@ -22,7 +22,7 @@ impl ChatView {
     ) {
         let window_active = cx.active_window().is_some();
         for notification in new_notifications {
-            if self.selected_channel_id.as_deref() == Some(notification.channel_id.as_str()) {
+            if self.visible_channel_id() == Some(notification.channel_id.as_str()) {
                 continue;
             }
             sound_store::play(AppSound::Message, cx);
@@ -162,6 +162,9 @@ impl ChatView {
     }
 
     pub(super) fn mark_open_channel_read(&mut self, cx: &mut Context<Self>) {
+        if self.channel_covered {
+            return;
+        }
         self.mark_open_thread_read(cx);
         let Some(channel_id) = self.selected_channel_id.clone() else {
             return;

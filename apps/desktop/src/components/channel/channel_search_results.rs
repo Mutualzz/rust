@@ -7,7 +7,7 @@ use mutualzz_client::message_search::{
     SearchModifier, is_message_search_query_ready, parse_message_search_query,
     set_message_search_modifier, toggle_message_search_has_filter,
 };
-use mutualzz_protocol::Message;
+use mutualzz_protocol::{ChannelType, Message};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, PaperProps, StyledTypography, icon_slot};
 use mutualzz_ui_core::{
     Color, Size, SizeValue, SurfaceRole, TypographyLevel, Variant, WallpaperSurfaceRole,
@@ -16,6 +16,9 @@ use mutualzz_ui_core::{
 
 use super::channel_search_panel::{ChannelSearch, FiltersAnchor};
 use super::message_search_filters::has_filter_text;
+use crate::components::channel::channel_icon::{
+    channel_icon, channel_icon_or_glyph, stored_channel_custom_icon,
+};
 use crate::components::channel::channel_name::{ChannelNameLook, channel_name};
 use crate::components::paper::{self, paper};
 use crate::components::trigger_bounds::track_trigger_bounds;
@@ -491,6 +494,32 @@ impl ChannelSearch {
                     })
                     .unwrap_or_default();
                 let primary_text = cx.theme().typography.colors.primary;
+                let (group_icon, category_icon) = {
+                    let channels = &self.client_state.read(cx).channels;
+                    let channel = channels.get(&group.channel_id);
+                    let category = channel
+                        .and_then(|channel| channel.parent_id.as_ref())
+                        .and_then(|parent_id| channels.get(parent_id))
+                        .filter(|parent| parent.channel_type == ChannelType::Category);
+                    let channel = channel.filter(|channel| !channel.is_thread());
+                    let glyph = channel.map_or(ChannelType::Text, |channel| channel.channel_type);
+                    (
+                        channel_icon_or_glyph(
+                            channel
+                                .and_then(|channel| stored_channel_custom_icon(channel, cx))
+                                .as_ref(),
+                            channel_icon(glyph).map(|icon| icon.weight(Weight::Bold)),
+                            GROUP_HASH_SIZE,
+                        ),
+                        channel_icon_or_glyph(
+                            category
+                                .and_then(|category| stored_channel_custom_icon(category, cx))
+                                .as_ref(),
+                            channel_icon(ChannelType::Category),
+                            GROUP_FOLDER_SIZE,
+                        ),
+                    )
+                };
                 let channel_name_element = channel_name(
                     &format!("search-group-channel-{}", group.channel_id),
                     &group.channel_name,
@@ -549,11 +578,11 @@ impl ChannelSearch {
                                         .gap(theme_spacing(0.5))
                                         .min_w_0()
                                         .child(
-                                            icon_slot(
-                                                GROUP_HASH_SIZE,
-                                                Icon::new(IconName::Hash).weight(Weight::Bold),
-                                            )
-                                            .opacity(GROUP_HASH_OPACITY),
+                                            div()
+                                                .flex()
+                                                .flex_none()
+                                                .opacity(GROUP_HASH_OPACITY)
+                                                .children(group_icon),
                                         )
                                         .child(
                                             div()
@@ -570,11 +599,11 @@ impl ChannelSearch {
                                         .items_center()
                                         .gap(theme_spacing(0.5))
                                         .child(
-                                            icon_slot(
-                                                GROUP_FOLDER_SIZE,
-                                                Icon::new(IconName::Folder).weight(Weight::Fill),
-                                            )
-                                            .opacity(GROUP_FOLDER_OPACITY),
+                                            div()
+                                                .flex()
+                                                .flex_none()
+                                                .opacity(GROUP_FOLDER_OPACITY)
+                                                .children(category_icon),
                                         )
                                         .child(category_element),
                                 ),

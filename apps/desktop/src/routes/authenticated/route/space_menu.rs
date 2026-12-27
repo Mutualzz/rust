@@ -203,9 +203,7 @@ impl ChatView {
         );
         let is_member = state.own_space_member(&space_id).is_some();
         let space_channels = state.channels_in_space(&space_id);
-        let has_unread = space_channels
-            .iter()
-            .any(|channel| state.channel_is_unread(channel));
+        let has_unread = state.space_has_unread(&space_id);
         let channel_ids: Vec<String> = space_channels
             .into_iter()
             .map(|channel| channel.id.clone())
@@ -331,10 +329,16 @@ impl ChatView {
                 .end_icon(IconName::DoorOpen, Weight::Regular),
             ));
         }
+        let channels_group = if is_member {
+            self.show_all_channels_entries(&space_id, cx)
+        } else {
+            Vec::new()
+        };
         let entries = group_entries(vec![
             read_group,
             member_group,
             links_group,
+            channels_group,
             settings_group,
             copy_group,
             danger_group,
@@ -428,8 +432,8 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Vec<ContextMenuEntry> {
         use mutualzz_client::{
-            DEFAULT_NOTIFICATION_LEVEL, NOTIFICATION_LEVEL_ALL, NOTIFICATION_LEVEL_MENTIONS,
-            NOTIFICATION_LEVEL_NOTHING, is_notification_mute_active,
+            NOTIFICATION_LEVEL_ALL, NOTIFICATION_LEVEL_MENTIONS, NOTIFICATION_LEVEL_NOTHING,
+            is_notification_mute_active,
         };
         let settings = self
             .state
@@ -443,9 +447,7 @@ impl ChatView {
                 .and_then(|settings| settings.muted_until.as_deref()),
             chrono::Utc::now(),
         );
-        let level = settings
-            .as_ref()
-            .map_or(DEFAULT_NOTIFICATION_LEVEL, |settings| settings.level);
+        let level = self.state.read(cx).space_notification_level(space_id);
         let suppress_everyone = settings
             .as_ref()
             .is_some_and(|settings| settings.suppress_everyone);

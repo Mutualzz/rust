@@ -103,6 +103,10 @@ impl ChatView {
                     SpaceSettingsEvent::EditExpression(pending) => {
                         chat.space_expression_editor = Some(pending.as_ref().clone());
                     }
+                    SpaceSettingsEvent::PreviewOnboarding => {
+                        chat.close_space_settings();
+                        chat.navigate(AppRoute::SpaceHome(event_space_id.clone()), window, cx);
+                    }
                 }
                 cx.notify();
             },

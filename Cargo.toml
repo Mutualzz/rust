@@ -17,14 +17,14 @@ two-face = { version = "0.5", default-features = false, features = [
   "syntect-default-fancy",
 ] }
 accesskit = "0.24"
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
-gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3", features = [
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "92dfc6d58e81459750afc17c797062265532df10" }
+gpui_platform = { git = "https://github.com/Mutualzz/zed", rev = "92dfc6d58e81459750afc17c797062265532df10", features = [
   "font-kit",
   "wayland",
   "x11",
 ] }
-gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
-reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3" }
+gpui_tokio = { git = "https://github.com/Mutualzz/zed", rev = "92dfc6d58e81459750afc17c797062265532df10" }
+reqwest_client = { git = "https://github.com/Mutualzz/zed", rev = "92dfc6d58e81459750afc17c797062265532df10" }
 gpui-phosphor = { version = "0.1", features = [
   "regular",
   "fill",
@@ -111,6 +111,7 @@ image = { version = "0.25", default-features = false, features = [
   "gif",
   "webp",
 ] }
+jxl-oxide = { version = "0.12.6", features = ["moxcms"] }
 ab_glyph = "0.2"
 ttf-parser = "0.25"
 allsorts = { version = "0.17", default-features = false, features = [
@@ -224,6 +225,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_RemoteDesktop",
   "Win32_UI_WindowsAndMessaging",
 ] }
+iana-time-zone = "0.1"
 chrono = { version = "0.4", default-features = false, features = [
   "clock",
   "std",
@@ -258,6 +260,18 @@ gif = { opt-level = 3 }
 weezl = { opt-level = 3 }
 image-webp = { opt-level = 3 }
 png = { opt-level = 3 }
+jxl-oxide = { opt-level = 3 }
+jxl-bitstream = { opt-level = 3 }
+jxl-coding = { opt-level = 3 }
+jxl-color = { opt-level = 3 }
+jxl-frame = { opt-level = 3 }
+jxl-grid = { opt-level = 3 }
+jxl-image = { opt-level = 3 }
+jxl-modular = { opt-level = 3 }
+jxl-render = { opt-level = 3 }
+jxl-threadpool = { opt-level = 3 }
+jxl-vardct = { opt-level = 3 }
+moxcms = { opt-level = 3 }
 fdeflate = { opt-level = 3 }
 zune-jpeg = { opt-level = 3 }
 zune-core = { opt-level = 3 }
@@ -279,6 +293,6 @@ rustfft = { opt-level = 3 }
 
 [patch.crates-io]
 async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
-gpui = { git = "https://github.com/Mutualzz/zed", rev = "827b8a385c74fdc39c9221b2b19a04ac6f4378c3", version = "=0.2.2" }
+gpui = { git = "https://github.com/Mutualzz/zed", rev = "92dfc6d58e81459750afc17c797062265532df10", version = "=0.2.2" }
 libwebrtc = { path = "vendor/libwebrtc" }
 webrtc-sys = { path = "vendor/webrtc-sys" }

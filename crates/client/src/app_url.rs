@@ -8,6 +8,7 @@ const SPACE_PATH: &str = r"spaces/([0-9]+)(?:/([0-9]+)(?:/([0-9]+))?)?";
 const DM_PATH: &str = r"@me/([0-9]+)/([0-9]+)";
 const POST_PATH: &str = r"feed/posts/([0-9]+)";
 const CHANGELOG_PATH: &str = r"changelogs/([0-9]+)";
+const EVENT_PATH: &str = r"events/([0-9]+)/([0-9]+)";
 const PROFILE_PATH: &str = r"users/((?:[A-Za-z0-9._]|%[0-9A-Fa-f]{2})*(?:[A-Za-z0-9_]|%[0-9A-Fa-f]{2}))/?(?:\?spaceId=([0-9]{1,20}))?";
 
 fn url_source(path: &str) -> String {
@@ -22,12 +23,20 @@ static SPACE_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(SPACE_PATH));
 static DM_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(DM_PATH));
 static POST_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(POST_PATH));
 static CHANGELOG_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(CHANGELOG_PATH));
+static EVENT_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(EVENT_PATH));
 static PROFILE_URL_RE: LazyLock<Regex> = LazyLock::new(|| url_regex(PROFILE_PATH));
 
 pub fn app_url_source() -> String {
-    let paths = [SPACE_PATH, DM_PATH, POST_PATH, CHANGELOG_PATH, PROFILE_PATH]
-        .map(without_groups)
-        .join("|");
+    let paths = [
+        SPACE_PATH,
+        DM_PATH,
+        POST_PATH,
+        CHANGELOG_PATH,
+        EVENT_PATH,
+        PROFILE_PATH,
+    ]
+    .map(without_groups)
+    .join("|");
     url_source(&format!("(?:{paths})"))
 }
 
@@ -59,6 +68,10 @@ pub enum ParsedAppUrl {
     Changelog {
         changelog_id: String,
     },
+    Event {
+        space_id: String,
+        event_id: String,
+    },
     Profile {
         username: String,
         space_id: Option<String>,
@@ -86,6 +99,10 @@ pub fn build_post_url(post_id: &str) -> String {
 
 pub fn build_changelog_url(changelog_id: &str) -> String {
     format!("{APP_URL}/changelogs/{changelog_id}")
+}
+
+pub fn build_space_event_url(space_id: &str, event_id: &str) -> String {
+    format!("{APP_URL}/events/{space_id}/{event_id}")
 }
 
 pub fn build_profile_url(username: &str) -> String {
@@ -151,6 +168,12 @@ pub fn parse_app_url(url: &str) -> Option<ParsedAppUrl> {
             changelog_id: group(&captures, 1)?,
         });
     }
+    if let Some(captures) = EVENT_URL_RE.captures(url) {
+        return Some(ParsedAppUrl::Event {
+            space_id: group(&captures, 1)?,
+            event_id: group(&captures, 2)?,
+        });
+    }
     let captures = PROFILE_URL_RE.captures(url)?;
     Some(ParsedAppUrl::Profile {
         username: decode_username(captures.get(1)?.as_str())?,
@@ -190,6 +213,13 @@ mod tests {
             parse_app_url(&build_post_url("9")),
             Some(ParsedAppUrl::Post {
                 post_id: "9".into()
+            })
+        );
+        assert_eq!(
+            parse_app_url(&build_space_event_url("1", "2")),
+            Some(ParsedAppUrl::Event {
+                space_id: "1".into(),
+                event_id: "2".into()
             })
         );
     }

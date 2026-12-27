@@ -291,6 +291,16 @@ impl ChatView {
                 }
             }
             AppRoute::SpaceHome(space_id) => space_home(space_id),
+            AppRoute::SpaceBrowse(space_id) => state
+                .spaces
+                .iter()
+                .any(|space| space.id == space_id)
+                .then_some(AppRoute::SpaceBrowse(space_id)),
+            AppRoute::SpaceGuide(space_id) => state
+                .spaces
+                .iter()
+                .any(|space| space.id == space_id)
+                .then_some(AppRoute::SpaceGuide(space_id)),
             AppRoute::SpaceChannel {
                 space_id,
                 channel_id,
@@ -328,6 +338,7 @@ impl ChatView {
             AppRoute::ThemeCreator => Some(AppRoute::ThemeCreator),
             AppRoute::CosmeticCreator => Some(AppRoute::CosmeticCreator),
             AppRoute::Onboarding => Some(AppRoute::Onboarding),
+            AppRoute::Status => Some(AppRoute::Status),
             AppRoute::Support => Some(AppRoute::Support),
             AppRoute::SupportTickets => Some(AppRoute::SupportTickets),
             AppRoute::SupportNewTicket => Some(AppRoute::SupportNewTicket),
@@ -357,6 +368,20 @@ impl ChatView {
             _ => None,
         };
         self.me_bridges_index = matches!(route, AppRoute::MeBridges(None));
+        let browse_space_id = match route {
+            AppRoute::SpaceBrowse(space_id) => Some(space_id.clone()),
+            _ => None,
+        };
+        if browse_space_id != self.browse_space_id {
+            self.channels_roles_tab = channels_roles::ChannelsRolesTab::Customize;
+            self.inline_profile = None;
+        }
+        self.browse_space_id = browse_space_id;
+        self.guide_rules_modal = None;
+        self.guide_space_id = match route {
+            AppRoute::SpaceGuide(space_id) => Some(space_id.clone()),
+            _ => None,
+        };
         let keeps_bridge_pane = self
             .bridge_pane
             .as_ref()
@@ -417,6 +442,7 @@ impl ChatView {
         }
         self.onboarding_active = matches!(route, AppRoute::Onboarding);
         self.apply_staff_route(route, cx);
+        self.apply_status_route(route, cx);
         self.apply_support_route(route, cx);
         self.apply_theme_creator_route(route, window, cx);
         self.apply_cosmetic_creator_route(route, window, cx);
@@ -508,6 +534,8 @@ impl ChatView {
         } else if !wants_editor && self.profile_editor.take().is_some() {
             crate::main_process::windows::set_unload_guard(None, cx);
         }
+        let was_channel_covered = std::mem::replace(&mut self.channel_covered, false);
+        let previous_channel_id = self.selected_channel_id.clone();
         match route {
             AppRoute::Feed(_)
             | AppRoute::FeedPost(_)
@@ -522,10 +550,11 @@ impl ChatView {
             | AppRoute::CosmeticCreator
             | AppRoute::Onboarding
             | AppRoute::Staff(_)
+            | AppRoute::Status
             | AppRoute::Support
             | AppRoute::SupportTickets
             | AppRoute::SupportNewTicket
-            | AppRoute::SupportTicket(_) => {}
+            | AppRoute::SupportTicket(_) => self.channel_covered = true,
             AppRoute::MeBridges(_) => {
                 self.set_section(Section::DirectMessages);
                 self.clear_open_channel(cx);
@@ -548,7 +577,9 @@ impl ChatView {
                 self.set_section(Section::SpacesList);
                 self.clear_open_channel(cx);
             }
-            AppRoute::SpaceHome(space_id) => {
+            AppRoute::SpaceHome(space_id)
+            | AppRoute::SpaceBrowse(space_id)
+            | AppRoute::SpaceGuide(space_id) => {
                 self.set_section(Section::Space(space_id.clone()));
                 self.clear_open_channel(cx);
             }
@@ -574,12 +605,21 @@ impl ChatView {
             }
             AppRoute::SpaceBridge { space_id, .. } => {
                 self.set_section(Section::Space(space_id.clone()));
-                cx.update_global::<SpaceStore, _>(|store, _cx| {
-                    store.set_sidebar_tab(space_id, SpaceSidebarTab::Bridges)
-                });
                 self.clear_open_channel(cx);
             }
         }
+        if was_channel_covered
+            && !self.channel_covered
+            && self.selected_channel_id == previous_channel_id
+        {
+            self.mark_open_channel_read(cx);
+        }
+    }
+
+    pub(super) fn visible_channel_id(&self) -> Option<&str> {
+        self.selected_channel_id
+            .as_deref()
+            .filter(|_channel_id| !self.channel_covered)
     }
 
     fn redirect_me_bridges(&self, bridge_id: Option<String>, cx: &mut App) -> Option<AppRoute> {
@@ -589,9 +629,6 @@ impl ChatView {
             let space_id = most_recent_space_id
                 .filter(|space_id| state.spaces.iter().any(|space| &space.id == space_id))
                 .or_else(|| state.spaces.first().map(|space| space.id.clone()))?;
-            cx.update_global::<SpaceStore, _>(|store, _cx| {
-                store.set_sidebar_tab(&space_id, SpaceSidebarTab::Bridges)
-            });
             return Some(AppRoute::SpaceHome(space_id));
         };
         let space_id = state

@@ -230,7 +230,11 @@ impl Render for RegisterDiscordView {
                             },
                         )
                         .on_click(cx.listener(|view, _event, _window, cx| view.complete(cx))),
-                    ),
+                    )
+                    .child(crate::components::onboarding::legal_consent::legal_consent(
+                        "discord-register",
+                        cx,
+                    )),
             )
             .into_any_element();
         let header = onboarding_progress(&account_steps(false), ProgressStep::Account, cx);

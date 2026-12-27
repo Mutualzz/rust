@@ -206,6 +206,7 @@ pub struct PrivacyPreferences {
     pub who_can_dm: String,
     pub profile_visibility: String,
     pub convert_emoticons: bool,
+    pub share_space_insights: bool,
 }
 
 impl Default for PrivacyPreferences {
@@ -214,6 +215,7 @@ impl Default for PrivacyPreferences {
             who_can_dm: "everyone".to_owned(),
             profile_visibility: "everyone".to_owned(),
             convert_emoticons: true,
+            share_space_insights: true,
         }
     }
 }
@@ -228,6 +230,9 @@ impl PrivacyPreferences {
         }
         if let Some(value) = patch.convert_emoticons {
             self.convert_emoticons = value;
+        }
+        if let Some(value) = patch.share_space_insights {
+            self.share_space_insights = value;
         }
     }
 }

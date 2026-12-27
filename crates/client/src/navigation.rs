@@ -37,6 +37,8 @@ pub enum AppRoute {
     },
     SpacesList,
     SpaceHome(String),
+    SpaceBrowse(String),
+    SpaceGuide(String),
     SpaceChannel {
         space_id: String,
         channel_id: String,
@@ -58,6 +60,7 @@ pub enum AppRoute {
     CosmeticCreator,
     Onboarding,
     Staff(crate::staff::StaffPage),
+    Status,
     Support,
     SupportTickets,
     SupportNewTicket,
@@ -99,6 +102,8 @@ impl AppRoute {
             } => format!("/@me/{channel_id}/{message_id}"),
             Self::SpacesList => "/spaces".to_owned(),
             Self::SpaceHome(space_id) => format!("/spaces/{space_id}"),
+            Self::SpaceBrowse(space_id) => format!("/spaces/{space_id}/browse"),
+            Self::SpaceGuide(space_id) => format!("/spaces/{space_id}/guide"),
             Self::SpaceChannel {
                 space_id,
                 channel_id,
@@ -125,6 +130,7 @@ impl AppRoute {
             Self::CosmeticCreator => "/cosmetic-creator".to_owned(),
             Self::Onboarding => "/onboarding".to_owned(),
             Self::Staff(page) => page.to_path(),
+            Self::Status => "/status".to_owned(),
             Self::Support => "/support".to_owned(),
             Self::SupportTickets => "/support/tickets".to_owned(),
             Self::SupportNewTicket => "/support/tickets/new".to_owned(),
@@ -162,6 +168,8 @@ impl AppRoute {
                 space_id: (*space_id).to_owned(),
                 bridge_id: (*bridge_id).to_owned(),
             }),
+            ["spaces", space_id, "browse"] => Some(Self::SpaceBrowse((*space_id).to_owned())),
+            ["spaces", space_id, "guide"] => Some(Self::SpaceGuide((*space_id).to_owned())),
             ["spaces", space_id, channel_id] => Some(Self::SpaceChannel {
                 space_id: (*space_id).to_owned(),
                 channel_id: (*channel_id).to_owned(),
@@ -187,6 +195,7 @@ impl AppRoute {
             ["staff", rest @ ..] => {
                 crate::staff::StaffPage::parse(rest, query_value(pathname, "type")).map(Self::Staff)
             }
+            ["status"] => Some(Self::Status),
             ["support"] => Some(Self::Support),
             ["support", "tickets"] => Some(Self::SupportTickets),
             ["support", "tickets", "new"] => Some(Self::SupportNewTicket),
@@ -265,7 +274,7 @@ pub fn vanity_landing_channel(state: &ClientState, space_id: &str) -> Option<Str
 
 pub fn first_navigable_channel(state: &ClientState, space_id: &str) -> Option<String> {
     state
-        .flattened_space_channels(space_id, &HashSet::new())
+        .channel_list_channels(space_id, &HashSet::new(), None)
         .into_iter()
         .find(|channel| is_navigable(channel.channel_type))
         .map(|channel| channel.id.clone())
@@ -284,7 +293,9 @@ pub fn preferred_channel_for_space(
         .get(space_id)
         .and_then(|channel_id| state.channels.get(channel_id))
         .filter(|channel| {
-            channel.space_id.as_deref() == Some(space_id) && is_navigable(channel.channel_type)
+            channel.space_id.as_deref() == Some(space_id)
+                && is_navigable(channel.channel_type)
+                && !state.is_channel_hidden_by_follows(space_id, &channel.id)
         });
     most_recent
         .map(|channel| channel.id.clone())
@@ -554,6 +565,8 @@ mod tests {
             },
             AppRoute::MeBridges(None),
             AppRoute::MeBridges(Some("2".to_owned())),
+            AppRoute::SpaceBrowse("1".to_owned()),
+            AppRoute::SpaceGuide("1".to_owned()),
         ];
         for route in routes {
             assert_eq!(AppRoute::parse(&route.to_path()), Some(route));

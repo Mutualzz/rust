@@ -18,7 +18,7 @@ use mutualzz_ui_core::{
 
 use crate::components::icon_button;
 use crate::components::image_cropper::{
-    CropShape, GIF_CONTENT_TYPE, ImageCropperProps, ImageCropperState, image_cropper,
+    CropShape, ImageCropperProps, ImageCropperState, image_cropper, is_cropped_by_server,
     rotate_button, sized_magnifier, zoom_slider,
 };
 use crate::components::paper::{self, paper};
@@ -165,9 +165,9 @@ impl GroupDmEditModal {
         let request = Tokio::spawn_result(cx, async move {
             let icon = match file {
                 Some((bytes, filename, content_type)) => {
-                    let is_gif = content_type == GIF_CONTENT_TYPE;
+                    let server_crops = is_cropped_by_server(content_type, &bytes);
                     match area {
-                        Some(area) if !is_gif => GroupDmIconChange::Upload {
+                        Some(area) if !server_crops => GroupDmIconChange::Upload {
                             file: AvatarFile {
                                 bytes: crop_avatar_image(&bytes, &area, rotation)?,
                                 filename,
@@ -181,7 +181,7 @@ impl GroupDmEditModal {
                                 filename,
                                 content_type: content_type.to_owned(),
                             },
-                            crop: if is_gif { area } else { None },
+                            crop: if server_crops { area } else { None },
                         },
                     }
                 }

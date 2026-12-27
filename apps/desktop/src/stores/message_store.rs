@@ -89,6 +89,12 @@ pub fn fail_queued(channel_id: &str, nonce: &str, error: String, cx: &mut App) {
     }
 }
 
+pub fn remove_queued(channel_id: &str, nonce: &str, cx: &mut App) {
+    if let Some(channel) = cx.global_mut::<MessageStore>().channels.get_mut(channel_id) {
+        channel.remove_queued(nonce);
+    }
+}
+
 pub fn clear(cx: &mut App) {
     let store = cx.global_mut::<MessageStore>();
     store.channels.clear();

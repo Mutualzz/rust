@@ -81,11 +81,13 @@ fn preview_name(
         .child(
             truncated()
                 .typography(TypographyLevel::LabelSm)
+                .name_clip_room(TypographyLevel::LabelSm)
                 .when_some(color, |name, color| name.text_color(color))
                 .child(label),
         )
         .children(icon_preview.map(|source| {
             img(source)
+                .id("role-preview-icon")
                 .flex_none()
                 .size(px(TypographyLevel::LabelSm.style().font_size * 1.25))
                 .object_fit(ObjectFit::Contain)

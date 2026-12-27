@@ -15,13 +15,53 @@ const RADIUS: f32 = 9.0;
 const FONT_SIZE: f32 = 14.0;
 const SELECTED_ALPHA: f32 = 0.22;
 const HOVER_ALPHA: f32 = 0.08;
+const UNDERLINE_LIST_ALPHA: f32 = 0.12;
+const BADGE_ALPHA: f32 = 0.12;
+const BADGE_FONT_SIZE: f32 = 12.0;
+const BADGE_LINE_HEIGHT: f32 = 18.0;
 
 pub type SettingsTabChange<Tab> = Rc<dyn Fn(Tab, &mut Window, &mut App)>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SettingsTabsVariant {
+    Pill,
+    Underline,
+}
+
+pub struct SettingsTabItem<Tab> {
+    pub id: Tab,
+    pub label: SharedString,
+    pub badge: Option<SharedString>,
+}
 
 pub fn settings_tabs<Tab: Copy + PartialEq + 'static>(
     id: &'static str,
     tabs: Vec<(Tab, SharedString)>,
     current: Tab,
+    on_change: SettingsTabChange<Tab>,
+    cx: &App,
+) -> AnyElement {
+    settings_tabs_with(
+        id,
+        tabs.into_iter()
+            .map(|(tab, label)| SettingsTabItem {
+                id: tab,
+                label,
+                badge: None,
+            })
+            .collect(),
+        current,
+        SettingsTabsVariant::Pill,
+        on_change,
+        cx,
+    )
+}
+
+pub fn settings_tabs_with<Tab: Copy + PartialEq + 'static>(
+    id: &'static str,
+    tabs: Vec<SettingsTabItem<Tab>>,
+    current: Tab,
+    variant: SettingsTabsVariant,
     on_change: SettingsTabChange<Tab>,
     _cx: &App,
 ) -> AnyElement {
@@ -29,6 +69,7 @@ pub fn settings_tabs<Tab: Copy + PartialEq + 'static>(
         id,
         tabs,
         current,
+        variant,
         on_change,
     }
     .into_any_element()
@@ -37,8 +78,9 @@ pub fn settings_tabs<Tab: Copy + PartialEq + 'static>(
 #[derive(IntoElement)]
 struct SettingsTabs<Tab: Copy + PartialEq + 'static> {
     id: &'static str,
-    tabs: Vec<(Tab, SharedString)>,
+    tabs: Vec<SettingsTabItem<Tab>>,
     current: Tab,
+    variant: SettingsTabsVariant,
     on_change: SettingsTabChange<Tab>,
 }
 
@@ -48,8 +90,10 @@ impl<Tab: Copy + PartialEq + 'static> RenderOnce for SettingsTabs<Tab> {
             id,
             tabs,
             current,
+            variant,
             on_change,
         } = self;
+        let underline = variant == SettingsTabsVariant::Underline;
         let focus = window
             .use_keyed_state(
                 SharedString::from(format!("{id}-focus")),
@@ -60,60 +104,109 @@ impl<Tab: Copy + PartialEq + 'static> RenderOnce for SettingsTabs<Tab> {
             .clone();
         let primary = cx.theme().colors.primary;
         let text_colors = cx.theme().typography.colors;
-        let order: Rc<Vec<Tab>> = Rc::new(tabs.iter().map(|(tab, _label)| *tab).collect());
+        let order: Rc<Vec<Tab>> = Rc::new(tabs.iter().map(|item| item.id).collect());
         div()
             .flex()
             .flex_row()
             .flex_wrap()
-            .gap(theme_spacing(1.0))
-            .children(tabs.into_iter().enumerate().map(|(index, (tab, label))| {
+            .gap(theme_spacing(if underline { 5.0 } else { 1.0 }))
+            .when(underline, |list| {
+                list.border_b_1()
+                    .border_color(text_colors.primary.opacity(UNDERLINE_LIST_ALPHA))
+            })
+            .children(tabs.into_iter().enumerate().map(|(index, item)| {
+                let SettingsTabItem {
+                    id: tab,
+                    label,
+                    badge,
+                } = item;
                 let selected = tab == current;
                 let click_change = on_change.clone();
                 let key_change = on_change.clone();
                 let key_order = order.clone();
                 let click_focus = focus.clone();
+                let badge_element = badge.map(|badge| {
+                    div()
+                        .px(theme_spacing(1.5))
+                        .rounded_full()
+                        .text_size(px(BADGE_FONT_SIZE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_height(px(BADGE_LINE_HEIGHT))
+                        .text_color(text_colors.primary)
+                        .bg(text_colors.primary.opacity(BADGE_ALPHA))
+                        .child(badge)
+                });
                 div()
                     .id(ElementId::from((id, index)))
                     .relative()
-                    .px(theme_spacing(PADDING_X))
-                    .py(theme_spacing(PADDING_Y))
-                    .rounded(px(RADIUS))
                     .text_size(px(FONT_SIZE))
                     .cursor_pointer()
                     .user_select_none()
-                    .font_weight(if selected {
-                        FontWeight::BOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(if selected {
-                        text_colors.primary
-                    } else {
-                        text_colors.secondary
-                    })
                     .transition_properties(
                         &[
                             TransitionProperty::Background,
                             TransitionProperty::TextColor,
+                            TransitionProperty::BorderColor,
                         ],
                         TRANSITION,
                         gpui::css_ease,
                     )
                     .map(|element| {
-                        if selected {
-                            element.bg(primary.opacity(SELECTED_ALPHA))
+                        if underline {
+                            element
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme_spacing(1.5))
+                                .py(theme_spacing(2.0))
+                                .mb(px(-1.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .border_b_2()
+                                .map(|element| {
+                                    if selected {
+                                        element.text_color(primary).border_color(primary)
+                                    } else {
+                                        element
+                                            .text_color(text_colors.secondary)
+                                            .border_color(gpui::transparent_black())
+                                            .hover(move |style| {
+                                                style.text_color(text_colors.primary)
+                                            })
+                                    }
+                                })
                         } else {
-                            element.hover(move |style| {
-                                style.bg(text_colors.primary.opacity(HOVER_ALPHA))
-                            })
+                            element
+                                .px(theme_spacing(PADDING_X))
+                                .py(theme_spacing(PADDING_Y))
+                                .rounded(px(RADIUS))
+                                .font_weight(if selected {
+                                    FontWeight::BOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                })
+                                .text_color(if selected {
+                                    text_colors.primary
+                                } else {
+                                    text_colors.secondary
+                                })
+                                .map(|element| {
+                                    if selected {
+                                        element.bg(primary.opacity(SELECTED_ALPHA))
+                                    } else {
+                                        element.hover(move |style| {
+                                            style.bg(text_colors.primary.opacity(HOVER_ALPHA))
+                                        })
+                                    }
+                                })
                         }
                     })
                     .child(label)
+                    .children(badge_element)
                     .when(selected, |element| {
                         element.child(
                             KeyTarget::new(SharedString::from(format!("{id}-key")))
                                 .focus_handle(&focus)
-                                .radius(px(RADIUS))
+                                .radius(px(if underline { 0.0 } else { RADIUS }))
                                 .on_key(move |event, window, cx| {
                                     let count = key_order.len();
                                     let next = match event.keystroke.key.as_str() {

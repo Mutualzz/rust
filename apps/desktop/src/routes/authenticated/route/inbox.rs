@@ -508,7 +508,10 @@ impl ChatView {
         let key = self.mentions_key();
         let feed = self.state.read(cx).mention_inbox.feed(&key).cloned();
         let Some(feed) = feed.filter(|feed| !feed.loading) else {
-            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(cx);
+            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(
+                mutualzz_i18n::t("common:notifications.loading"),
+                cx,
+            );
         };
         let messages: Vec<mutualzz_protocol::Message> = feed.messages().cloned().collect();
         if messages.is_empty() && feed.next_before().is_none() {
@@ -716,7 +719,10 @@ impl ChatView {
         let posts = crate::stores::post_store::scheduled_posts(cx);
         let has_nothing = scheduled.is_empty() && posts.is_empty();
         if has_nothing && crate::stores::post_store::scheduled_posts_loading(cx) {
-            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(cx);
+            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(
+                mutualzz_i18n::t("common:notifications.loading"),
+                cx,
+            );
         }
         if has_nothing {
             return inbox_empty_state(
@@ -1291,7 +1297,10 @@ impl ChatView {
             Vec<mutualzz_protocol::BookmarkWithMessage>,
         >(&key, cx)
         .cloned() else {
-            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(cx);
+            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(
+                mutualzz_i18n::t("common:notifications.loading"),
+                cx,
+            );
         };
         let bookmarks: Vec<mutualzz_protocol::BookmarkWithMessage> = {
             let inbox = &self.state.read(cx).inbox;
@@ -1377,7 +1386,10 @@ impl ChatView {
             Vec<mutualzz_protocol::ReminderWithMessage>,
         >(&key, cx)
         .cloned() else {
-            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(cx);
+            return crate::components::skeletons::inbox_skeleton::inbox_list_skeleton(
+                mutualzz_i18n::t("common:notifications.loading"),
+                cx,
+            );
         };
         let messages_by_id: std::collections::HashMap<String, mutualzz_protocol::Message> = data
             .into_iter()
@@ -1756,6 +1768,41 @@ impl ChatView {
                         mutualzz_client::inbox::cosmetic_removed_text(&notification),
                         None,
                     ),
+                    "space_event_started" => {
+                        let space_id = notification
+                            .data
+                            .get("spaceId")
+                            .filter(|space_id| {
+                                self.state
+                                    .read(cx)
+                                    .spaces
+                                    .iter()
+                                    .any(|space| &space.id == *space_id)
+                            })
+                            .cloned();
+                        let event_id = notification.data.get("eventId").cloned();
+                        (
+                            NotificationLeading::Icon(IconName::CalendarStar),
+                            mutualzz_client::inbox::space_event_started_text(&notification),
+                            space_id.map(|space_id| {
+                                self.inbox_action(cx, move |chat, window, cx| {
+                                    chat.navigate(
+                                        mutualzz_client::navigation::AppRoute::SpaceHome(
+                                            space_id.clone(),
+                                        ),
+                                        window,
+                                        cx,
+                                    );
+                                    chat.show_space_events(
+                                        space_id.clone(),
+                                        event_id.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                })
+                            }),
+                        )
+                    }
                     notification_type
                         if mutualzz_client::inbox::is_safety_notification(notification_type) =>
                     {
@@ -1873,6 +1920,14 @@ impl ChatView {
             "cosmetic_removed" => (
                 for_you(),
                 mutualzz_client::inbox::cosmetic_removed_text(notification),
+            ),
+            "space_event_started" => (
+                notification
+                    .data
+                    .get("eventName")
+                    .cloned()
+                    .unwrap_or_else(for_you),
+                mutualzz_client::inbox::space_event_started_text(notification),
             ),
             "child_safety_alert" => (
                 for_you(),

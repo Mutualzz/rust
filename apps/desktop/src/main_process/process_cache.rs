@@ -8,10 +8,6 @@ mod native {
     use mutualzz_client::games::{ProcessInfo, normalize_exe};
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-    fn is_java(name: &str) -> bool {
-        name == "java.exe" || name == "javaw.exe"
-    }
-
     pub fn path_from_command_line(command_line: &str) -> Option<String> {
         let trimmed = command_line.trim_start();
         if let Some(rest) = trimmed.strip_prefix('"') {
@@ -42,12 +38,7 @@ mod native {
             if !wanted.contains(&key) {
                 continue;
             }
-            let dedupe_key = if is_java(&key) {
-                format!("{key}:{pid}")
-            } else {
-                key
-            };
-            seen.entry(dedupe_key).or_insert((name, *pid));
+            seen.entry(format!("{key}:{pid}")).or_insert((name, *pid));
         }
         let pids: Vec<Pid> = seen.values().map(|(_name, pid)| *pid).collect();
         if pids.is_empty() {

@@ -700,3 +700,69 @@ impl RestClient {
         ))
     }
 }
+
+impl RestClient {
+    pub async fn staff_start_maintenance(
+        &self,
+        request: &crate::status::MaintenanceRequest,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/staff/status/maintenance", self.base_url))
+            .json(request)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_end_maintenance(&self) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!("{}/staff/status/maintenance", self.base_url))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_post_incident(
+        &self,
+        request: &crate::status::IncidentRequest,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!("{}/staff/status/incidents", self.base_url))
+            .json(request)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_post_incident_update(
+        &self,
+        incident_id: i64,
+        request: &crate::status::IncidentUpdateRequest,
+    ) -> Result<()> {
+        let response = self
+            .http
+            .post(format!(
+                "{}/staff/status/incidents/{incident_id}/updates",
+                self.base_url
+            ))
+            .json(request)
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+
+    pub async fn staff_delete_incident(&self, incident_id: i64) -> Result<()> {
+        let response = self
+            .http
+            .delete(format!(
+                "{}/staff/status/incidents/{incident_id}",
+                self.base_url
+            ))
+            .send()
+            .await?;
+        ensure_success(response).await
+    }
+}

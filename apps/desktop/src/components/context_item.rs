@@ -27,6 +27,7 @@ pub struct ContextItem {
     pub end_checkbox: Option<bool>,
     pub end_text: Option<SharedString>,
     pub disabled: bool,
+    pub keep_open: bool,
     pub action: ContextItemAction,
 }
 
@@ -44,6 +45,7 @@ impl ContextItem {
             end_checkbox: None,
             end_text: None,
             disabled: false,
+            keep_open: false,
             action: Rc::new(action),
         }
     }
@@ -55,6 +57,11 @@ impl ContextItem {
 
     pub fn end_checkbox(mut self, checked: bool) -> Self {
         self.end_checkbox = Some(checked);
+        self
+    }
+
+    pub fn keep_open(mut self) -> Self {
+        self.keep_open = true;
         self
     }
 
@@ -100,6 +107,7 @@ pub fn context_item(
         .map(|color| resolve_color(color, theme))
         .unwrap_or_else(|| resolve_color(ColorValue::Theme(button_color), theme));
     let action = item.action;
+    let keep_open = item.keep_open;
     let muted = theme.typography.colors.muted;
 
     Button::new(
@@ -156,6 +164,12 @@ pub fn context_item(
     })
     .on_click(move |_event, window, cx| {
         action(window, cx);
-        menu.update(cx, |menu, cx| menu.hide(window, cx));
+        menu.update(cx, |menu, cx| {
+            if keep_open {
+                cx.notify();
+            } else {
+                menu.hide(window, cx);
+            }
+        });
     })
 }

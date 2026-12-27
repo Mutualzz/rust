@@ -12,6 +12,7 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::FilterType;
 use image::{AnimationDecoder, Frame, ImageFormat, Rgba, RgbaImage};
+use mutualzz_client::jxl::{decode_frames, is_jxl};
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub struct ScaledImageSource {
@@ -51,8 +52,8 @@ async fn fetch(client: &dyn HttpClient, url: &str) -> Result<Vec<u8>> {
     Ok(body)
 }
 
-pub fn decode_scaled(bytes: &[u8], shortest_side: u32) -> Result<Vec<Frame>> {
-    let frames = match image::guess_format(bytes)? {
+fn decode_known_format(bytes: &[u8]) -> Result<Vec<Frame>> {
+    Ok(match image::guess_format(bytes)? {
         ImageFormat::Gif => GifDecoder::new(Cursor::new(bytes))?
             .into_frames()
             .collect_frames()?,
@@ -68,6 +69,14 @@ pub fn decode_scaled(bytes: &[u8], shortest_side: u32) -> Result<Vec<Frame>> {
         format => vec![Frame::new(
             image::load_from_memory_with_format(bytes, format)?.into_rgba8(),
         )],
+    })
+}
+
+pub fn decode_scaled(bytes: &[u8], shortest_side: u32) -> Result<Vec<Frame>> {
+    let frames = if is_jxl(bytes) {
+        decode_frames(bytes)?
+    } else {
+        decode_known_format(bytes)?
     };
     if frames.is_empty() {
         bail!("image has no frames");

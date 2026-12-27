@@ -1,8 +1,6 @@
-use std::sync::Arc;
-
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Image, ImageFormat, ImageSource, ObjectFit,
-    SharedString, Subscription, Window, div, img, prelude::*, px,
+    AnyElement, App, Context, Entity, FontWeight, ImageSource, ObjectFit, SharedString,
+    Subscription, Window, div, img, prelude::*, px,
 };
 use gpui_tokio::Tokio;
 use mutualzz_client::expressions::{file_stem_name, sanitize_sticker_name};
@@ -28,6 +26,7 @@ use crate::components::button;
 use crate::components::forum::forum_emoji_picker::{ForumEmojiPickerProps, forum_emoji_picker};
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::paper::{self, paper};
+use crate::utils::local_image::PreviewImage;
 
 const MODAL_RADIUS: f32 = 8.0;
 const MODAL_MIN_WIDTH: f32 = 720.0;
@@ -65,37 +64,36 @@ struct StickerEditorState {
     related_emoji: Option<ForumReactionValue>,
     errors: FieldErrors,
     pending: bool,
-    image: Option<Arc<Image>>,
+    image: Option<PreviewImage>,
     _subscriptions: Vec<Subscription>,
-}
-
-fn image_format(content_type: &str) -> ImageFormat {
-    match content_type {
-        "image/gif" => ImageFormat::Gif,
-        "image/webp" => ImageFormat::Webp,
-        _ => ImageFormat::Png,
-    }
 }
 
 impl StickerEditorState {
     fn new(target: &StickerEditorTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (initial_name, description, tags, image) = match target {
+        let (initial_name, description, tags) = match target {
             StickerEditorTarget::New { file, .. } => (
                 file_stem_name(&file.filename).to_owned(),
                 String::new(),
                 None,
-                Some(Arc::new(Image::from_bytes(
-                    image_format(&file.content_type),
-                    file.bytes.as_ref().clone(),
-                ))),
             ),
             StickerEditorTarget::Existing(sticker) => (
                 sticker.name.clone(),
                 sticker.details.description.clone().unwrap_or_default(),
                 sticker.details.tags.clone(),
-                None,
             ),
         };
+        if let StickerEditorTarget::New { file, .. } = target {
+            let bytes = file.bytes.clone();
+            let decoding = cx.background_spawn(async move { PreviewImage::from_bytes(&bytes) });
+            cx.spawn(async move |state, cx| {
+                let image = decoding.await;
+                let _ = state.update(cx, |state, cx| {
+                    state.image = image;
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         let (name, name_subscription) =
             name_input(&initial_name, EXPRESSION_TYPE_STICKER, window, cx);
         let description = cx.new(|cx| {
@@ -117,7 +115,7 @@ impl StickerEditorState {
             related_emoji: related_emoji_from_tags(tags.as_deref()),
             errors: FieldErrors::default(),
             pending: false,
-            image,
+            image: None,
             _subscriptions: vec![name_subscription],
         }
     }
@@ -228,7 +226,7 @@ pub fn sticker_editor(props: StickerEditorProps, window: &mut Window, cx: &mut A
     };
     let image_source: Option<ImageSource> = match &target {
         StickerEditorTarget::Existing(sticker) => Some(rest.expression_url(sticker).into()),
-        StickerEditorTarget::New { .. } => snapshot.image.clone().map(ImageSource::Image),
+        StickerEditorTarget::New { .. } => snapshot.image.as_ref().map(PreviewImage::source),
     };
     let pending = snapshot.pending;
     let errors = snapshot.errors.clone();

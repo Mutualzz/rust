@@ -1,4 +1,5 @@
 use mutualzz_i18n::{t, t_args, t_count};
+use mutualzz_ui::FocusOnMouseDown;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -259,7 +260,7 @@ impl PostComments {
                         .author
                         .as_ref()
                         .map(|author| author.display_name().to_owned())
-                        .unwrap_or_else(|| "comment".to_owned())),
+                        .unwrap_or_else(|| t("chat:feed.comments.replyFallback"))),
                 )],
             ),
             None => t("chat:feed.comments.placeholder").to_owned(),
@@ -969,7 +970,10 @@ impl PostComments {
             elements.push(self.sort_header(cx));
         }
         if is_loading {
-            elements.push(comment_list_skeleton(3));
+            elements.push(comment_list_skeleton(
+                mutualzz_i18n::t("chat:feed.comments.loading"),
+                3,
+            ));
         }
         if !is_loading && comments.is_empty() {
             let theme = cx.theme().clone();
@@ -1210,6 +1214,7 @@ impl PostComments {
                             .flex_1()
                             .min_w_0()
                             .p(font_size * INPUT_PADDING_EM)
+                            .focus_on_mouse_down(self.input.read(cx).focus_handle(cx))
                             .child(self.input.clone()),
                     )
                     .child(self.expression_trigger.clone())

@@ -247,7 +247,7 @@ fn voice_pill(
                     line.flex()
                         .flex_row()
                         .min_w_0()
-                        .child(div().flex_shrink_1().min_w_0().child(name_element))
+                        .child(div().flex_none().child(name_element))
                         .when(!channel.space_name.is_empty(), |line| {
                             line.child(
                                 div()
@@ -681,13 +681,21 @@ impl RenderOnce for UserBar {
                                 on_toggle_deafen,
                                 cx,
                             ))
-                            .child(control(
-                                "user-bar-settings",
-                                &t("chat:voice.controls.settings"),
-                                IconName::Gear,
-                                Some(self.on_open_settings),
-                                cx,
-                            )),
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex()
+                                    .child(control(
+                                        "user-bar-settings",
+                                        &t("chat:voice.controls.settings"),
+                                        IconName::Gear,
+                                        Some(self.on_open_settings),
+                                        cx,
+                                    ))
+                                    .child(crate::components::tour::product_tour::tour_target(
+                                        "settings",
+                                    )),
+                            ),
                     ),
             )
     }

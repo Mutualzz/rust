@@ -4,6 +4,7 @@ mod avatar;
 mod button;
 mod button_group;
 mod calendar;
+mod chart;
 mod checkbox;
 mod checkbox_group;
 mod circular_progress;
@@ -11,6 +12,7 @@ mod color_picker;
 mod divider;
 mod drawer;
 mod editable_context_menu;
+mod focus_on_mouse_down;
 mod focus_target;
 mod icon_button;
 mod icon_slot;
@@ -27,6 +29,7 @@ mod list;
 mod modal;
 mod occluder;
 mod paper;
+mod pointer_events;
 mod popover;
 mod radio;
 mod select;
@@ -73,6 +76,10 @@ pub use calendar::{
     PatternPart, calendar_locale, clamp_date_time, format_date_time_value, format_full_date,
     format_month_year, format_year, locale_hour_cycle, parse_date_time_value,
 };
+pub use chart::{
+    Chart, ChartFormatter, ChartLabelFormatter, ChartProps, ChartSeries, ChartType,
+    default_format_value, label_tick_indexes, nice_ticks,
+};
 pub use checkbox::{Checkbox, CheckboxProps, CheckboxStyles, resolve_checkbox_styles};
 pub use checkbox_group::{CheckboxGroup, CheckboxGroupProps, toggle_group_value};
 pub use circular_progress::{CircularProgress, CircularProgressProps};
@@ -89,6 +96,7 @@ pub use drawer::{
     Drawer, DrawerAnchor, DrawerCloseHandler, DrawerProps, drawer_extent, hidden_drawer_offset,
 };
 pub use editable_context_menu::{EditableContextMenuRequest, set_editable_context_menu_handler};
+pub use focus_on_mouse_down::FocusOnMouseDown;
 pub use focus_target::KeyTarget;
 pub use icon_button::{
     IconButton, IconButtonContainerStyles, IconButtonProps, resolve_icon_button_container_styles,
@@ -119,6 +127,7 @@ pub use list::{
 pub use modal::{Modal, ModalCloseHandler, ModalLayout};
 pub use occluder::{begin_occluder_frame, occluder, occluder_bounds};
 pub use paper::{PaperProps, PaperStyles, PaperVariant, paper, resolve_paper_styles};
+pub use pointer_events::{PointerEventsNone, pointer_events_none};
 pub use popover::{
     Popover, PopoverAlign, PopoverOpenChangeHandler, PopoverPlacement, PopoverProps,
     best_popover_placement,

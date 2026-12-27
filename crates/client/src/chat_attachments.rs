@@ -1,11 +1,12 @@
 pub const MAX_CHAT_FILES: usize = 10;
 pub const MAX_CHAT_FILE_SIZE: u64 = 100 * 1024 * 1024;
 
-const CHAT_ACCEPTED_MIME_TYPES: [&str; 11] = [
+const CHAT_ACCEPTED_MIME_TYPES: [&str; 12] = [
     "image/jpeg",
     "image/png",
     "image/gif",
     "image/webp",
+    "image/jxl",
     "video/mp4",
     "video/webm",
     "audio/mpeg",
@@ -46,6 +47,7 @@ mod tests {
     #[test]
     fn follows_the_composer_file_rules() {
         assert!(is_accepted_chat_file_type(Some("image/png")));
+        assert!(is_accepted_chat_file_type(Some("image/jxl")));
         assert!(is_accepted_chat_file_type(None));
         assert!(!is_accepted_chat_file_type(Some("application/zip")));
         let existing = vec![1_u64; 8];

@@ -544,6 +544,7 @@ impl Render for StaffDiscovery {
             .when(is_fetching && applications.is_empty(), |column| {
                 column.child(list_skeleton(
                     "staff-discovery-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps {
                         lines: SKELETON_LINES,

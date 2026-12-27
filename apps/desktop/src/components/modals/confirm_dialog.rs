@@ -19,6 +19,8 @@ pub struct ConfirmDialogProps {
     pub cancel_label: SharedString,
     pub pending: bool,
     pub body_opacity: f32,
+    pub confirm_color: Color,
+    pub confirm_loading: bool,
     pub on_close: ModalCloseHandler,
     pub on_confirm: ConfirmHandler,
 }
@@ -32,6 +34,8 @@ pub fn confirm_dialog(props: ConfirmDialogProps, window: &Window, cx: &App) -> M
         cancel_label,
         pending,
         body_opacity,
+        confirm_color,
+        confirm_loading,
         on_close,
         on_confirm,
     } = props;
@@ -89,10 +93,11 @@ pub fn confirm_dialog(props: ConfirmDialogProps, window: &Window, cx: &App) -> M
                         SharedString::from(format!("{id}-confirm")),
                         confirm_label,
                         ButtonProps {
-                            color: Color::Danger.into(),
+                            color: confirm_color.into(),
                             size: SizeValue::Size(Size::Lg),
                             expand: true,
-                            disabled: pending,
+                            disabled: pending && !confirm_loading,
+                            loading: confirm_loading && pending,
                             ..ButtonProps::default()
                         },
                     )

@@ -214,9 +214,17 @@ impl ChatView {
     }
 
     pub(crate) fn open_invite(&mut self, code: String, cx: &mut Context<Self>) {
+        self.show_invite(code, false, cx);
+    }
+
+    pub(crate) fn open_invite_from_link(&mut self, code: String, cx: &mut Context<Self>) {
+        self.show_invite(code, true, cx);
+    }
+
+    fn show_invite(&mut self, code: String, deep_link: bool, cx: &mut Context<Self>) {
         let rest = self.rest.clone();
         let chat = cx.weak_entity();
-        self.invite_page = Some(cx.new(|cx| InvitePage::new(code, rest, chat, cx)));
+        self.invite_page = Some(cx.new(|cx| InvitePage::new(code, rest, chat, deep_link, cx)));
         self.user_settings_open = false;
         cx.notify();
     }

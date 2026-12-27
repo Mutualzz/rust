@@ -115,6 +115,7 @@ impl ThemeCreatorPage {
                         .flex()
                         .child(
                             img(url)
+                                .id("theme-creator-wallpaper")
                                 .size_full()
                                 .rounded(px(FRAME_RADIUS))
                                 .object_fit(ObjectFit::Cover)

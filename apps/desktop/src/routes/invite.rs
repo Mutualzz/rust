@@ -47,6 +47,7 @@ pub struct InvitePage {
     code: String,
     rest: RestClient,
     chat: WeakEntity<ChatView>,
+    deep_link: bool,
     joining: bool,
     join_started: bool,
     adding_friend: bool,
@@ -58,12 +59,14 @@ impl InvitePage {
         code: String,
         rest: RestClient,
         chat: WeakEntity<ChatView>,
+        deep_link: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut page = Self {
             code,
             rest,
             chat,
+            deep_link,
             joining: false,
             join_started: false,
             adding_friend: false,
@@ -165,9 +168,11 @@ impl InvitePage {
     }
 
     fn joins_automatically(&self, cx: &gpui::App) -> bool {
-        self.chat
-            .upgrade()
-            .is_some_and(|chat| chat.read(cx).needs_onboarding(cx))
+        self.deep_link
+            || self
+                .chat
+                .upgrade()
+                .is_some_and(|chat| chat.read(cx).needs_onboarding(cx))
     }
 
     fn is_nsfw_blocked(

@@ -107,8 +107,13 @@ pub fn message_group_skeleton(id_prefix: &str, index: usize) -> AnyElement {
         .into_any_element()
 }
 
-pub fn message_list_skeleton(id_prefix: &str, count: usize) -> AnyElement {
-    skeleton_group(count, GROUP_SPACING, |index| {
+pub fn message_list_skeleton(
+    id_prefix: &str,
+    label: impl Into<SharedString>,
+    count: usize,
+) -> AnyElement {
+    let group_id = SharedString::from(format!("{id_prefix}-message-list-skeleton"));
+    skeleton_group(group_id, label, count, GROUP_SPACING, |index| {
         message_group_skeleton(id_prefix, index)
     })
     .into_any_element()

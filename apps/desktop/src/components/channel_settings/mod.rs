@@ -1,3 +1,4 @@
+mod channel_access_card;
 mod channel_settings_categories;
 mod forum;
 mod invites;
@@ -7,17 +8,20 @@ mod permissions;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, ObjectFit, ScrollHandle, Subscription, Task,
-    Window, div, img, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, Subscription, Task, Window, div, prelude::*, px,
 };
-use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_client::channel_overwrites::{OverwriteDraftMap, build_overwrite_draft_map};
+use mutualzz_client::channel_overwrites::{
+    OverwriteDraftMap, OverwriteTargetKind, build_overwrite_draft_map, make_overwrite_key,
+};
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::t;
 use mutualzz_protocol::{Channel, ChannelType};
-use mutualzz_ui::{ActiveTheme, InputState, InputStateEvent, icon_slot};
+use mutualzz_ui::{ActiveTheme, InputState, InputStateEvent};
 
-use crate::components::channel::channel_icon::channel_icon;
+use crate::components::channel::channel_icon::{
+    channel_custom_icon, channel_custom_icon_element, channel_icon, channel_icon_or_glyph,
+};
+use crate::components::channel::channel_icon_field::{ChannelIconField, ChannelIconFieldOptions};
 use crate::components::channel::channel_name::{
     ChannelNameLook, ChannelTextAddons, ChannelTextAddonsOptions, channel_name, channel_name_input,
 };
@@ -37,6 +41,7 @@ use mutualzz_ui_core::TypographyLevel;
 const IDENTITY_ICON_SIZE: f32 = 44.0;
 const IDENTITY_ICON_RADIUS: f32 = 12.0;
 const IDENTITY_GLYPH_SIZE: f32 = 22.0;
+const IDENTITY_EMOJI_SIZE: f32 = 28.0;
 const IDENTITY_BACKGROUND_ALPHA: f32 = 0.08;
 pub enum ChannelSettingsEvent {
     Close,
@@ -57,18 +62,19 @@ pub struct ChannelSettingsModal {
     base_topic: String,
     base_rate_limit: u32,
     rate_limit_draft: u32,
+    icon_field: Entity<ChannelIconField>,
     saving_overview: bool,
     updating_nsfw: bool,
     drafts: OverwriteDraftMap,
     bases: OverwriteDraftMap,
     overwrite_fingerprint: String,
-    selected_key: Option<String>,
+    selected_key: String,
+    show_advanced_permissions: bool,
     permission_search: Entity<InputState>,
-    permissions_scroll: ScrollHandle,
     permission_group_bounds: GroupBounds,
     permission_group_jump: Option<gpui::Task<()>>,
     saving_overwrite: bool,
-    add_picker_search: Option<Entity<InputState>>,
+    add_picker: Option<permissions::AddPicker>,
     copied_invite: Option<String>,
     hovered_invite: Option<String>,
     forum_settings: forum::ForumSettingsState,
@@ -164,9 +170,26 @@ impl ChannelSettingsModal {
             .and_then(|channel| channel.overwrites.clone())
             .unwrap_or_default();
         let drafts = build_overwrite_draft_map(&overwrites);
-        let selected_key = drafts.first().map(|(key, _draft)| key.clone());
+        let selected_key = make_overwrite_key(&space_id, OverwriteTargetKind::Role);
         let settings = cx.new(|cx| SettingsState::new("", &[], cx));
-        let mut subscriptions = vec![cx.observe(&settings, |_modal, _settings, cx| cx.notify())];
+        let icon_field = cx.new(|cx| {
+            ChannelIconField::new(
+                ChannelIconFieldOptions {
+                    rest: rest.clone(),
+                    client_state: client_state.clone(),
+                    space_id: space_id.clone(),
+                    channel_id: Some(channel_id.clone()),
+                    channel_type: channel
+                        .as_ref()
+                        .map_or(ChannelType::Text, |channel| channel.channel_type),
+                },
+                cx,
+            )
+        });
+        let mut subscriptions = vec![
+            cx.observe(&settings, |_modal, _settings, cx| cx.notify()),
+            cx.observe(&icon_field, |_modal, _field, cx| cx.notify()),
+        ];
         for input in [&name, &topic, &permission_search] {
             subscriptions.push(
                 cx.subscribe(input, |_modal, _input, _event: &InputStateEvent, cx| {
@@ -207,18 +230,19 @@ impl ChannelSettingsModal {
             base_topic,
             base_rate_limit,
             rate_limit_draft: base_rate_limit,
+            icon_field,
             saving_overview: false,
             updating_nsfw: false,
             bases: drafts.clone(),
             overwrite_fingerprint: overwrite_fingerprint(channel.as_ref()),
             drafts,
             selected_key,
+            show_advanced_permissions: false,
             permission_search,
-            permissions_scroll: ScrollHandle::new(),
             permission_group_bounds: GroupBounds::default(),
             permission_group_jump: None,
             saving_overwrite: false,
-            add_picker_search: None,
+            add_picker: None,
             copied_invite: None,
             hovered_invite: None,
             forum_settings: forum::ForumSettingsState::new(),
@@ -271,42 +295,27 @@ impl ChannelSettingsModal {
     ) -> AnyElement {
         let primary_text = cx.theme().typography.colors.primary;
         let muted_text = cx.theme().typography.colors.muted;
-        let icon = match self.rest.channel_icon_url(channel) {
-            Some(url) => {
-                let radius = px(if channel.has_rounded_icon() {
-                    IDENTITY_ICON_SIZE / 2.0
-                } else {
-                    0.0
-                });
-                div()
-                    .flex()
-                    .flex_none()
-                    .size(px(IDENTITY_ICON_SIZE))
-                    .child(
-                        img(url)
-                            .size_full()
-                            .rounded(radius)
-                            .object_fit(ObjectFit::Cover),
-                    )
-                    .into_any_element()
-            }
-            None => {
-                let glyph = if channel.channel_type == ChannelType::Category {
-                    Some(Icon::new(IconName::Folder).weight(Weight::Fill))
-                } else {
-                    channel_icon(channel.channel_type)
-                };
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(IDENTITY_ICON_SIZE))
-                    .rounded(px(IDENTITY_ICON_RADIUS))
-                    .bg(primary_text.opacity(IDENTITY_BACKGROUND_ALPHA))
-                    .children(glyph.map(|glyph| icon_slot(IDENTITY_GLYPH_SIZE, glyph)))
-                    .into_any_element()
-            }
+        let custom_icon = channel_custom_icon(channel, self.client_state.read(cx), &self.rest);
+        let icon = match &custom_icon {
+            Some(icon) if !icon.is_emoji => channel_custom_icon_element(icon, IDENTITY_ICON_SIZE),
+            _ => div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(IDENTITY_ICON_SIZE))
+                .rounded(px(IDENTITY_ICON_RADIUS))
+                .bg(primary_text.opacity(IDENTITY_BACKGROUND_ALPHA))
+                .children(channel_icon_or_glyph(
+                    custom_icon.as_ref(),
+                    channel_icon(channel.channel_type),
+                    if custom_icon.is_some() {
+                        IDENTITY_EMOJI_SIZE
+                    } else {
+                        IDENTITY_GLYPH_SIZE
+                    },
+                ))
+                .into_any_element(),
         };
         let on_click: Option<SettingsAction> = can_open_overview.then(|| {
             let settings = self.settings.clone();

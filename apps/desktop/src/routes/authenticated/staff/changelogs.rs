@@ -46,7 +46,7 @@ const CARD_RADIUS: f32 = 20.0;
 const CARD_ELEVATION: i8 = 3;
 const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const PREVIEW_BODY_MAX_HEIGHT: f32 = 360.0;
-const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "jxl"];
 
 type ChangelogPages = Vec<Vec<Changelog>>;
 
@@ -722,6 +722,8 @@ impl StaffChangelogs {
                     cancel_label: t("common:cancel").into(),
                     pending: self.deleting,
                     body_opacity: 1.0,
+                    confirm_color: mutualzz_ui_core::Color::Danger,
+                    confirm_loading: false,
                     on_close: Rc::new(move |_window, cx| {
                         let _ = close_page.update(cx, |page, cx| {
                             if !page.deleting {

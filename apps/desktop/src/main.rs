@@ -495,7 +495,15 @@ impl AppRoot {
             return;
         }
         match protocols::parse_deep_link(&link) {
-            Some(DeepLink::Invite(code)) => self.open_invite(code, cx),
+            Some(DeepLink::Invite(code)) => match &self.screen {
+                Screen::Chat(chat_view) => {
+                    chat_view.update(cx, |chat_view, cx| {
+                        chat_view.open_invite_from_link(code, cx)
+                    });
+                    self.close_reset(cx);
+                }
+                _ => self.open_invite(code, cx),
+            },
             Some(DeepLink::DiscordCallback { code, state }) => {
                 self.finish_discord_sign_in(code, state, window, cx)
             }

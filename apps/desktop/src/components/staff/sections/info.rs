@@ -327,6 +327,18 @@ impl Render for StaffUserInfoSection {
                     )
                     .child(
                         self.detail_row(
+                            t("staff:user.info.ageVerified"),
+                            body_sm(
+                                user.age_verified_at
+                                    .as_deref()
+                                    .map(|date| format_staff_date(date, DATE_TIME_FORMAT))
+                                    .unwrap_or_else(|| t("staff:user.info.no")),
+                            ),
+                            cx,
+                        ),
+                    )
+                    .child(
+                        self.detail_row(
                             t("staff:user.info.lastSeen"),
                             body_sm(
                                 user.last_seen_at

@@ -1,4 +1,5 @@
 use super::*;
+use crate::components::channel::channel_icon::{ChannelCustomIcon, channel_custom_icon_element};
 use crate::components::channel::channel_name::{ChannelNameInTextLook, channel_name_in_text};
 use crate::stores::announcer_store;
 use mutualzz_i18n::{t, t_args};
@@ -261,6 +262,7 @@ pub(super) fn space_end_message(
     can_read_history: bool,
     is_thread: bool,
     is_forum_post: bool,
+    custom_icon: Option<ChannelCustomIcon>,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -334,16 +336,18 @@ pub(super) fn space_end_message(
             .rounded_full()
             .items_center()
             .justify_center()
-            .child(
-                if is_forum_post {
+            .child(match &custom_icon {
+                Some(icon) => channel_custom_icon_element(icon, WELCOME_CUSTOM_ICON_SIZE),
+                None => if is_forum_post {
                     Icon::new(IconName::ChatTeardropText).weight(Weight::Fill)
                 } else if is_thread {
                     Icon::new(IconName::ChatsCircle).weight(Weight::Fill)
                 } else {
                     Icon::new(IconName::Hash)
                 }
-                .size(px(WELCOME_ICON_SIZE)),
-            ),
+                .size(px(WELCOME_ICON_SIZE))
+                .into_any_element(),
+            }),
         )
         .child(div().my(theme_spacing(2.0)).child(welcome))
         .child(start)
@@ -393,7 +397,7 @@ pub(super) fn dm_end_message(data: &DmViewData, cx: &App) -> impl IntoElement {
         )))
 }
 
-pub(super) fn message_date_separator(label: String, cx: &App) -> impl IntoElement {
+pub(crate) fn message_date_separator(label: String, cx: &App) -> impl IntoElement {
     divider_with_text(
         DividerProps {
             line_color: DividerColor::Typography(TypographyColor::Muted),
@@ -551,7 +555,8 @@ impl MessagePane {
                     can_pin: false,
                     pinned: message.pinned,
                     is_pinned_notice: message.message_type
-                        == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED,
+                        == mutualzz_protocol::MESSAGE_TYPE_CHANNEL_PINNED
+                        || mutualzz_client::system_channel::is_member_join_message(&message),
                     link: None,
                     thread_action: None,
                 },
@@ -663,7 +668,8 @@ impl MessagePane {
                 let message = &self.messages.messages()[indices[position]];
                 let is_own = self.current_user_id.is_some()
                     && self.current_user_id.as_deref() == message.author_id.as_deref();
-                let can_delete = is_own
+                let can_delete = (is_own
+                    && mutualzz_client::system_channel::author_can_delete(message))
                     || self.channel_permissions(cx).is_some_and(|permissions| {
                         has_permission(permissions, PERMISSION_MANAGE_MESSAGES)
                     });

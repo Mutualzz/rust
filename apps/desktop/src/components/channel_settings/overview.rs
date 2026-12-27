@@ -3,12 +3,13 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, Entity, FontWeight, Window, div, prelude::*};
 use gpui_tokio::Tokio;
-use mutualzz_client::{RestClient, rest_message};
-use mutualzz_protocol::ChannelType;
+use mutualzz_client::{ChannelIconUpdate, RestClient, rest_message};
+use mutualzz_protocol::{Channel, ChannelType};
 use mutualzz_ui::{ActiveTheme, Input, InputProps, InputState, StyledTypography};
 use mutualzz_ui_core::{Breakpoint, TypographyLevel, breakpoint_for_width, theme_spacing};
 
 use super::ChannelSettingsModal;
+use crate::components::channel::channel_icon_field::PendingChannelIcon;
 use crate::components::input_with_label::{InputWithLabelProps, input_with_label};
 use crate::components::markdown::markdown_input::element::MarkdownInputElements;
 use crate::components::settings::state::register_draft;
@@ -18,6 +19,8 @@ use crate::components::user_settings::settings_field::{
     ToggleRowProps, settings_section, settings_select_field_owned, settings_toggle_row_with,
 };
 use mutualzz_client::slowmode::{SLOWMODE_OPTIONS_SECONDS, format_slowmode_duration};
+
+const TOPIC_MIN_HEIGHT: f32 = 28.0;
 
 pub(super) fn topic_input(
     rest: &RestClient,
@@ -35,17 +38,57 @@ pub(super) fn topic_input(
     })
 }
 
+async fn save_channel(
+    rest: RestClient,
+    channel_id: String,
+    mut patch: serde_json::Map<String, serde_json::Value>,
+    icon: Option<PendingChannelIcon>,
+) -> (Option<Channel>, anyhow::Result<Channel>) {
+    let icon = match icon.map(PendingChannelIcon::into_update).transpose() {
+        Ok(icon) => icon,
+        Err(error) => return (None, Err(error)),
+    };
+    let mut uploaded = None;
+    match icon {
+        Some(ChannelIconUpdate::Upload(upload)) => {
+            match rest.upload_channel_icon(&channel_id, upload).await {
+                Ok(channel) if patch.is_empty() => return (None, Ok(channel)),
+                Ok(channel) => uploaded = Some(channel),
+                Err(error) => return (None, Err(error)),
+            }
+        }
+        Some(ChannelIconUpdate::UnicodeEmoji(emoji)) => {
+            patch.insert("iconEmojiId".to_owned(), serde_json::Value::Null);
+            patch.insert("iconEmojiName".to_owned(), emoji.into());
+        }
+        Some(ChannelIconUpdate::CustomEmoji(emoji_id)) => {
+            patch.insert("iconEmojiId".to_owned(), emoji_id.into());
+            patch.insert("iconEmojiName".to_owned(), serde_json::Value::Null);
+        }
+        Some(ChannelIconUpdate::Remove) => {
+            patch.insert("removeIcon".to_owned(), true.into());
+        }
+        None => {}
+    }
+    let result = rest
+        .update_channel(&channel_id, &serde_json::Value::Object(patch))
+        .await;
+    (uploaded, result)
+}
+
 impl ChannelSettingsModal {
     fn overview_dirty(&self, cx: &App) -> bool {
         self.name.read(cx).text() != self.base_name
             || self.topic.read(cx).text() != self.base_topic
             || self.rate_limit_draft != self.base_rate_limit
+            || self.icon_field.read(cx).is_dirty(cx)
     }
 
     pub(super) fn reset_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.base_name.clone();
         let topic = self.base_topic.clone();
         self.rate_limit_draft = self.base_rate_limit;
+        self.icon_field.update(cx, |field, cx| field.reset(cx));
         self.name
             .update(cx, |input, cx| input.set_content(name, window, cx));
         self.topic
@@ -72,16 +115,18 @@ impl ChannelSettingsModal {
                 serde_json::Value::from(self.rate_limit_draft),
             );
         }
-        if patch.is_empty() {
+        let icon = self.icon_field.read(cx).pending(cx);
+        if patch.is_empty() && icon.is_none() {
             return;
         }
         self.saving_overview = true;
+        self.icon_field
+            .update(cx, |field, cx| field.set_disabled(true, cx));
         cx.notify();
         let rest = self.rest.clone();
         let channel_id = self.channel_id.clone();
         let request = Tokio::spawn_result(cx, async move {
-            rest.update_channel(&channel_id, &serde_json::Value::Object(patch))
-                .await
+            Ok(save_channel(rest, channel_id, patch, icon).await)
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |modal, cx| {
@@ -89,6 +134,20 @@ impl ChannelSettingsModal {
             let _ = window_handle.update(cx, |_root, window, cx| {
                 let _ = modal.update(cx, |modal, cx| {
                     modal.saving_overview = false;
+                    modal
+                        .icon_field
+                        .update(cx, |field, cx| field.set_disabled(false, cx));
+                    let (uploaded, result) = match result {
+                        Ok(saved) => saved,
+                        Err(error) => (None, Err(error)),
+                    };
+                    if let Some(channel) = uploaded {
+                        modal.icon_field.update(cx, |field, cx| field.reset(cx));
+                        modal.client_state.update(cx, |state, cx| {
+                            state.upsert_channel(channel);
+                            cx.notify();
+                        });
+                    }
                     match result {
                         Ok(channel) => {
                             modal.base_name = channel.name.clone().unwrap_or_default();
@@ -279,6 +338,8 @@ impl ChannelSettingsModal {
                             ..InputProps::default()
                         },
                     )
+                    .min_height(theme_spacing(TOPIC_MIN_HEIGHT))
+                    .align_start()
                     .when_some(self.topic_addons.picker_element(), |input, picker| {
                         input.end_decorator(picker)
                     }),
@@ -315,6 +376,7 @@ impl ChannelSettingsModal {
         }
         let slowmode_field = (!is_category).then(|| self.slowmode_field(cx));
         let rows = std::iter::once(name_field)
+            .chain(std::iter::once(self.icon_field.clone().into_any_element()))
             .chain(topic_section)
             .chain(slowmode_field)
             .collect();
