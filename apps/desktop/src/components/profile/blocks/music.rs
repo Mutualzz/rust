@@ -634,12 +634,15 @@ pub fn music_block(
             .start_decorator(Icon::new(IconName::ArrowSquareOut))
             .on_click(move |_event, _window, cx| cx.open_url(&url))
         });
-    let surface = paper(
-        mutualzz_ui::PaperProps {
-            elevation,
-            ..paper::default_props()
-        },
-        cx,
+    let surface = super::without_outline(
+        paper(
+            mutualzz_ui::PaperProps {
+                elevation,
+                ..paper::default_props()
+            },
+            cx,
+        ),
+        frame,
     );
     let surface = if frame.glass {
         surface.bg(gpui::transparent_black()).shadow(Vec::new())

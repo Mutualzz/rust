@@ -1,6 +1,6 @@
 use gpui::{AnyElement, App, canvas, div, prelude::*, rgba};
 use gpui_phosphor::{Icon, IconName};
-use mutualzz_client::profile::embed::{embed_kind_label, iframe_embed_url};
+use mutualzz_client::profile::embed::{embed_kind_label_key, iframe_embed_url};
 use mutualzz_i18n::t_args;
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::{TypographyLevel, parse_css_color};
@@ -9,6 +9,7 @@ use super::{BlockContext, BlockFrame, element_key, full_block};
 use crate::stores::web_embed_store::{self, WebEmbedPlacement};
 
 const DEFAULT_BACKGROUND: u32 = 0x00000026;
+const SPOTIFY_KIND: &str = "spotify";
 const PLACEHOLDER_GAP: f32 = 1.5;
 const PLACEHOLDER_ICON_SIZE: f32 = 28.0;
 const PLACEHOLDER_ICON_OPACITY: f32 = 0.5;
@@ -21,18 +22,57 @@ pub fn embed_block(
     context: &BlockContext,
     cx: &App,
 ) -> Option<AnyElement> {
+    embed_with_background(
+        kind,
+        url,
+        background_color,
+        rgba(DEFAULT_BACKGROUND).into(),
+        frame,
+        context,
+        cx,
+    )
+}
+
+pub fn spotify_music_block(
+    url: &str,
+    background_color: Option<&str>,
+    frame: &BlockFrame,
+    context: &BlockContext,
+    cx: &App,
+) -> Option<AnyElement> {
+    iframe_embed_url(SPOTIFY_KIND, Some(url))?;
+    embed_with_background(
+        SPOTIFY_KIND,
+        Some(url),
+        background_color,
+        gpui::transparent_black(),
+        frame,
+        context,
+        cx,
+    )
+}
+
+fn embed_with_background(
+    kind: &str,
+    url: Option<&str>,
+    background_color: Option<&str>,
+    default_background: gpui::Hsla,
+    frame: &BlockFrame,
+    context: &BlockContext,
+    cx: &App,
+) -> Option<AnyElement> {
     if kind.is_empty() {
         return None;
     }
     let scale = frame.scale;
     let embed_url = iframe_embed_url(kind, url);
     let has_link = embed_url.is_some();
-    let kind_label = embed_kind_label(kind);
+    let kind_label = mutualzz_i18n::t(embed_kind_label_key(kind));
     let background = background_color
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .and_then(parse_css_color)
-        .unwrap_or_else(|| rgba(DEFAULT_BACKGROUND).into());
+        .unwrap_or(default_background);
     let radius = frame.radius();
     let container = full_block()
         .flex_col()

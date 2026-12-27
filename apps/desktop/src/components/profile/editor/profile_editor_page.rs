@@ -18,7 +18,7 @@ use mutualzz_ui::{
 };
 use mutualzz_ui_core::profile_canvas::{
     BlockRect, CanvasRect, PROFILE_CANVAS_REF_WIDTH, ProfileBlockKind, align_block_horizontally,
-    align_block_vertically, snap_block_to_grid,
+    align_block_vertically, is_profile_block_not_shown_on_desktop, snap_block_to_grid,
 };
 use mutualzz_ui_core::{
     Color, Size as ControlSize, SizeValue, TypographyLevel, Variant, theme_spacing,
@@ -27,6 +27,9 @@ use mutualzz_ui_core::{
 use crate::components::context_menu::ContextMenu;
 use crate::components::icon_button;
 use crate::components::paper::{self, paper};
+use crate::components::profile::editor::profile_block_appearance_inspector::{
+    AppearancePatch, normalize_appearance,
+};
 use crate::components::profile::editor::profile_block_inspector::{
     BlockPanelTab, profile_block_inspector,
 };
@@ -57,6 +60,7 @@ actions!(
         UndoEdit,
         RedoEdit,
         DeleteSelection,
+        SelectAllBlocks,
         CopyBlocks,
         PasteBlocks,
         DuplicateBlocks,
@@ -108,6 +112,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-y", RedoEdit, Some(KEY_CONTEXT)),
         KeyBinding::new("delete", DeleteSelection, Some(KEY_CONTEXT)),
         KeyBinding::new("backspace", DeleteSelection, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-a", SelectAllBlocks, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-c", CopyBlocks, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-v", PasteBlocks, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-d", DuplicateBlocks, Some(KEY_CONTEXT)),
@@ -137,6 +142,17 @@ pub enum LeftPanel {
     Layers,
     Page,
     History,
+}
+
+impl LeftPanel {
+    fn tour_target(self) -> &'static str {
+        match self {
+            LeftPanel::Add => "profile-add",
+            LeftPanel::Layers => "profile-layers",
+            LeftPanel::Page => "profile-page",
+            LeftPanel::History => "profile-history",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -643,7 +659,7 @@ impl ProfileEditorState {
 
     pub(crate) fn update_selected_appearance(
         &mut self,
-        appearance: Option<mutualzz_protocol::ProfileBlockAppearance>,
+        patch: AppearancePatch,
         cx: &mut Context<Self>,
     ) {
         let selected = self.selected_block_ids.clone();
@@ -653,7 +669,9 @@ impl ProfileEditorState {
                 .iter_mut()
                 .filter(|block| selected.contains(&block.id))
             {
-                block.appearance = appearance.clone();
+                let mut appearance = block.appearance.clone().unwrap_or_default();
+                patch(&mut appearance);
+                block.appearance = normalize_appearance(appearance);
             }
         });
         cx.notify();
@@ -713,7 +731,7 @@ impl ProfileEditorState {
         self.selected_block_ids.clear();
     }
 
-    fn is_editing(&self) -> bool {
+    pub(crate) fn is_editing(&self) -> bool {
         self.view_mode == ViewMode::Edit
     }
 
@@ -888,6 +906,28 @@ impl ProfileEditorState {
         self.insert_block_copies(&sources, cx);
     }
 
+    fn select_all_blocks(&mut self, cx: &mut Context<Self>) {
+        if !self.is_editing() {
+            return;
+        }
+        let Some(draft) = self.draft() else {
+            return;
+        };
+        self.selected_block_ids = draft
+            .blocks
+            .iter()
+            .filter(|block| {
+                !is_profile_block_not_shown_on_desktop(
+                    block.hidden,
+                    block.visibility.as_deref(),
+                    block.hidden_on_desktop,
+                )
+            })
+            .map(|block| block.id.clone())
+            .collect();
+        cx.notify();
+    }
+
     fn copy_selection(&mut self) {
         if !self.is_editing() {
             return;
@@ -1009,7 +1049,7 @@ impl ProfileEditorState {
             self.save_space(profile, draft, cx);
             return;
         }
-        let payload = save_payload(&draft, profile);
+        let payload = save_payload(&draft);
         self.saving = true;
         cx.notify();
         let rest = self.rest.clone();
@@ -1118,8 +1158,8 @@ impl ProfileEditorState {
         crate::components::toast::show_success(t("settings:profile.spaceProfile.saved"), cx);
     }
 
-    pub fn reset_to_empty(&mut self, profile: &UserProfile, cx: &mut Context<Self>) {
-        let payload = save_payload(&empty_draft(), profile);
+    pub fn reset_to_empty(&mut self, cx: &mut Context<Self>) {
+        let payload = save_payload(&empty_draft());
         self.resetting = true;
         cx.notify();
         let rest = self.rest.clone();
@@ -1331,6 +1371,10 @@ fn toolbar(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
         .py(mutualzz_ui_core::theme_spacing(0.5))
         .rounded(px(PANEL_RADIUS))
         .overflow_x_scroll()
+        .relative()
+        .child(crate::components::tour::product_tour::tour_target(
+            "profile-toolbar",
+        ))
         .when(editing, |bar| {
             bar.child(toolbar_button(
                 "profile-editor-panels",
@@ -1581,8 +1625,12 @@ fn rail(state: &Entity<ProfileEditorState>, cx: &App) -> AnyElement {
                     .flex_col()
                     .items_center()
                     .gap(mutualzz_ui_core::theme_spacing(0.25))
+                    .relative()
                     .cursor_pointer()
                     .user_select_none()
+                    .child(crate::components::tour::product_tour::tour_target(
+                        panel.tour_target(),
+                    ))
                     .on_click(move |_event, _window, cx| {
                         toggle_state.update(cx, |state, cx| {
                             state.left_panel = if state.left_panel == Some(panel) {
@@ -2220,6 +2268,7 @@ pub fn profile_editor_page(
     let undo_shortcut = shortcut(|state, _large, cx| state.undo(cx));
     let redo_shortcut = shortcut(|state, _large, cx| state.redo(cx));
     let delete_shortcut = shortcut(|state, _large, cx| state.delete_selection(cx));
+    let select_all_shortcut = shortcut(|state, _large, cx| state.select_all_blocks(cx));
     let copy_shortcut = shortcut(|state, _large, _cx| state.copy_selection());
     let paste_shortcut = shortcut(|state, _large, cx| state.paste_clipboard(cx));
     let duplicate_shortcut = shortcut(|state, _large, cx| state.duplicate_selection(cx));
@@ -2235,6 +2284,7 @@ pub fn profile_editor_page(
         .on_action(move |_: &UndoEdit, window, cx| undo_shortcut(window, cx))
         .on_action(move |_: &RedoEdit, window, cx| redo_shortcut(window, cx))
         .on_action(move |_: &DeleteSelection, window, cx| delete_shortcut(window, cx))
+        .on_action(move |_: &SelectAllBlocks, window, cx| select_all_shortcut(window, cx))
         .on_action(move |_: &CopyBlocks, window, cx| copy_shortcut(window, cx))
         .on_action(move |_: &PasteBlocks, window, cx| paste_shortcut(window, cx))
         .on_action(move |_: &DuplicateBlocks, window, cx| duplicate_shortcut(window, cx))
@@ -2339,6 +2389,9 @@ pub fn profile_editor_page(
                             viewport_bounds.set(children_bounds.first().copied());
                         })
                         .child(viewport_content)
+                        .child(crate::components::tour::product_tour::tour_target(
+                            "profile-canvas",
+                        ))
                         .children(block_panel)
                         .when(drop_over, |viewport| {
                             viewport.child(

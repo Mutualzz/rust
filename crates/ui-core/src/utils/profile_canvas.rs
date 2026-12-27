@@ -37,6 +37,14 @@ pub fn is_profile_block_only_me(hidden: Option<bool>, visibility: Option<&str>) 
     hidden == Some(true) || visibility == Some("nobody")
 }
 
+pub fn is_profile_block_not_shown_on_desktop(
+    hidden: Option<bool>,
+    visibility: Option<&str>,
+    hidden_on_desktop: Option<bool>,
+) -> bool {
+    is_profile_block_only_me(hidden, visibility) || hidden_on_desktop == Some(true)
+}
+
 pub fn is_profile_block_friends_only(visibility: Option<&str>) -> bool {
     visibility == Some("friends")
 }
@@ -90,6 +98,21 @@ pub fn percent_to_pixels(block: BlockRect, canvas: CanvasRect) -> PixelRect {
         top: block.y / 100.0 * unit,
         width: block.width / 100.0 * unit,
         height: block.height / 100.0 * unit,
+    }
+}
+
+pub fn align_rect_to_pixels(rect: PixelRect, pixel_scale: f64) -> PixelRect {
+    if pixel_scale <= 0.0 || !pixel_scale.is_finite() {
+        return rect;
+    }
+    let align = |value: f64| (value * pixel_scale + 0.5).floor() / pixel_scale;
+    let left = align(rect.left);
+    let top = align(rect.top);
+    PixelRect {
+        left,
+        top,
+        width: align(rect.left + rect.width) - left,
+        height: align(rect.top + rect.height) - top,
     }
 }
 
@@ -410,6 +433,27 @@ pub fn default_block_rect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aligned_touching_rects_share_an_edge() {
+        let first = PixelRect {
+            left: 10.4,
+            top: 0.2,
+            width: 100.3,
+            height: 50.0,
+        };
+        let second = PixelRect {
+            left: 110.7,
+            ..first
+        };
+        for pixel_scale in [0.88, 1.0, 1.5] {
+            let first = align_rect_to_pixels(first, pixel_scale);
+            let second = align_rect_to_pixels(second, pixel_scale);
+            assert!((first.left + first.width - second.left).abs() < 1e-9);
+            let device_left = second.left * pixel_scale;
+            assert!((device_left - device_left.round()).abs() < 1e-9);
+        }
+    }
 
     #[test]
     fn page_height_stays_between_the_fold_and_the_maximum() {

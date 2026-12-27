@@ -329,6 +329,8 @@ fn profile_tab(
                     value: draft.bio.clone(),
                     placeholder: t("settings:profile.editor.bioPlaceholder").into(),
                     max_length: Some(bio_max_length),
+                    focus_request: None,
+                    min_height: 22.0,
                 },
                 &rest,
                 move |bio, _window, cx| {

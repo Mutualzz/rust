@@ -106,12 +106,15 @@ pub fn draw_block(
 ) -> AnyElement {
     let radius = frame.radius();
     let Some(svg) = svg_data.filter(|svg| !svg.is_empty()) else {
-        return paper(
-            PaperProps {
-                elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
-                ..paper::default_props()
-            },
-            cx,
+        return super::without_outline(
+            paper(
+                PaperProps {
+                    elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
+                    ..paper::default_props()
+                },
+                cx,
+            ),
+            frame,
         )
         .size_full()
         .rounded(radius)
@@ -130,12 +133,15 @@ pub fn draw_block(
     let background = background_color
         .and_then(parse_css_color)
         .unwrap_or_else(gpui::transparent_black);
-    paper(
-        PaperProps {
-            elevation: 0,
-            ..paper::default_props()
-        },
-        cx,
+    super::without_outline(
+        paper(
+            PaperProps {
+                elevation: 0,
+                ..paper::default_props()
+            },
+            cx,
+        ),
+        frame,
     )
     .size_full()
     .rounded(radius)

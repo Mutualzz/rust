@@ -150,6 +150,7 @@ pub fn create_default_block(
         visibility: None,
         group_id: None,
         rotation: None,
+        hidden_on_desktop: None,
         appearance: None,
         content: default_content(kind),
     }

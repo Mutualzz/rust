@@ -83,6 +83,7 @@ pub struct BlockFrame {
     pub padding: Option<f32>,
     pub glass: bool,
     pub glass_blur: Option<f32>,
+    pub hide_outline: bool,
     pub text_align: Option<BlockTextAlign>,
     pub text_effect: Option<BlockTextEffect>,
     pub rotation: Option<f32>,
@@ -171,6 +172,14 @@ pub fn background_fill_layer(fill: BackgroundFill, frame: &BlockFrame) -> Div {
                 .backdrop_blur(frame.scale.px(SCRIM_BACKDROP_BLUR))
                 .backdrop_saturate(SCRIM_BACKDROP_SATURATION)
         })
+}
+
+pub fn without_outline<Element: gpui::Styled>(element: Element, frame: &BlockFrame) -> Element {
+    if frame.hide_outline {
+        element.border_0().shadow(Vec::new())
+    } else {
+        element
+    }
 }
 
 pub fn with_glass_blur<Element: gpui::Styled>(element: Element, frame: &BlockFrame) -> Element {
@@ -267,7 +276,7 @@ pub fn block_surface(
     } else {
         surface
     };
-    with_glass_blur(surface, frame)
+    with_glass_blur(without_outline(surface, frame), frame)
         .relative()
         .size_full()
         .rounded(frame.radius())

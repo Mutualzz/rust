@@ -11,10 +11,12 @@ use gpui::{
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::avatar::{
-    CanvasPath, SketchPoint, SketchState, SketchSvgOptions, StrokeStyle, export_sketch_svg,
-    render_sketch_rgba, sketch_svg,
+    SketchPoint, SketchState, SketchSvgOptions, StrokeStyle, export_sketch_svg, render_sketch_rgba,
+    sketch_svg,
 };
-use mutualzz_client::profile::draw::{DEFAULT_DRAW_CANVAS_SIZE, process_exported_svg};
+use mutualzz_client::profile::draw::{
+    DEFAULT_DRAW_CANVAS_SIZE, parse_profile_draw_paths, process_exported_svg,
+};
 use mutualzz_ui::{
     Button, ButtonProps, InputColor, InputColorProps, Slider, SliderProps, SliderValueLabelDisplay,
     StyledTypography,
@@ -102,7 +104,7 @@ impl ProfileDrawEditor {
         let mut sketch = SketchState::default();
         let mut empty_canvas = true;
         if let Some(loaded) =
-            paths.and_then(|paths| serde_json::from_str::<Vec<CanvasPath>>(paths).ok())
+            paths.and_then(|paths| parse_profile_draw_paths(paths, DEFAULT_DRAW_CANVAS_SIZE))
         {
             sketch.load_paths(loaded);
             empty_canvas = false;

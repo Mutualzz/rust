@@ -1,6 +1,5 @@
 use gpui::{
-    AnyElement, App, Hsla, ImageSource, ObjectFit, Pixels, Resource, SharedString, Window, div,
-    img, prelude::*, px,
+    AnyElement, App, Hsla, ObjectFit, Pixels, Resource, SharedString, Window, div, prelude::*, px,
 };
 use mutualzz_client::RestClient;
 use mutualzz_client::space_profile::COLOR_BANNER_ASPECT_RATIO;
@@ -142,7 +141,7 @@ pub fn space_profile_preview(
             .aspect_ratio(aspect_ratio)
             .bg(props.banner_color.unwrap_or(primary))
             .children(props.banner.map(|banner| {
-                img(ImageSource::Resource(banner))
+                crate::utils::local_image::resource_img(banner)
                     .size_full()
                     .object_fit(ObjectFit::Cover)
             })),

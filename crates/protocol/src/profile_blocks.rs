@@ -10,6 +10,8 @@ pub struct ProfileBlockAppearance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border_color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_outline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow_color: Option<String>,
@@ -214,6 +216,8 @@ pub struct ProfileBlock {
     pub group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_on_desktop: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<ProfileBlockAppearance>,
     #[serde(flatten)]

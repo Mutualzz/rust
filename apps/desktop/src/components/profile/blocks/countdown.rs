@@ -35,7 +35,7 @@ impl CountdownTicker {
     }
 }
 
-fn unit(value: i64, label: &'static str, frame: &BlockFrame, cx: &App) -> AnyElement {
+fn unit(value: i64, label: String, frame: &BlockFrame, cx: &App) -> AnyElement {
     let muted = cx.theme().typography.colors.muted;
     div()
         .flex()
@@ -93,9 +93,19 @@ pub fn countdown_block(
             .flex_row()
             .w_full()
             .gap(scale.spacing(1.0))
-            .child(unit(*days, "days", frame, cx))
-            .child(unit(*hours, "hours", frame, cx))
-            .child(unit(*minutes, "min", frame, cx))
+            .child(unit(*days, t("settings:profile.countdown.days"), frame, cx))
+            .child(unit(
+                *hours,
+                t("settings:profile.countdown.hours"),
+                frame,
+                cx,
+            ))
+            .child(unit(
+                *minutes,
+                t("settings:profile.countdown.minutes"),
+                frame,
+                cx,
+            ))
             .into_any_element(),
         CountdownState::Today => div()
             .font_weight(VALUE_WEIGHT)

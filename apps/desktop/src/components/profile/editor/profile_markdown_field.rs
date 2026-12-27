@@ -15,6 +15,8 @@ pub struct MarkdownFieldProps {
     pub value: String,
     pub placeholder: SharedString,
     pub max_length: Option<usize>,
+    pub focus_request: Option<u64>,
+    pub min_height: f32,
 }
 
 pub fn profile_markdown_field(
@@ -27,6 +29,8 @@ pub fn profile_markdown_field(
         value,
         placeholder,
         max_length,
+        focus_request,
+        min_height,
     } = props;
     let length = value.encode_utf16().count();
     let atoms = Rc::new(MarkdownInputElements::new(
@@ -39,18 +43,24 @@ pub fn profile_markdown_field(
         .flex_col()
         .gap(theme_spacing(0.5))
         .child(
-            ControlledInput::new(id, ControlledInputKind::Multi(TextareaProps::default()))
-                .value(value)
-                .placeholder(placeholder)
-                .atoms(atoms)
-                .emoji_autocomplete(rest.clone())
-                .on_change(move |next, window, cx| {
-                    if max_length.is_some_and(|max_length| next.encode_utf16().count() > max_length)
-                    {
-                        return;
-                    }
-                    on_change(next.to_string(), window, cx);
+            ControlledInput::new(
+                id,
+                ControlledInputKind::Multi(TextareaProps {
+                    min_height: Some(theme_spacing(min_height)),
+                    ..TextareaProps::default()
                 }),
+            )
+            .when_some(focus_request, |input, request| input.focus_request(request))
+            .value(value)
+            .placeholder(placeholder)
+            .atoms(atoms)
+            .emoji_autocomplete(rest.clone())
+            .on_change(move |next, window, cx| {
+                if max_length.is_some_and(|max_length| next.encode_utf16().count() > max_length) {
+                    return;
+                }
+                on_change(next.to_string(), window, cx);
+            }),
         )
         .children(max_length.map(|max_length| {
             div()

@@ -53,14 +53,16 @@ fn size_field(
     cx: &App,
 ) -> AnyElement {
     let (min, max, recommended) = limits;
-    let (id, label) = match axis {
+    let (id, label, hint_key) = match axis {
         SizeAxis::Width => (
             "inspector-width",
             t("settings:profile.inspector.fields.width"),
+            "settings:profile.inspector.fields.widthHint",
         ),
         SizeAxis::Height => (
             "inspector-height",
             t("settings:profile.inspector.fields.height"),
+            "settings:profile.inspector.fields.heightHint",
         ),
     };
     let reset_state = state.clone();
@@ -74,7 +76,7 @@ fn size_field(
         InspectorField::new(id, label)
             .value(format!("{}%", current.round()))
             .hint(t_args(
-                "settings:profile.inspector.fields.widthHint",
+                hint_key,
                 &[("recommended", &recommended), ("min", &min), ("max", &max)],
             ))
             .on_reset(on_reset)

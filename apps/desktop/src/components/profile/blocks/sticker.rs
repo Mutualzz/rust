@@ -69,12 +69,15 @@ pub fn sticker_block(
             .into_any_element();
     }
     let scale = frame.scale;
-    paper(
-        PaperProps {
-            elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
-            ..paper::default_props()
-        },
-        cx,
+    super::without_outline(
+        paper(
+            PaperProps {
+                elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
+                ..paper::default_props()
+            },
+            cx,
+        ),
+        frame,
     )
     .relative()
     .size_full()

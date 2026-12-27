@@ -140,12 +140,15 @@ pub fn header_block(
         },
         cx,
     );
-    paper(
-        PaperProps {
-            elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
-            ..paper::default_props()
-        },
-        cx,
+    super::without_outline(
+        paper(
+            PaperProps {
+                elevation: paper::embossed(PAPER_ELEVATION_EMBOSSED, PAPER_ELEVATION),
+                ..paper::default_props()
+            },
+            cx,
+        ),
+        frame,
     )
     .relative()
     .flex_col()

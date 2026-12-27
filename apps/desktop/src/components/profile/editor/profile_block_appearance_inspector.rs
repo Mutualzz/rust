@@ -39,6 +39,17 @@ const TEXT_ALIGNS: [(&str, &str); 3] = [
         "settings:profile.inspector.blockStyle.textAligns.right",
     ),
 ];
+const OUTLINES: [(&str, &str); 2] = [
+    (
+        "show",
+        "settings:profile.inspector.blockStyle.outlines.show",
+    ),
+    (
+        "hide",
+        "settings:profile.inspector.blockStyle.outlines.hide",
+    ),
+];
+
 const BORDER_STYLES: [(&str, &str); 3] = [
     (
         "solid",
@@ -143,9 +154,9 @@ pub const ALL_SECTIONS: [AppearanceSection; 7] = [
     AppearanceSection::Motion,
 ];
 
-type AppearancePatch = Box<dyn FnOnce(&mut ProfileBlockAppearance)>;
+pub type AppearancePatch = Box<dyn Fn(&mut ProfileBlockAppearance)>;
 
-pub type AppearanceChange = Rc<dyn Fn(Option<ProfileBlockAppearance>, &mut Window, &mut App)>;
+pub type AppearanceChange = Rc<dyn Fn(AppearancePatch, &mut Window, &mut App)>;
 
 pub fn normalize_appearance(appearance: ProfileBlockAppearance) -> Option<ProfileBlockAppearance> {
     let mut normalized = ProfileBlockAppearance::default();
@@ -156,6 +167,7 @@ pub fn normalize_appearance(appearance: ProfileBlockAppearance) -> Option<Profil
             .filter(|style| !style.is_empty() && style != "solid");
         normalized.border_color = appearance.border_color.filter(|color| !color.is_empty());
     }
+    normalized.hide_outline = appearance.hide_outline.filter(|hidden| *hidden);
     if appearance
         .shadow
         .as_deref()
@@ -198,7 +210,6 @@ fn to_hex_color(color: &str) -> Option<String> {
 
 struct AppearanceContext {
     id: SharedString,
-    current: ProfileBlockAppearance,
     on_change: AppearanceChange,
 }
 
@@ -207,23 +218,17 @@ impl AppearanceContext {
         &self,
         patch: impl Fn(&mut ProfileBlockAppearance) + 'static,
     ) -> impl Fn(&mut Window, &mut App) + 'static {
-        let current = self.current.clone();
         let on_change = self.on_change.clone();
+        let patch = Rc::new(patch);
         move |window, cx| {
-            let mut next = current.clone();
-            patch(&mut next);
-            on_change(normalize_appearance(next), window, cx);
+            let patch = patch.clone();
+            on_change(Box::new(move |appearance| patch(appearance)), window, cx);
         }
     }
 
     fn updater_with_value(&self) -> impl Fn(AppearancePatch, &mut Window, &mut App) + 'static {
-        let current = self.current.clone();
         let on_change = self.on_change.clone();
-        move |patch, window, cx| {
-            let mut next = current.clone();
-            patch(&mut next);
-            on_change(normalize_appearance(next), window, cx);
-        }
+        move |patch, window, cx| on_change(patch, window, cx)
     }
 
     fn reset(
@@ -247,7 +252,6 @@ impl AppearanceContext {
         patch: impl Fn(&mut ProfileBlockAppearance, f64) + 'static,
     ) -> AnyElement {
         let (min, max, step) = range;
-        let current = self.current.clone();
         let on_change = self.on_change.clone();
         let patch = Rc::new(patch);
         Slider::new(
@@ -263,9 +267,12 @@ impl AppearanceContext {
         )
         .value_label_format(move |value| format!("{value}{unit}").into())
         .on_change(move |value, window, cx| {
-            let mut next = current.clone();
-            patch(&mut next, f64::from(value));
-            on_change(normalize_appearance(next), window, cx);
+            let patch = patch.clone();
+            on_change(
+                Box::new(move |appearance| patch(appearance, f64::from(value))),
+                window,
+                cx,
+            );
         })
         .into_any_element()
     }
@@ -276,8 +283,8 @@ impl AppearanceContext {
         value: String,
         patch: impl Fn(&mut ProfileBlockAppearance, String) + 'static,
     ) -> AnyElement {
-        let current = self.current.clone();
         let on_change = self.on_change.clone();
+        let patch = Rc::new(patch);
         InputColor::new(
             self.element_id(suffix),
             value,
@@ -291,9 +298,12 @@ impl AppearanceContext {
             let Some(hex_color) = to_hex_color(&color) else {
                 return;
             };
-            let mut next = current.clone();
-            patch(&mut next, hex_color);
-            on_change(normalize_appearance(next), window, cx);
+            let patch = patch.clone();
+            on_change(
+                Box::new(move |appearance| patch(appearance, hex_color.clone())),
+                window,
+                cx,
+            );
         })
         .into_any_element()
     }
@@ -418,6 +428,7 @@ pub fn profile_block_appearance_inspector(props: AppearanceInspectorProps, cx: &
         .iter()
         .any(|block_type| supports_profile_block_text_align(block_type));
     let has_style_values = current.border_width.is_some_and(|width| width != 0.0)
+        || current.hide_outline == Some(true)
         || current
             .shadow
             .as_deref()
@@ -433,11 +444,7 @@ pub fn profile_block_appearance_inspector(props: AppearanceInspectorProps, cx: &
         .text_effect
         .as_deref()
         .is_some_and(|effect| TEXT_EFFECTS_WITH_COLOR.contains(&effect));
-    let context = AppearanceContext {
-        id,
-        current: current.clone(),
-        on_change,
-    };
+    let context = AppearanceContext { id, on_change };
     let mut children: Vec<AnyElement> = Vec::new();
 
     if sections.contains(&AppearanceSection::Layout) {
@@ -504,7 +511,7 @@ pub fn profile_block_appearance_inspector(props: AppearanceInspectorProps, cx: &
                 rest: rest.clone(),
                 on_change: Rc::new(move |font, window, cx| {
                     font_update(
-                        Box::new(move |appearance| appearance.font = font),
+                        Box::new(move |appearance| appearance.font = font.clone()),
                         window,
                         cx,
                     )
@@ -639,6 +646,22 @@ pub fn profile_block_appearance_inspector(props: AppearanceInspectorProps, cx: &
             ),
             cx,
         ));
+        let outline_hidden = current.hide_outline == Some(true);
+        children.push(profile_inspector_field(
+            InspectorField::new(
+                context.element_id("outline"),
+                t("settings:profile.inspector.blockStyle.outline"),
+            )
+            .hint(t("settings:profile.inspector.blockStyle.outlineHint"))
+            .on_reset(context.reset(outline_hidden, |appearance| appearance.hide_outline = None)),
+            Some(context.toggle_group(
+                "outline",
+                &OUTLINES,
+                if outline_hidden { "hide" } else { "show" },
+                |appearance, value| appearance.hide_outline = Some(value == "hide"),
+            )),
+            cx,
+        ));
     }
 
     if sections.contains(&AppearanceSection::Effects) {
@@ -693,6 +716,7 @@ pub fn profile_block_appearance_inspector(props: AppearanceInspectorProps, cx: &
             appearance.border_width = None;
             appearance.border_style = None;
             appearance.border_color = None;
+            appearance.hide_outline = None;
             appearance.shadow = None;
             appearance.shadow_color = None;
             appearance.opacity = None;
@@ -757,6 +781,7 @@ mod tests {
                 border_color: Some("#fff".to_owned()),
                 opacity: Some(100.0),
                 text_align: Some("left".to_owned()),
+                hide_outline: Some(false),
                 ..ProfileBlockAppearance::default()
             }),
             None
@@ -766,6 +791,7 @@ mod tests {
             border_style: Some("solid".to_owned()),
             opacity: Some(60.0),
             padding: Some(0.0),
+            hide_outline: Some(true),
             ..ProfileBlockAppearance::default()
         })
         .unwrap();
@@ -773,5 +799,6 @@ mod tests {
         assert_eq!(normalized.border_style, None);
         assert_eq!(normalized.opacity, Some(60.0));
         assert_eq!(normalized.padding, Some(0.0));
+        assert_eq!(normalized.hide_outline, Some(true));
     }
 }

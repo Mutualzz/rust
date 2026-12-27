@@ -1,8 +1,81 @@
 use anyhow::{Context, Result};
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg;
+use serde::Deserialize;
+
+use crate::avatar::{CanvasPath, SketchPoint};
 
 pub const DEFAULT_DRAW_CANVAS_SIZE: f64 = 380.0;
+pub const PROFILE_DRAW_MOBILE_CANVAS_SIZE: f64 = 320.0;
+
+#[derive(Debug, Clone, Deserialize)]
+struct ProfileDrawStroke {
+    #[serde(default)]
+    d: String,
+    #[serde(default)]
+    color: String,
+    #[serde(default)]
+    width: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileDrawStrokeState {
+    strokes: Vec<ProfileDrawStroke>,
+    #[serde(default)]
+    canvas_size: Option<f64>,
+}
+
+fn round_to_hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+fn parse_stroke_points(path_data: &str) -> Vec<SketchPoint> {
+    let Ok(number_pattern) = regex::Regex::new(r"-?\d+(?:\.\d+)?") else {
+        return Vec::new();
+    };
+    let numbers: Vec<f64> = number_pattern
+        .find_iter(path_data)
+        .filter_map(|found| found.as_str().parse().ok())
+        .collect();
+    numbers
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[x, y]| SketchPoint { x: *x, y: *y })
+        .collect()
+}
+
+fn strokes_to_sketch_paths(state: ProfileDrawStrokeState, target_size: f64) -> Vec<CanvasPath> {
+    let source_size = state.canvas_size.unwrap_or(PROFILE_DRAW_MOBILE_CANVAS_SIZE);
+    let scale = target_size / source_size;
+    state
+        .strokes
+        .into_iter()
+        .map(|stroke| CanvasPath {
+            paths: parse_stroke_points(&stroke.d)
+                .into_iter()
+                .map(|point| SketchPoint {
+                    x: round_to_hundredths(point.x * scale),
+                    y: round_to_hundredths(point.y * scale),
+                })
+                .collect(),
+            stroke_width: round_to_hundredths(stroke.width * scale),
+            stroke_color: stroke.color,
+            draw_mode: true,
+            start_timestamp: None,
+            end_timestamp: None,
+        })
+        .filter(|path| !path.paths.is_empty())
+        .collect()
+}
+
+pub fn parse_profile_draw_paths(paths: &str, target_size: f64) -> Option<Vec<CanvasPath>> {
+    if let Ok(state) = serde_json::from_str::<ProfileDrawStrokeState>(paths) {
+        return Some(strokes_to_sketch_paths(state, target_size));
+    }
+    serde_json::from_str::<Vec<CanvasPath>>(paths).ok()
+}
 
 pub fn process_exported_svg(svg: &str) -> String {
     let dimension = |name: &str| {
@@ -57,6 +130,36 @@ pub fn render_svg_contain_bgra(svg: &str, width: u32, height: u32) -> Result<Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mobile_strokes_scale_to_the_desktop_canvas() {
+        let paths = parse_profile_draw_paths(
+            r##"{"strokes":[{"d":"M 10 20 L 30.5 40","color":"#ff0000","width":4}],"canvasSize":200}"##,
+            400.0,
+        )
+        .unwrap();
+        assert_eq!(paths.len(), 1);
+        assert_eq!(
+            paths[0].paths,
+            vec![
+                SketchPoint { x: 20.0, y: 40.0 },
+                SketchPoint { x: 61.0, y: 80.0 }
+            ]
+        );
+        assert_eq!(paths[0].stroke_width, 8.0);
+        assert_eq!(paths[0].stroke_color, "#ff0000");
+        assert!(paths[0].draw_mode);
+    }
+
+    #[test]
+    fn desktop_sketch_paths_load_unchanged() {
+        let paths = parse_profile_draw_paths(
+            r##"[{"paths":[{"x":1,"y":2}],"strokeWidth":3,"strokeColor":"#fff","drawMode":true}]"##,
+            380.0,
+        )
+        .unwrap();
+        assert_eq!(paths[0].paths, vec![SketchPoint { x: 1.0, y: 2.0 }]);
+    }
 
     #[test]
     fn exported_svgs_get_a_scalable_view_box() {

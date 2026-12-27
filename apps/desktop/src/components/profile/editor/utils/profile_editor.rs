@@ -3,7 +3,8 @@ use std::collections::HashMap;
 
 use mutualzz_client::profile::music::{MusicTrack, ProfileMusic};
 use mutualzz_protocol::{
-    BadgeSettings, DisplayNameStyle, ProfileBlock, ProfileBlockContent, TypingEmojis, UserProfile,
+    BadgeSettings, DisplayNameStyle, ProfileBlock, ProfileBlockContent, ProfileMobileLayoutEntry,
+    TypingEmojis, UserProfile,
 };
 use mutualzz_ui_core::profile_canvas::{BlockRect, ProfileBlockKind, clamp_block};
 use serde::Serialize;
@@ -34,6 +35,7 @@ pub struct ProfileDraft {
     pub profile_music_title: Option<String>,
     pub profile_music_author_name: Option<String>,
     pub blocks: Vec<ProfileBlock>,
+    pub mobile_layout: Vec<ProfileMobileLayoutEntry>,
     pub nickname: Option<String>,
     pub avatar: Option<Option<String>>,
 }
@@ -60,7 +62,7 @@ pub struct ProfileSavePayload {
     pub profile_music_title: Option<String>,
     pub profile_music_author_name: Option<String>,
     pub blocks: Vec<ProfileBlock>,
-    pub mobile_blocks: serde_json::Value,
+    pub mobile_layout: Vec<ProfileMobileLayoutEntry>,
 }
 
 fn block_kind(block: &ProfileBlock) -> Option<ProfileBlockKind> {
@@ -165,6 +167,7 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
             (music.music_track.is_none() && music.spotify.is_none()).then(|| music.url.clone())
         })
     });
+    let mobile_layout = profile.mobile_layout.clone().unwrap_or_default();
     ProfileDraft {
         bio: profile.bio.clone().unwrap_or_default(),
         pronouns: profile.pronouns.clone().unwrap_or_default(),
@@ -187,14 +190,15 @@ pub fn draft_from_profile(profile: &UserProfile) -> ProfileDraft {
         profile_music_author_name: uploaded.and_then(|music| music.author_name.clone()),
         blocks: profile
             .blocks
-            .iter()
+            .clone()
+            .into_iter()
             .filter(|block| {
                 !matches!(&block.content, ProfileBlockContent::Embed { kind, .. } if kind.is_empty())
             })
-            .cloned()
             .map(normalize_profile_block)
             .map(migrate_legacy_hidden_block)
             .collect(),
+        mobile_layout,
         nickname: None,
         avatar: None,
     }
@@ -355,7 +359,7 @@ pub fn profile_music_save_fields(draft: &ProfileDraft) -> ProfileMusicSaveFields
     }
 }
 
-pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSavePayload {
+pub fn save_payload(draft: &ProfileDraft) -> ProfileSavePayload {
     let music = profile_music_save_fields(draft);
     let trimmed = |value: &str| non_empty(Some(value.trim()));
     ProfileSavePayload {
@@ -378,10 +382,7 @@ pub fn save_payload(draft: &ProfileDraft, profile: &UserProfile) -> ProfileSaveP
         profile_music_title: music.profile_music_title,
         profile_music_author_name: music.profile_music_author_name,
         blocks: prepare_blocks_for_save(&draft.blocks),
-        mobile_blocks: profile
-            .mobile_blocks
-            .clone()
-            .unwrap_or_else(|| serde_json::Value::Array(Vec::new())),
+        mobile_layout: draft.mobile_layout.clone(),
     }
 }
 
@@ -469,18 +470,24 @@ mod tests {
     }
 
     #[test]
-    fn save_payload_keeps_mobile_blocks_and_clears_music_fields_for_tracks() {
+    fn save_payload_keeps_mobile_layout_and_clears_music_fields_for_tracks() {
         let source = profile(serde_json::json!({
             "userId": "1",
-            "mobileBlocks": [{ "id": "m" }],
+            "blocks": [{ "id": "m", "type": "text", "content": "hi", "x": 0, "y": 0, "width": 30, "height": 10 }],
+            "mobileLayout": [{ "id": "m", "size": "s", "order": 0 }],
         }));
         let mut draft = draft_from_profile(&source);
         draft.profile_music_track_id = Some("42".to_owned());
         draft.profile_music_track_source = Some("itunes".to_owned());
         draft.profile_music_url = Some("https://example.com".to_owned());
         draft.bio = "  ".to_owned();
-        let payload = serde_json::to_value(save_payload(&draft, &source)).unwrap();
-        assert_eq!(payload["mobileBlocks"][0]["id"], "m");
+        let payload = serde_json::to_value(save_payload(&draft)).unwrap();
+        assert!(payload.get("mobileBlocks").is_none());
+        assert_eq!(payload["blocks"][0]["id"], "m");
+        assert_eq!(
+            payload["mobileLayout"],
+            serde_json::json!([{ "id": "m", "size": "s", "order": 0 }])
+        );
         assert_eq!(payload["profileMusicUrl"], serde_json::Value::Null);
         assert_eq!(payload["profileMusicTrackSource"], "itunes");
         assert_eq!(payload["bio"], serde_json::Value::Null);

@@ -13,8 +13,8 @@ use mutualzz_ui_core::profile_block_style::{
     supports_profile_block_padding, supports_profile_block_text_align,
 };
 use mutualzz_ui_core::profile_canvas::{
-    BlockRect, CanvasRect, ProfileBlockKind, is_profile_block_only_me, percent_to_pixels,
-    profile_block_rotation,
+    BlockRect, CanvasRect, ProfileBlockKind, align_rect_to_pixels,
+    is_profile_block_not_shown_on_desktop, percent_to_pixels, profile_block_rotation,
 };
 use mutualzz_ui_core::{parse_css_color, with_alpha};
 
@@ -205,9 +205,8 @@ fn block_content(
             spotify_url: Some(spotify_url),
             ..
         } if audio_hash.is_none() && track.is_none() && youtube_url.is_none() => {
-            return embed_block(
-                "spotify",
-                Some(spotify_url.as_str()),
+            return crate::components::profile::blocks::embed::spotify_music_block(
+                spotify_url.as_str(),
                 block.background_color.as_deref(),
                 frame,
                 context,
@@ -327,6 +326,9 @@ pub fn profile_block_renderer(
             .filter(|_| supports_profile_block_padding(type_name))
             .map(|padding| padding as f32),
         glass: style.glass,
+        hide_outline: appearance
+            .and_then(|appearance| appearance.hide_outline)
+            .unwrap_or(false),
         glass_blur: style.backdrop_blur.map(|blur| blur as f32),
         text_align,
         rotation: ProfileBlockKind::from_type_name(type_name)
@@ -373,6 +375,11 @@ pub fn profile_block_renderer(
         },
         canvas,
     );
+    let rect = if rotated {
+        rect
+    } else {
+        align_rect_to_pixels(rect, f64::from(scale.0 * window.scale_factor()))
+    };
     let block_font = supports_profile_block_font(type_name)
         .then(|| appearance.and_then(|appearance| appearance.font.as_deref()))
         .flatten()
@@ -436,8 +443,11 @@ pub fn profile_block_renderer(
         _ => 0.0,
     };
     let editor_hidden_opacity = if editing.is_some()
-        && is_profile_block_only_me(block.hidden, block.visibility.as_deref())
-    {
+        && is_profile_block_not_shown_on_desktop(
+            block.hidden,
+            block.visibility.as_deref(),
+            block.hidden_on_desktop,
+        ) {
         EDITOR_HIDDEN_OPACITY
     } else {
         1.0

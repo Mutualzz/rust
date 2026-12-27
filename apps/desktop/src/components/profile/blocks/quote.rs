@@ -86,7 +86,7 @@ pub fn quote_block(
                 .bg(background)
                 .backdrop_blur(scale.px(QUOTE_BACKDROP_BLUR))
         })
-        .border_1()
+        .when(!frame.hide_outline, |quote| quote.border_1())
         .border_color(colors.border)
         .overflow_y_scroll()
         .child(

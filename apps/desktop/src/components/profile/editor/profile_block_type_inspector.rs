@@ -225,7 +225,7 @@ fn links_inspector(
                             single_input(
                                 SharedString::from(format!("inspector-link-url-{index}")),
                                 link.url.clone(),
-                                "https://...",
+                                &t("settings:profile.editor.urlPlaceholder"),
                             )
                             .on_change(move |url, _window, cx| {
                                 let detected = resolve_profile_url(&url);
@@ -571,6 +571,8 @@ pub fn profile_block_type_inspector(
                             value: content.clone(),
                             placeholder: t("settings:profile.widgets.defaults.quoteContent").into(),
                             max_length: Some(QUOTE_MAX_LENGTH),
+                            focus_request: None,
+                            min_height: 25.0,
                         },
                         rest,
                         move |next, _window, cx| {

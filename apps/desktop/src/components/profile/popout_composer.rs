@@ -1,3 +1,4 @@
+use mutualzz_ui::FocusOnMouseDown;
 use std::rc::Rc;
 
 use gpui::{
@@ -196,6 +197,7 @@ impl Render for PopoutComposer {
                     .flex_1()
                     .min_w_0()
                     .p(font_size * PADDING_EM)
+                    .focus_on_mouse_down(self.input.read(cx).focus_handle(cx))
                     .child(self.input.clone()),
             )
             .when(!self.disabled, |composer| {

@@ -101,7 +101,9 @@ fn link_row(
         .border_1()
         .border_color(alpha_byte(accent, 0x44))
         .hover(move |style| style.bg(hovered).border_color(hover_border))
-        .on_click(move |_event, _window, cx| cx.open_url(&url))
+        .on_click(move |_event, window, cx| {
+            crate::components::open_link::open_link(&url, window, cx)
+        })
         .child(
             div()
                 .flex()

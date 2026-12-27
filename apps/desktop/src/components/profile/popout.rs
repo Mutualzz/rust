@@ -69,6 +69,89 @@ const CHIP_OPACITY: f32 = 0.9;
 const RECENT_ICON_SIZE: f32 = 28.0;
 
 pub type OpenProfilePage = Rc<dyn Fn(&mut Window, &mut App)>;
+pub type EditPartHandler = Rc<dyn Fn(ProfilePopoutEditPart, &mut Window, &mut App)>;
+
+const EDIT_OUTLINE_WIDTH: f32 = 2.0;
+const EDIT_OUTLINE_OFFSET: f32 = 2.0;
+const BANNER_EDIT_OUTLINE_OFFSET: f32 = -2.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfilePopoutEditPart {
+    Banner,
+    Avatar,
+    Name,
+    Pronouns,
+    Bio,
+}
+
+impl ProfilePopoutEditPart {
+    fn as_str(self) -> &'static str {
+        match self {
+            ProfilePopoutEditPart::Banner => "banner",
+            ProfilePopoutEditPart::Avatar => "avatar",
+            ProfilePopoutEditPart::Name => "name",
+            ProfilePopoutEditPart::Pronouns => "pronouns",
+            ProfilePopoutEditPart::Bio => "bio",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProfilePopoutViewAs {
+    pub profile_hidden: bool,
+    pub can_dm: bool,
+    pub show_activity: bool,
+    pub show_recent_activity: bool,
+}
+
+fn edit_target(
+    content: impl IntoElement,
+    part: ProfilePopoutEditPart,
+    outline_offset: f32,
+    radius: f32,
+    on_edit_part: Option<&EditPartHandler>,
+    cx: &App,
+) -> AnyElement {
+    let Some(on_edit_part) = on_edit_part.cloned() else {
+        return content.into_any_element();
+    };
+    let primary = cx.theme().colors.primary;
+    let group = SharedString::from(format!("popout-edit-{}", part.as_str()));
+    let reach = outline_offset + EDIT_OUTLINE_WIDTH;
+    let key_edit = on_edit_part.clone();
+    div()
+        .id(SharedString::from(format!("popout-edit-{}", part.as_str())))
+        .relative()
+        .flex()
+        .flex_col()
+        .group(group.clone())
+        .cursor_pointer()
+        .child(content)
+        .child(
+            div()
+                .absolute()
+                .top(px(-reach))
+                .left(px(-reach))
+                .right(px(-reach))
+                .bottom(px(-reach))
+                .rounded(px((radius + reach).max(0.0)))
+                .border(px(EDIT_OUTLINE_WIDTH))
+                .border_dashed()
+                .border_color(gpui::transparent_black())
+                .group_hover(group, |outline| outline.border_color(primary)),
+        )
+        .child(
+            mutualzz_ui::KeyTarget::new(SharedString::from(format!(
+                "popout-edit-key-{}",
+                part.as_str()
+            )))
+            .radius(px(radius))
+            .ring_offset(outline_offset)
+            .on_click(move |_event, window, cx| key_edit(part, window, cx)),
+        )
+        .on_click(move |_event, window, cx| on_edit_part(part, window, cx))
+        .into_any_element()
+}
 
 pub enum PopoutProfile {
     Loading,
@@ -98,6 +181,8 @@ pub struct PopoutProps<'props> {
     pub roles: Option<AnyElement>,
     pub member_cosmetics: Option<EquippedCosmetics>,
     pub cosmetic_overrides: PopoutCosmeticOverrides,
+    pub on_edit_part: Option<EditPartHandler>,
+    pub view_as: Option<ProfilePopoutViewAs>,
 }
 
 #[derive(Clone, Default)]
@@ -238,11 +323,19 @@ pub fn user_profile_popout(
         ),
     };
     let card_radius = frame_card_radius(frame_spec.as_ref(), COSMETIC_FRAME_UNIT, POPOUT_RADIUS);
-    let restricted = matches!(props.profile, PopoutProfile::Restricted);
+    let restricted = props.view_as.map_or(
+        matches!(props.profile, PopoutProfile::Restricted),
+        |view_as| view_as.profile_hidden,
+    );
     let profile = match &props.profile {
-        PopoutProfile::Loaded(profile) => Some(profile.as_ref()),
+        PopoutProfile::Loaded(profile) if !restricted => Some(profile.as_ref()),
         _ => None,
     };
+    let show_activity = props.view_as.is_none_or(|view_as| view_as.show_activity);
+    let show_recent_activity = props
+        .view_as
+        .is_none_or(|view_as| view_as.show_recent_activity);
+    let on_edit_part = props.on_edit_part.clone();
     let background_color: Hsla = profile
         .and_then(|profile| profile.background_color.as_deref())
         .and_then(mutualzz_ui_core::parse_css_color)
@@ -293,10 +386,11 @@ pub fn user_profile_popout(
         crate::stores::font_store::resolved_family(page_font_value.as_deref(), Some(&user.id), cx);
     let name_font =
         crate::stores::font_store::resolved_family(name_font_value.as_deref(), Some(&user.id), cx);
+    let has_bio = bio.is_some();
     let bio_element = bio.map(|bio| {
         let blocks = parse_markdown_with_role(&bio, MarkdownRole::Profile);
         let users = HashMap::new();
-        div().mt(theme_spacing(2.0)).child(markdown_renderer(
+        let rendered = markdown_renderer(
             &blocks,
             MarkdownContext {
                 line_clamp: Some(BIO_LINES),
@@ -318,6 +412,27 @@ pub fn user_profile_popout(
             },
             window,
             cx,
+        );
+        div().mt(theme_spacing(2.0)).child(edit_target(
+            div().flex().flex_col().child(rendered),
+            ProfilePopoutEditPart::Bio,
+            EDIT_OUTLINE_OFFSET,
+            0.0,
+            on_edit_part.as_ref(),
+            cx,
+        ))
+    });
+    let bio_placeholder = (on_edit_part.is_some() && !has_bio && !restricted).then(|| {
+        div().mt(theme_spacing(2.0)).child(edit_target(
+            div()
+                .typography(TypographyLevel::BodySm)
+                .text_color(theme.typography.colors.muted)
+                .child(t("settings:onboarding.steps.profile.addBio")),
+            ProfilePopoutEditPart::Bio,
+            EDIT_OUTLINE_OFFSET,
+            0.0,
+            on_edit_part.as_ref(),
+            cx,
         ))
     });
     let recent_presence: Vec<PresenceActivity> = props
@@ -334,7 +449,7 @@ pub fn user_profile_popout(
     let recent_card = props
         .recent
         .as_ref()
-        .filter(|_| !restricted)
+        .filter(|_| !restricted && show_recent_activity)
         .and_then(|rows| {
             recent_activities_section(
                 RecentActivitiesProps {
@@ -358,7 +473,7 @@ pub fn user_profile_popout(
         .then(|| connection_chips(&props.connections, &user.id, 1.0, cx))
         .flatten();
 
-    let banner = div()
+    let banner_box = div()
         .flex()
         .h(px(BANNER_HEIGHT))
         .rounded_t(px(POPOUT_RADIUS))
@@ -372,6 +487,14 @@ pub fn user_profile_popout(
                 .size_full()
                 .object_fit(ObjectFit::Cover)
         }));
+    let banner = edit_target(
+        banner_box,
+        ProfilePopoutEditPart::Banner,
+        BANNER_EDIT_OUTLINE_OFFSET,
+        POPOUT_RADIUS,
+        on_edit_part.as_ref(),
+        cx,
+    );
 
     let header = div()
         .relative()
@@ -382,7 +505,7 @@ pub fn user_profile_popout(
                 .absolute()
                 .left(theme_spacing(2.5))
                 .top(px(BANNER_HEIGHT - AVATAR_SIZE / 2.0))
-                .child(
+                .child(edit_target(
                     div()
                         .id(SharedString::from(format!("popout-avatar-{}", user.id)))
                         .relative()
@@ -432,8 +555,18 @@ pub fn user_profile_popout(
                                 )
                                 .on_click(move |_event, window, cx| open(window, cx))
                         }),
-                ),
+                    ProfilePopoutEditPart::Avatar,
+                    EDIT_OUTLINE_OFFSET,
+                    AVATAR_SIZE / 2.0,
+                    on_edit_part.as_ref(),
+                    cx,
+                )),
         );
+
+    let shown_pronouns = pronouns.or_else(|| {
+        (on_edit_part.is_some() && !restricted)
+            .then(|| t("settings:onboarding.steps.profile.addPronouns"))
+    });
 
     let custom_status = small_activity_status(
         props.summary.as_ref().filter(|_| !restricted),
@@ -459,22 +592,29 @@ pub fn user_profile_popout(
                         .items_center()
                         .gap(theme_spacing(0.75))
                         .min_w_0()
-                        .child(profile_display_name(
-                            &props.display_name,
-                            profile.and_then(|profile| profile.display_name_style.as_ref()),
-                            Some(props.opened_at),
-                            None,
-                            move || {
-                                div()
-                                    .typography(TypographyLevel::TitleMd)
-                                    .when_some(name_font.clone(), |name, font| {
-                                        name.font_family(font)
-                                    })
-                            },
-                            window,
+                        .child(edit_target(
+                            profile_display_name(
+                                &props.display_name,
+                                profile.and_then(|profile| profile.display_name_style.as_ref()),
+                                Some(props.opened_at),
+                                None,
+                                move || {
+                                    div()
+                                        .typography(TypographyLevel::TitleMd)
+                                        .when_some(name_font.clone(), |name, font| {
+                                            name.font_family(font)
+                                        })
+                                },
+                                window,
+                                cx,
+                            ),
+                            ProfilePopoutEditPart::Name,
+                            EDIT_OUTLINE_OFFSET,
+                            0.0,
+                            on_edit_part.as_ref(),
                             cx,
                         ))
-                        .children(pronouns.map(|pronouns| {
+                        .children(shown_pronouns.map(|pronouns| {
                             div()
                                 .flex()
                                 .flex_row()
@@ -482,7 +622,14 @@ pub fn user_profile_popout(
                                 .typography(TypographyLevel::BodySm)
                                 .text_color(theme.typography.colors.muted)
                                 .child("·")
-                                .child(pronouns)
+                                .child(edit_target(
+                                    div().child(pronouns),
+                                    ProfilePopoutEditPart::Pronouns,
+                                    EDIT_OUTLINE_OFFSET,
+                                    0.0,
+                                    on_edit_part.as_ref(),
+                                    cx,
+                                ))
                         })),
                 )
                 .child(
@@ -518,45 +665,53 @@ pub fn user_profile_popout(
                 }),
             ))
         })
-        .children(bio_element);
+        .children(bio_element)
+        .children(bio_placeholder);
 
-    let presence_card = presence_activities_list(
-        ActivitiesListProps {
-            id: SharedString::from(format!("popout-{}", user.id)),
-            activities: &activities,
-            icon_size: ACTIVITY_ICON_SIZE,
-            expanded: props.expanded,
-            now_ms: props.now_ms,
-            on_toggle: props.on_toggle_expanded.clone(),
-            scale: 1.0,
-            scroll_when_expanded: false,
-        },
-        rest,
-        cx,
-    )
-    .map(|list| {
-        paper(
-            PaperProps {
-                elevation: CARD_ELEVATION,
-                ..paper::default_props()
-            },
-            cx,
-        )
-        .flex_col()
-        .gap(theme_spacing(1.0))
-        .p(theme_spacing(1.25))
-        .rounded(px(CARD_RADIUS))
-        .bg(with_alpha(
-            theme.colors.surface.solid(),
-            SCRIM_SURFACE_ALPHA,
-        ))
-        .border_color(with_alpha(theme.colors.neutral, SCRIM_BORDER_ALPHA))
-        .child(list)
-    });
+    let presence_card = show_activity
+        .then(|| {
+            presence_activities_list(
+                ActivitiesListProps {
+                    id: SharedString::from(format!("popout-{}", user.id)),
+                    activities: &activities,
+                    icon_size: ACTIVITY_ICON_SIZE,
+                    expanded: props.expanded,
+                    now_ms: props.now_ms,
+                    on_toggle: props.on_toggle_expanded.clone(),
+                    scale: 1.0,
+                    scroll_when_expanded: false,
+                },
+                rest,
+                cx,
+            )
+        })
+        .flatten()
+        .map(|list| {
+            paper(
+                PaperProps {
+                    elevation: CARD_ELEVATION,
+                    ..paper::default_props()
+                },
+                cx,
+            )
+            .flex_col()
+            .gap(theme_spacing(1.0))
+            .p(theme_spacing(1.25))
+            .rounded(px(CARD_RADIUS))
+            .bg(with_alpha(
+                theme.colors.surface.solid(),
+                SCRIM_SURFACE_ALPHA,
+            ))
+            .border_color(with_alpha(theme.colors.neutral, SCRIM_BORDER_ALPHA))
+            .child(list)
+        });
 
-    let composer = props.composer.filter(|_| !props.is_self).map(|composer| {
-        mutualzz_ui::scoped_theme(cx.theme().clone(), mutualzz_ui::has_wallpaper(), composer)
-    });
+    let composer = props
+        .composer
+        .filter(|_| !props.is_self || props.view_as.is_some())
+        .map(|composer| {
+            mutualzz_ui::scoped_theme(cx.theme().clone(), mutualzz_ui::has_wallpaper(), composer)
+        });
 
     let card = paper(
         PaperProps {

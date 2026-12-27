@@ -11,8 +11,9 @@ use mutualzz_protocol::ProfileBlock;
 use mutualzz_ui::ActiveTheme;
 use mutualzz_ui_core::profile_canvas::{
     BlockRect, CanvasRect, PROFILE_CANVAS_REF_WIDTH, PROFILE_FOLD_UNITS, PixelRect,
-    ProfileBlockKind, clamp_block, clamp_pixel_rect, is_profile_block_only_me, percent_to_pixels,
-    pixels_to_percent, profile_block_rotation, rotated_bounds, snap_rect_to_grid,
+    ProfileBlockKind, clamp_block, clamp_pixel_rect, is_profile_block_not_shown_on_desktop,
+    percent_to_pixels, pixels_to_percent, profile_block_rotation, rotated_bounds,
+    snap_rect_to_grid,
 };
 use mutualzz_ui_core::with_alpha;
 
@@ -128,8 +129,11 @@ impl ProfileEditorState {
         blocks
             .iter()
             .filter(|block| {
-                !is_profile_block_only_me(block.hidden, block.visibility.as_deref())
-                    && !excluded.contains(&block.id)
+                !is_profile_block_not_shown_on_desktop(
+                    block.hidden,
+                    block.visibility.as_deref(),
+                    block.hidden_on_desktop,
+                ) && !excluded.contains(&block.id)
             })
             .map(|block| block_bounds(block, canvas))
             .collect()
@@ -420,8 +424,11 @@ impl ProfileEditorState {
         let hits: Vec<String> = blocks
             .iter()
             .filter(|block| {
-                !is_profile_block_only_me(block.hidden, block.visibility.as_deref())
-                    && rects_intersect(&rect, &block_bounds(block, geometry.canvas_rect))
+                !is_profile_block_not_shown_on_desktop(
+                    block.hidden,
+                    block.visibility.as_deref(),
+                    block.hidden_on_desktop,
+                ) && rects_intersect(&rect, &block_bounds(block, geometry.canvas_rect))
             })
             .map(|block| block.id.clone())
             .collect();

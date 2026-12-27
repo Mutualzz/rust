@@ -8,7 +8,9 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_protocol::{ProfileBlock, ProfileBlockContent};
 use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography};
-use mutualzz_ui_core::profile_canvas::{ProfileBlockKind, is_profile_block_only_me};
+use mutualzz_ui_core::profile_canvas::{
+    ProfileBlockKind, is_profile_block_not_shown_on_desktop, is_profile_block_only_me,
+};
 use mutualzz_ui_core::{Size, SizeValue, TypographyLevel, Variant, theme_spacing, with_alpha};
 
 use crate::components::icon_button;
@@ -72,6 +74,14 @@ fn block_preview(block: &ProfileBlock) -> Option<String> {
 
 fn is_only_me(block: &ProfileBlock) -> bool {
     is_profile_block_only_me(block.hidden, block.visibility.as_deref())
+}
+
+fn is_not_shown_on_desktop(block: &ProfileBlock) -> bool {
+    is_profile_block_not_shown_on_desktop(
+        block.hidden,
+        block.visibility.as_deref(),
+        block.hidden_on_desktop,
+    )
 }
 
 fn layer_order(blocks: &[ProfileBlock]) -> Vec<ProfileBlock> {
@@ -239,6 +249,7 @@ pub fn profile_layers_panel(state: &Entity<ProfileEditorState>, cx: &App) -> Any
             let dragging = dragging_id.as_deref() == Some(block.id.as_str());
             let measure = snapshot.layer_sortable.measure(index, layer_count, now);
             let only_me = is_only_me(block);
+            let not_shown_on_desktop = is_not_shown_on_desktop(block);
             let kind = ProfileBlockKind::from_type_name(block.content.type_name());
             let label = PALETTE_BLOCKS
                 .iter()
@@ -289,7 +300,7 @@ pub fn profile_layers_panel(state: &Entity<ProfileEditorState>, cx: &App) -> Any
                 .top(offset.y)
                 .opacity(if dragging {
                     DRAGGING_OPACITY
-                } else if only_me {
+                } else if not_shown_on_desktop {
                     ONLY_ME_OPACITY
                 } else {
                     1.0

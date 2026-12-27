@@ -4,7 +4,7 @@ use mutualzz_i18n::t;
 use mutualzz_protocol::ProfileBlock;
 use mutualzz_ui::{
     ActiveTheme, Button, ButtonGroup, ButtonGroupProps, ButtonProps, DividerColor, DividerProps,
-    PaperProps, PaperVariant, StyledTypography, divider,
+    PaperProps, PaperVariant, StyledTypography, Switch, SwitchProps, divider,
 };
 use mutualzz_ui_core::profile_block_style::supports_profile_block_font;
 use mutualzz_ui_core::profile_canvas::is_profile_block_only_me;
@@ -184,6 +184,39 @@ fn visibility_field(
     )
 }
 
+fn hide_on_desktop_field(
+    state: &Entity<ProfileEditorState>,
+    block: &ProfileBlock,
+    cx: &App,
+) -> AnyElement {
+    let switch_state = state.clone();
+    let switch = Switch::new(
+        "inspector-hide-on-desktop",
+        SwitchProps {
+            size: SizeValue::Size(Size::Sm),
+            checked: block.hidden_on_desktop == Some(true),
+            ..SwitchProps::default()
+        },
+    )
+    .on_change(move |checked, _window, cx| {
+        switch_state.update(cx, |state, cx| {
+            state.update_selected_block(cx, |block| {
+                block.hidden_on_desktop = checked.then_some(true);
+            });
+        });
+    });
+    profile_inspector_field(
+        InspectorField::new(
+            "inspector-hide-on-desktop",
+            t("settings:profile.inspector.hideOnDesktop"),
+        )
+        .hint(t("settings:profile.inspector.hideOnDesktopHint"))
+        .value(switch),
+        None,
+        cx,
+    )
+}
+
 fn block_actions(state: &Entity<ProfileEditorState>) -> AnyElement {
     let forward_state = state.clone();
     let back_state = state.clone();
@@ -252,10 +285,8 @@ fn editor_owner_id(state: &Entity<ProfileEditorState>, cx: &App) -> Option<Strin
 
 fn appearance_change(state: &Entity<ProfileEditorState>) -> AppearanceChange {
     let state = state.clone();
-    std::rc::Rc::new(move |appearance, _window, cx| {
-        state.update(cx, |state, cx| {
-            state.update_selected_appearance(appearance, cx)
-        });
+    std::rc::Rc::new(move |patch, _window, cx| {
+        state.update(cx, |state, cx| state.update_selected_appearance(patch, cx));
     })
 }
 
@@ -988,6 +1019,8 @@ fn content_tab(
                     value: content.clone(),
                     placeholder: t("settings:profile.inspector.writeSomething").into(),
                     max_length: Some(TEXT_MAX_LENGTH),
+                    focus_request: None,
+                    min_height: 30.0,
                 },
                 &rest,
                 move |next, _window, cx| {
@@ -1223,6 +1256,7 @@ pub fn profile_block_inspector(state: &Entity<ProfileEditorState>, cx: &App) -> 
                 cx,
             ))
             .child(visibility_field(state, &block, cx))
+            .child(hide_on_desktop_field(state, &block, cx))
             .child(block_actions(state))
             .into_any_element()
     } else {

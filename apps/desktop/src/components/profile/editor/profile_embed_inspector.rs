@@ -1,5 +1,5 @@
 use gpui::{AnyElement, App, Entity, SharedString, div, prelude::*};
-use mutualzz_client::profile::embed::{embed_kind_for_url, embed_kind_label, iframe_embed_url};
+use mutualzz_client::profile::embed::{embed_kind_for_url, embed_kind_label_key, iframe_embed_url};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::{ProfileBlock, ProfileBlockContent};
 use mutualzz_ui::{ActiveTheme, Button, ButtonProps, InputProps, StyledTypography};
@@ -51,7 +51,7 @@ pub fn profile_embed_inspector(
                 div().flex_1().min_w_0().child(
                     Button::new(
                         SharedString::from(format!("inspector-embed-kind-{option}")),
-                        embed_kind_label(option),
+                        t(embed_kind_label_key(option)),
                         ButtonProps {
                             color: if selected {
                                 Color::Primary.into()
@@ -128,7 +128,7 @@ pub fn profile_embed_inspector(
                                     .text_color(cx.theme().colors.danger)
                                     .child(t_args(
                                         "settings:profile.inspector.embed.mismatch",
-                                        &[("kind", &(embed_kind_label(kind)))],
+                                        &[("kind", &t(embed_kind_label_key(kind)))],
                                     )),
                             )
                         })

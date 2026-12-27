@@ -21,7 +21,7 @@ use mutualzz_ui_core::profile_block_style::{
 };
 use mutualzz_ui_core::profile_canvas::{
     BlockRect, CanvasRect, PROFILE_CANVAS_MAX_UNITS, PROFILE_CANVAS_REF_WIDTH,
-    is_profile_block_only_me, profile_content_bottom, profile_page_height,
+    is_profile_block_not_shown_on_desktop, profile_content_bottom, profile_page_height,
 };
 use mutualzz_ui_core::{Color, TypographyLevel, parse_css_color, theme_spacing};
 
@@ -566,7 +566,13 @@ pub fn profile_canvas(input: CanvasInput, window: &mut Window, cx: &mut App) -> 
     let page_visible: Vec<_> = profile
         .blocks
         .iter()
-        .filter(|block| !is_profile_block_only_me(block.hidden, block.visibility.as_deref()))
+        .filter(|block| {
+            !is_profile_block_not_shown_on_desktop(
+                block.hidden,
+                block.visibility.as_deref(),
+                block.hidden_on_desktop,
+            )
+        })
         .collect();
     let page_height = profile_page_height(page_visible.iter().map(block_rect));
     let (visible, content_height) = match &editor {
