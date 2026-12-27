@@ -21,7 +21,7 @@ pub use relative_time::{RelativeUnit, relative_time_text};
 pub use resources::{DEFAULT_LOCALE, is_supported_locale, resolve_locale};
 pub use rich::{RichSegment, rich_segments};
 pub use timestamp_format::{
-    AbsoluteTimestampStyle, absolute_timestamp_text, relative_timestamp_text,
+    AbsoluteTimestampStyle, absolute_timestamp_text, relative_timestamp_text, weekday_name,
 };
 pub use translator::{DEFAULT_NAMESPACE, TranslationArgs, Translator, interpolate};
 

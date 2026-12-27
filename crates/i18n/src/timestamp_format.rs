@@ -10,15 +10,18 @@ pub enum TimestampPart {
     Month,
     MonthTwoDigit,
     MonthName,
+    MonthShort,
     Day,
     DayTwoDigit,
     Weekday,
+    WeekdayShort,
     Hour,
     HourTwoDigit,
     HourTwelve,
     Minute,
     Second,
     DayPeriod,
+    EventDayPeriod,
 }
 
 pub type RelativeTemplates = &'static [(PluralCategory, &'static str)];
@@ -27,7 +30,10 @@ pub struct TimestampLocale {
     pub tag: &'static str,
     pub months: [&'static str; 12],
     pub weekdays: [&'static str; 7],
+    pub short_months: [&'static str; 12],
+    pub short_weekdays: [&'static str; 7],
     pub day_periods: [&'static str; 24],
+    pub event_day_periods: [&'static str; 24],
     pub short_time: &'static [TimestampPart],
     pub medium_time: &'static [TimestampPart],
     pub short_date: &'static [TimestampPart],
@@ -35,6 +41,8 @@ pub struct TimestampLocale {
     pub long_date: &'static [TimestampPart],
     pub long_date_time: &'static [TimestampPart],
     pub full_date_time: &'static [TimestampPart],
+    pub event_time: &'static [TimestampPart],
+    pub month_day: &'static [TimestampPart],
     pub group_separator: &'static str,
     pub groups_four_digits: bool,
     pub relative_past: [RelativeTemplates; 6],
@@ -50,6 +58,8 @@ pub enum AbsoluteTimestampStyle {
     LongDate,
     LongDateTime,
     FullDateTime,
+    EventTime,
+    MonthDay,
 }
 
 const MINUTE: i64 = 60;
@@ -93,10 +103,22 @@ fn render_part(
             .copied()
             .unwrap_or_default()
             .to_owned(),
+        TimestampPart::MonthShort => data
+            .short_months
+            .get((time.month as usize).saturating_sub(1))
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
         TimestampPart::Day => time.day.to_string(),
         TimestampPart::DayTwoDigit => format!("{:02}", time.day),
         TimestampPart::Weekday => data
             .weekdays
+            .get(time.weekday as usize)
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
+        TimestampPart::WeekdayShort => data
+            .short_weekdays
             .get(time.weekday as usize)
             .copied()
             .unwrap_or_default()
@@ -106,6 +128,12 @@ fn render_part(
         TimestampPart::HourTwelve => twelve_hour.to_string(),
         TimestampPart::Minute => format!("{:02}", time.minute),
         TimestampPart::Second => format!("{second:02}"),
+        TimestampPart::EventDayPeriod => data
+            .event_day_periods
+            .get(time.hour as usize)
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
         TimestampPart::DayPeriod => data
             .day_periods
             .get(time.hour as usize)
@@ -130,6 +158,8 @@ pub fn absolute_timestamp_text(
         AbsoluteTimestampStyle::LongDate => data.long_date,
         AbsoluteTimestampStyle::LongDateTime => data.long_date_time,
         AbsoluteTimestampStyle::FullDateTime => data.full_date_time,
+        AbsoluteTimestampStyle::EventTime => data.event_time,
+        AbsoluteTimestampStyle::MonthDay => data.month_day,
     };
     parts
         .iter()
@@ -189,6 +219,14 @@ pub fn relative_timestamp_text(locale: &str, seconds: i64, now_millis: i64) -> S
         .map(|(_category, template)| *template)
         .unwrap_or_default();
     template.replace("{0}", &grouped_number(count, data))
+}
+
+pub fn weekday_name(locale: &str, weekday_from_sunday: usize) -> &'static str {
+    timestamp_locale(locale)
+        .weekdays
+        .get(weekday_from_sunday % 7)
+        .copied()
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
