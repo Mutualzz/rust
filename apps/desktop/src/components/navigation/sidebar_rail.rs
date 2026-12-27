@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Div, SharedString, Window, div, prelude::*, px, relative};
+use gpui::{App, Div, SharedString, Window, div, prelude::*, px, relative};
 use mutualzz_ui::{
     DividerColor, DividerProps, PaperProps, PaperVariant, Surface, Tooltip, TooltipPlacement,
     TooltipProps, divider, paper,
@@ -82,7 +82,6 @@ pub fn sidebar_rail_logo(
     tooltip: &str,
     active: bool,
     unread: bool,
-    badge: Option<AnyElement>,
     on_click: RailClickHandler,
     cx: &App,
 ) -> gpui::AnyElement {
@@ -117,7 +116,9 @@ pub fn sidebar_rail_logo(
                         .child(logo(cx).size_full())
                         .on_click(move |_event, window, cx| on_click(window, cx)),
                 )
-                .children(badge),
+                .child(crate::components::tour::product_tour::tour_target(
+                    "direct-messages",
+                )),
         )
         .into_any_element()
 }

@@ -1,9 +1,9 @@
 use mutualzz_i18n::t;
 use std::rc::Rc;
 
-use gpui::{App, SharedString, Window, div, prelude::*, px, white};
+use gpui::{AnyElement, App, SharedString, Window, div, prelude::*, px, relative};
 use gpui_phosphor::{Icon, IconName, Weight};
-use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, StyledTypography, TooltipProps};
+use mutualzz_ui::{ActiveTheme, IconButton, IconButtonProps, TooltipProps};
 use mutualzz_ui_core::{SizeValue, TypographyLevel, Variant, theme_spacing, with_alpha};
 
 use crate::components::channel::channel_list::ChannelListSortable;
@@ -14,13 +14,9 @@ use crate::components::navigation::sidebar_rail::{
 };
 use crate::components::sidebar_pill::{PillType, sidebar_pill};
 use crate::components::space::space_icon::space_icon;
+use crate::components::tour::product_tour::tour_target;
 
-const BADGE_OFFSET: f32 = -2.0;
-const BADGE_SIZE: f32 = 16.0;
-const BADGE_PADDING_INLINE: f32 = 4.0;
-const BADGE_BORDER: f32 = 2.0;
-const BADGE_FONT_SIZE: f32 = 10.0;
-const BADGE_LIMIT: u32 = 99;
+const UNREAD_DMS_MAX_HEIGHT_FRACTION: f32 = 0.4;
 const CREATE_BUTTON_SIZE: f32 = 36.0;
 const SPACE_TOOLTIP_RADIUS: f32 = 5.0;
 const SPACE_TOOLTIP_ELEVATION: i8 = 3;
@@ -43,7 +39,7 @@ pub type SpaceClickHandler = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 pub struct SpacesSidebar {
     pub on_dms: bool,
     pub show_unread_dms_pill: bool,
-    pub dm_mention_count: u32,
+    pub unread_dms: Vec<AnyElement>,
     pub spaces: Vec<SpaceRailItem>,
     pub on_select_dms: RailClickHandler,
     pub on_select_space: SpaceClickHandler,
@@ -53,35 +49,6 @@ pub struct SpacesSidebar {
     pub on_sort_key: Option<SpaceKeyHandler>,
 }
 
-fn mention_badge(count: u32, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .absolute()
-        .top(px(BADGE_OFFSET))
-        .right(px(BADGE_OFFSET))
-        .flex()
-        .items_center()
-        .justify_center()
-        .min_w(px(BADGE_SIZE))
-        .h(px(BADGE_SIZE))
-        .px(px(BADGE_PADDING_INLINE))
-        .rounded_full()
-        .bg(theme.colors.danger)
-        .border(px(BADGE_BORDER))
-        .border_color(theme.colors.background.solid())
-        .child(
-            div()
-                .typography(TypographyLevel::LabelXs)
-                .text_size(px(BADGE_FONT_SIZE))
-                .text_color(white())
-                .child(if count > BADGE_LIMIT {
-                    "99+".to_owned()
-                } else {
-                    count.to_string()
-                }),
-        )
-}
-
 impl RenderOnce for SpacesSidebar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let on_dms = self.on_dms;
@@ -89,8 +56,6 @@ impl RenderOnce for SpacesSidebar {
         let explore_active = self.explore_active;
         let on_select_explore = self.on_select_explore.clone();
         let explore_group = SharedString::from("explore-spaces-slot");
-        let dm_badge = (self.dm_mention_count > 0)
-            .then(|| mention_badge(self.dm_mention_count, cx).into_any_element());
         let neutral_border = with_alpha(cx.theme().colors.neutral, SPACE_TOOLTIP_BORDER_ALPHA);
 
         let (offsets, dragging, measures, layers, drag_handlers) = match self.sortable {
@@ -232,7 +197,6 @@ impl RenderOnce for SpacesSidebar {
                 &t("space:sidebar.directMessages"),
                 on_dms,
                 self.show_unread_dms_pill,
-                dm_badge,
                 Rc::new(move |window, cx| {
                     if on_dms {
                         return;
@@ -241,75 +205,112 @@ impl RenderOnce for SpacesSidebar {
                 }),
                 cx,
             ))
+            .when(!self.unread_dms.is_empty(), |rail| {
+                rail.child(
+                    div()
+                        .id("unread-dms-scroll")
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .items_center()
+                        .w_full()
+                        .max_h(relative(UNREAD_DMS_MAX_HEIGHT_FRACTION))
+                        .py(theme_spacing(0.5))
+                        .gap(theme_spacing(2.0))
+                        .overflow_y_scroll()
+                        .children(self.unread_dms),
+                )
+            })
             .child(sidebar_rail_divider(cx))
             .children(layers)
             .child(
                 div()
-                    .id("spaces-sidebar-scroll")
+                    .relative()
                     .flex()
                     .flex_col()
-                    .items_center()
                     .w_full()
                     .min_h_0()
+                    .child(
+                        div()
+                            .id("spaces-sidebar-scroll")
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .w_full()
+                            .min_h_0()
+                            .gap(theme_spacing(2.0))
+                            .overflow_y_scroll()
+                            .children(spaces),
+                    )
+                    .child(tour_target("space-rail")),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .items_center()
                     .gap(theme_spacing(2.0))
-                    .overflow_y_scroll()
-                    .children(spaces),
-            )
-            .child(
-                sidebar_rail_tooltip("create-space", t("space:sidebar.createSpace")).child(
-                    sidebar_rail_slot("create-space-slot").child(
-                        IconButton::new(
-                            "create-space",
-                            Icon::new(IconName::PlusCircle).weight(Weight::Fill),
-                            IconButtonProps {
-                                size: SizeValue::Pixels(CREATE_BUTTON_SIZE),
-                                variant: Variant::Soft,
-                                ..icon_button::default_props(cx)
-                            },
-                        )
-                        .on_click(|_event, window, cx| {
-                            crate::routes::authenticated::open_space_create(window, cx)
-                        }),
-                    ),
-                ),
-            )
-            .child(
-                sidebar_rail_tooltip("explore-spaces", t("space:sidebar.explore")).child(
-                    sidebar_rail_slot(explore_group.clone())
-                        .child(sidebar_pill(
-                            "explore-spaces-pill",
-                            if explore_active {
-                                PillType::Active
-                            } else {
-                                PillType::None
-                            },
-                            SIDEBAR_RAIL_ITEM_SIZE,
-                            (!explore_active).then_some(explore_group),
-                            cx,
-                        ))
-                        .child(
-                            IconButton::new(
-                                "explore-spaces",
-                                Icon::new(IconName::Compass).weight(Weight::Fill),
-                                IconButtonProps {
-                                    size: SizeValue::Pixels(CREATE_BUTTON_SIZE),
-                                    variant: if explore_active {
-                                        Variant::Solid
-                                    } else {
-                                        Variant::Soft
+                    .child(
+                        sidebar_rail_tooltip("create-space", t("space:sidebar.createSpace")).child(
+                            sidebar_rail_slot("create-space-slot").child(
+                                IconButton::new(
+                                    "create-space",
+                                    Icon::new(IconName::PlusCircle).weight(Weight::Fill),
+                                    IconButtonProps {
+                                        size: SizeValue::Pixels(CREATE_BUTTON_SIZE),
+                                        variant: Variant::Soft,
+                                        ..icon_button::default_props(cx)
                                     },
-                                    ..icon_button::default_props(cx)
-                                },
-                            )
-                            .aria_label(t("space:sidebar.explore"))
-                            .on_click(move |_event, window, cx| {
-                                if explore_active {
-                                    return;
-                                }
-                                on_select_explore(window, cx);
-                            }),
+                                )
+                                .on_click(|_event, window, cx| {
+                                    crate::routes::authenticated::open_space_create(window, cx)
+                                }),
+                            ),
                         ),
-                ),
+                    )
+                    .child(
+                        sidebar_rail_tooltip("explore-spaces", t("space:sidebar.explore")).child(
+                            sidebar_rail_slot(explore_group.clone())
+                                .child(sidebar_pill(
+                                    "explore-spaces-pill",
+                                    if explore_active {
+                                        PillType::Active
+                                    } else {
+                                        PillType::None
+                                    },
+                                    SIDEBAR_RAIL_ITEM_SIZE,
+                                    (!explore_active).then_some(explore_group),
+                                    cx,
+                                ))
+                                .child(
+                                    IconButton::new(
+                                        "explore-spaces",
+                                        Icon::new(IconName::Compass).weight(Weight::Fill),
+                                        IconButtonProps {
+                                            size: SizeValue::Pixels(CREATE_BUTTON_SIZE),
+                                            variant: if explore_active {
+                                                Variant::Solid
+                                            } else {
+                                                Variant::Soft
+                                            },
+                                            ..icon_button::default_props(cx)
+                                        },
+                                    )
+                                    .aria_label(t("space:sidebar.explore"))
+                                    .on_click(
+                                        move |_event, window, cx| {
+                                            if explore_active {
+                                                return;
+                                            }
+                                            on_select_explore(window, cx);
+                                        },
+                                    ),
+                                ),
+                        ),
+                    )
+                    .child(tour_target("create-explore")),
             )
     }
 }
