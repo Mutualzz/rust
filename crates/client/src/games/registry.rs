@@ -233,6 +233,7 @@ mod tests {
             id: "cs".to_owned(),
             name: "CS".to_owned(),
             exes: vec!["cs2.exe".to_owned()],
+            paths: None,
             arg_matchers: None,
         }];
         let custom = vec![CustomGame {

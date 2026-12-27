@@ -2,6 +2,9 @@ mod fallback_catalog;
 pub mod registry;
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +22,8 @@ pub struct GameCatalogEntry {
     pub id: String,
     pub name: String,
     pub exes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paths: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arg_matchers: Option<Vec<GameArgMatcher>>,
 }
@@ -114,6 +119,66 @@ fn process_base_name(name: &str) -> String {
     normalize_exe(name.rsplit(['/', '\\']).next().unwrap_or(name))
 }
 
+pub fn normalize_exe_path(raw: &str) -> String {
+    raw.trim()
+        .to_lowercase()
+        .replace('\\', "/")
+        .trim_start_matches('/')
+        .to_owned()
+}
+
+pub fn exe_path_base_name(exe_path: &str) -> String {
+    let normalized = normalize_exe_path(exe_path);
+    normalized
+        .rsplit('/')
+        .next()
+        .unwrap_or(&normalized)
+        .to_owned()
+}
+
+static QUOTED_EXE_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)"((?:[a-z]:)?[\\/][^"]*?\.exe)""#).expect("quoted exe path pattern")
+});
+
+static BARE_EXE_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)((?:[a-z]:)?[\\/][^"]*?\.exe)(?:\s|$)"#).expect("bare exe path pattern")
+});
+
+fn exe_path_from_command_line(command_line: &str) -> Option<String> {
+    QUOTED_EXE_PATH
+        .captures(command_line)
+        .or_else(|| BARE_EXE_PATH.captures(command_line))
+        .and_then(|captures| captures.get(1))
+        .map(|found| found.as_str().to_owned())
+}
+
+pub fn process_exe_path(process: &ProcessInfo) -> Option<String> {
+    let raw = process
+        .path
+        .clone()
+        .filter(|path| !path.trim().is_empty())
+        .or_else(|| {
+            process
+                .name
+                .contains(['/', '\\'])
+                .then(|| process.name.clone())
+        })
+        .or_else(|| {
+            process
+                .command_line
+                .as_deref()
+                .and_then(exe_path_from_command_line)
+        })?;
+    if !raw.trim().to_lowercase().ends_with(".exe") {
+        return None;
+    }
+    Some(format!("/{}", normalize_exe_path(&raw)))
+}
+
+fn path_ends_with(exe_path: &str, suffix: &str) -> bool {
+    exe_path == suffix || exe_path.ends_with(&format!("/{suffix}"))
+}
+
 pub fn fallback_catalog() -> Vec<GameCatalogEntry> {
     fallback_catalog::FALLBACK_GAME_CATALOG
         .iter()
@@ -121,6 +186,7 @@ pub fn fallback_catalog() -> Vec<GameCatalogEntry> {
             id: (*id).to_owned(),
             name: (*name).to_owned(),
             exes: exes.iter().map(|exe| (*exe).to_owned()).collect(),
+            paths: None,
             arg_matchers: (!matchers.is_empty()).then(|| {
                 matchers
                     .iter()
@@ -145,13 +211,23 @@ pub fn normalize_remote_entry(value: &serde_json::Value) -> Option<GameCatalogEn
         .map(|exe| exe.trim().to_lowercase())
         .filter(|exe| !exe.is_empty() && !is_generic_runtime_exe(exe))
         .collect();
-    if id.is_empty() || name.is_empty() || exes.is_empty() {
+    let paths: Vec<String> = value
+        .get("paths")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(normalize_exe_path)
+        .filter(|exe_path| !exe_path.is_empty())
+        .collect();
+    if id.is_empty() || name.is_empty() || (exes.is_empty() && paths.is_empty()) {
         return None;
     }
     Some(GameCatalogEntry {
         id,
         name,
         exes,
+        paths: (!paths.is_empty()).then_some(paths),
         arg_matchers: None,
     })
 }
@@ -224,6 +300,12 @@ pub fn build_catalog(
             id: entry.id.clone(),
             name: entry.name.clone(),
             exes: entry.exes.iter().map(|exe| normalize_exe(exe)).collect(),
+            paths: entry.paths.as_ref().map(|paths| {
+                paths
+                    .iter()
+                    .map(|exe_path| normalize_exe_path(exe_path))
+                    .collect()
+            }),
             arg_matchers: entry.arg_matchers.as_ref().map(|matchers| {
                 matchers
                     .iter()
@@ -248,6 +330,7 @@ pub fn build_catalog(
             id: game.id.clone(),
             name: game.name.clone(),
             exes,
+            paths: None,
             arg_matchers: None,
         });
     }
@@ -258,6 +341,13 @@ pub fn catalog_exe_filter(catalog: &[GameCatalogEntry]) -> Vec<String> {
     let mut exes = BTreeSet::new();
     for entry in catalog {
         exes.extend(entry.exes.iter().map(|exe| normalize_exe(exe)));
+        exes.extend(
+            entry
+                .paths
+                .iter()
+                .flatten()
+                .map(|exe_path| exe_path_base_name(exe_path)),
+        );
         for matcher in entry.arg_matchers.iter().flatten() {
             exes.insert(normalize_exe(&matcher.exe));
         }
@@ -270,7 +360,21 @@ pub fn process_matches_game(process: &ProcessInfo, entry: &GameCatalogEntry) -> 
     if key.is_empty() {
         return false;
     }
-    if entry.exes.contains(&key) {
+    let exe_path = process_exe_path(process);
+    let path_rules: Vec<&String> = entry
+        .paths
+        .iter()
+        .flatten()
+        .filter(|suffix| exe_path_base_name(suffix) == key)
+        .collect();
+    if let Some(exe_path) = exe_path.as_deref()
+        && path_rules
+            .iter()
+            .any(|suffix| path_ends_with(exe_path, suffix))
+    {
+        return true;
+    }
+    if entry.exes.contains(&key) && (path_rules.is_empty() || exe_path.is_none()) {
         return true;
     }
     let command_line = process
@@ -293,8 +397,20 @@ pub fn match_games(
 ) -> Vec<GameCatalogEntry> {
     let mut by_exe: HashMap<String, Vec<&GameCatalogEntry>> = HashMap::new();
     for entry in catalog {
-        for exe in &entry.exes {
-            by_exe.entry(normalize_exe(exe)).or_default().push(entry);
+        let keys: BTreeSet<String> = entry
+            .exes
+            .iter()
+            .map(|exe| normalize_exe(exe))
+            .chain(
+                entry
+                    .paths
+                    .iter()
+                    .flatten()
+                    .map(|exe_path| exe_path_base_name(exe_path)),
+            )
+            .collect();
+        for key in keys {
+            by_exe.entry(key).or_default().push(entry);
         }
     }
     let with_matchers: Vec<&GameCatalogEntry> = catalog
@@ -317,7 +433,9 @@ pub fn match_games(
     for process in processes {
         let key = process_base_name(&process.name);
         for entry in by_exe.get(&key).into_iter().flatten() {
-            insert(entry);
+            if process_matches_game(process, entry) {
+                insert(entry);
+            }
         }
         for entry in &with_matchers {
             if process_matches_game(process, entry) {
@@ -480,6 +598,115 @@ mod tests {
         assert!(
             normalize_remote_entry(&serde_json::json!({ "id": "1", "name": "x", "exes": [] }))
                 .is_none()
+        );
+    }
+
+    fn process_at(name: &str, path: Option<&str>) -> ProcessInfo {
+        ProcessInfo {
+            name: name.to_owned(),
+            pid: 1,
+            command_line: None,
+            path: path.map(str::to_owned),
+        }
+    }
+
+    fn path_catalog() -> Vec<GameCatalogEntry> {
+        let entries = [
+            serde_json::json!({ "id": "earth", "name": "Earth 2150 Trilogy", "exes": [], "paths": ["earth 2150 eftbp/setup.exe"] }),
+            serde_json::json!({ "id": "valorant", "name": "VALORANT", "exes": ["valorant-win64-shipping.exe"], "paths": ["win64/valorant-win64-shipping.exe"] }),
+        ];
+        let official: Vec<GameCatalogEntry> =
+            entries.iter().filter_map(normalize_remote_entry).collect();
+        build_catalog(&official, &[])
+    }
+
+    fn matched_ids(process: ProcessInfo, catalog: &[GameCatalogEntry]) -> Vec<String> {
+        match_games(&[process], catalog)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect()
+    }
+
+    #[test]
+    fn path_rules_need_the_game_folder() {
+        let catalog = path_catalog();
+        assert!(
+            matched_ids(
+                process_at(
+                    "setup.exe",
+                    Some("C:\\Users\\me\\Downloads\\Installer\\setup.exe")
+                ),
+                &catalog
+            )
+            .is_empty()
+        );
+        assert!(matched_ids(process_at("setup.exe", None), &catalog).is_empty());
+        assert_eq!(
+            matched_ids(
+                process_at("setup.exe", Some("D:\\Games\\Earth 2150 EftBP\\setup.exe")),
+                &catalog
+            ),
+            ["earth"]
+        );
+        assert!(catalog_exe_filter(&catalog).contains(&"setup.exe".to_owned()));
+    }
+
+    #[test]
+    fn unique_exe_names_only_fall_back_without_a_path() {
+        let catalog = path_catalog();
+        let valorant_path = "C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe";
+        assert_eq!(
+            matched_ids(
+                process_at("VALORANT-Win64-Shipping.exe", Some(valorant_path)),
+                &catalog
+            ),
+            ["valorant"]
+        );
+        assert_eq!(
+            matched_ids(process_at("VALORANT-Win64-Shipping.exe", None), &catalog),
+            ["valorant"]
+        );
+        assert!(
+            matched_ids(
+                process_at(
+                    "VALORANT-Win64-Shipping.exe",
+                    Some("C:\\elsewhere\\VALORANT-Win64-Shipping.exe")
+                ),
+                &catalog
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn exe_paths_come_from_the_path_name_or_command_line() {
+        let wine = ProcessInfo {
+            name: "Z:\\games\\Earth 2150 EftBP\\setup.exe".to_owned(),
+            ..process_at("ignored", None)
+        };
+        assert_eq!(
+            process_exe_path(&wine).as_deref(),
+            Some("/z:/games/earth 2150 eftbp/setup.exe")
+        );
+        let quoted = ProcessInfo {
+            command_line: Some("\"C:\\Program Files\\Game\\game.exe\" -flag".to_owned()),
+            ..process_at("game.exe", None)
+        };
+        assert_eq!(
+            process_exe_path(&quoted).as_deref(),
+            Some("/c:/program files/game/game.exe")
+        );
+        let bare = ProcessInfo {
+            command_line: Some("C:\\Program Files\\Game\\game.exe -flag".to_owned()),
+            ..process_at("game.exe", None)
+        };
+        assert_eq!(
+            process_exe_path(&bare).as_deref(),
+            Some("/c:/program files/game/game.exe")
+        );
+        assert_eq!(
+            process_exe_path(&process_at("/opt/game/bin/game", None)),
+            None
         );
     }
 
