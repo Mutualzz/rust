@@ -1,31 +1,30 @@
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, Focusable, FontWeight, PathPromptOptions,
-    Subscription, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, FontWeight, Subscription, Window,
+    div, prelude::*, px,
 };
 use gpui_phosphor::{Icon, IconName, Weight};
 use gpui_tokio::Tokio;
-use mutualzz_client::avatar::crop_avatar_image;
-use mutualzz_client::{AvatarFile, CreateChannelRequest, RestClient, rest_error};
+use mutualzz_client::permissions::{PERMISSION_MANAGE_ROLES, has_permission};
+use mutualzz_client::{ClientState, CreateChannelRequest, RestClient, rest_error};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::ChannelType;
 use mutualzz_ui::{
-    ActiveTheme, Button, ButtonProps, Checkbox, CheckboxProps, DividerOrientation, DividerProps,
-    Input, InputProps, InputState, InputStateEvent, PaperProps, Radio, RadioProps,
-    StyledTypography, Tooltip,
+    ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, PaperProps,
+    StyledTypography,
 };
 use mutualzz_ui_core::{
-    Color, ColorValue, OverlaySurfaceRole, Size, SizeValue, SurfaceRole, TypographyLevel, Variant,
-    theme_spacing, with_alpha,
+    Color, ColorValue, OverlaySurfaceRole, SurfaceRole, TypographyLevel, theme_spacing,
 };
 
+use crate::components::channel::channel_icon_field::{
+    ChannelIconField, ChannelIconFieldOptions, PendingChannelIcon, channel_icon_error,
+};
 use crate::components::channel::channel_name::{
     ChannelTextAddons, ChannelTextAddonsOptions, channel_name_input,
 };
-use crate::components::image_cropper::{
-    CropShape, GIF_CONTENT_TYPE, ImageCropperProps, ImageCropperState, image_cropper, magnifier,
-    rotate_button, zoom_slider,
-};
 use crate::components::paper::{self, paper};
+use crate::components::radio_card::{RadioCardProps, radio_card};
+use crate::components::user_settings::settings_field::{ToggleRowProps, settings_toggle_row_with};
 
 const CARD_RADIUS: f32 = 12.0;
 const CARD_ELEVATION: i8 = 1;
@@ -33,18 +32,7 @@ const CARD_ELEVATION_EMBOSSED: i8 = 5;
 const CARD_WIDTH: f32 = 520.0;
 const CARD_MAX_WIDTH_FRACTION: f32 = 0.9;
 const CARD_MAX_HEIGHT_FRACTION: f32 = 0.85;
-const CROPPER_SIZE: f32 = 200.0;
-const CROPPER_RADIUS: f32 = 8.0;
-const CREATING_BLUR: f32 = 4.0;
 const NAME_ICON_SIZE: f32 = 18.0;
-const TYPE_CARD_RADIUS: f32 = 10.0;
-const TYPE_CARD_ICON_SIZE: f32 = 20.0;
-const TYPE_CARD_BORDER_ALPHA: u8 = 24;
-const TYPE_CARD_SELECTED_ALPHA: u8 = 14;
-const TYPE_CARD_SELECTED_HOVER_ALPHA: u8 = 20;
-const TYPE_CARD_HOVER_ALPHA: u8 = 10;
-const TYPE_CARD_TRANSITION: std::time::Duration = std::time::Duration::from_millis(120);
-const PNG_CONTENT_TYPE: &str = "image/png";
 const CHANNEL_TYPE_TEXT: u8 = 0;
 const CHANNEL_TYPE_VOICE: u8 = 1;
 const CHANNEL_TYPE_FORUM: u8 = 7;
@@ -60,16 +48,18 @@ pub enum ChannelCreateEvent {
 
 pub struct ChannelCreateModal {
     rest: RestClient,
+    client_state: Entity<ClientState>,
     space_id: String,
     parent_id: Option<String>,
     parent_name: Option<String>,
+    is_private: bool,
     name: Entity<InputState>,
     name_addons: ChannelTextAddons,
     channel_type: u8,
-    rounded: bool,
-    cropper: Entity<ImageCropperState>,
+    icon_field: Entity<ChannelIconField>,
     name_error: Option<String>,
     type_error: Option<String>,
+    icon_error: Option<String>,
     creating: bool,
     _subscriptions: [Subscription; 2],
 }
@@ -79,6 +69,7 @@ impl EventEmitter<ChannelCreateEvent> for ChannelCreateModal {}
 impl ChannelCreateModal {
     pub fn new(
         rest: RestClient,
+        client_state: Entity<ClientState>,
         space_id: String,
         parent_id: Option<String>,
         parent_name: Option<String>,
@@ -87,14 +78,28 @@ impl ChannelCreateModal {
     ) -> Self {
         let name = channel_name_input(&rest, t("space:channels.create.namePlaceholder"), cx);
         window.focus(&name.focus_handle(cx), cx);
-        let cropper = cx.new(|_cx| ImageCropperState::new());
+        let icon_field = cx.new(|cx| {
+            ChannelIconField::new(
+                ChannelIconFieldOptions {
+                    rest: rest.clone(),
+                    client_state: client_state.clone(),
+                    space_id: space_id.clone(),
+                    channel_id: None,
+                    channel_type: ChannelType::from(CHANNEL_TYPE_TEXT),
+                },
+                cx,
+            )
+        });
         let subscriptions = [
             cx.subscribe(&name, |modal, _input, _event: &InputStateEvent, cx| {
                 modal.name_error = None;
                 modal.type_error = None;
                 cx.notify();
             }),
-            cx.observe(&cropper, |_modal, _cropper, cx| cx.notify()),
+            cx.observe(&icon_field, |modal, _field, cx| {
+                modal.icon_error = None;
+                cx.notify();
+            }),
         ];
         let name_addons = ChannelTextAddons::new(
             ChannelTextAddonsOptions {
@@ -112,51 +117,75 @@ impl ChannelCreateModal {
         );
         Self {
             rest,
+            client_state,
             space_id,
             parent_id,
             parent_name,
+            is_private: false,
             name,
             name_addons,
             channel_type: CHANNEL_TYPE_TEXT,
-            rounded: false,
-            cropper,
+            icon_field,
             name_error: None,
             type_error: None,
+            icon_error: None,
             creating: false,
             _subscriptions: subscriptions,
         }
     }
 
-    fn clear_icon(&mut self, cx: &mut Context<Self>) {
-        self.cropper.update(cx, |cropper, cx| cropper.reset(cx));
-        self.rounded = false;
-        cx.notify();
+    fn is_in_private_category(&self, cx: &App) -> bool {
+        self.parent_id
+            .as_ref()
+            .is_some_and(|parent_id| self.client_state.read(cx).is_channel_private(parent_id))
     }
 
-    fn pick_icon(&mut self, cx: &mut Context<Self>) {
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
-        let cropper = self.cropper.clone();
-        cx.spawn(async move |_modal, cx| {
-            let Ok(Ok(Some(paths))) = receiver.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            cx.update(|cx| cropper.update(cx, |cropper, cx| cropper.load(path, cx)));
-        })
-        .detach();
-        self.name_error = None;
-        self.type_error = None;
-        cx.notify();
+    fn can_make_private(&self, cx: &App) -> bool {
+        let state = self.client_state.read(cx);
+        match &self.parent_id {
+            Some(parent_id) => state.has_channel_permission(parent_id, PERMISSION_MANAGE_ROLES),
+            None => has_permission(
+                state.own_space_permissions(&self.space_id),
+                PERMISSION_MANAGE_ROLES,
+            ),
+        }
     }
 
-    fn create(&mut self, size: f32, cx: &mut Context<Self>) {
+    fn private_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let is_in_private_category = self.is_in_private_category(cx);
+        if !is_in_private_category && !self.can_make_private(cx) {
+            return None;
+        }
+        let description = if is_in_private_category {
+            t("space:channels.permissions.syncedHint")
+        } else {
+            t("space:channels.permissions.privateHint")
+        };
+        let modal = cx.weak_entity();
+        Some(
+            settings_toggle_row_with(
+                "channel-create-private",
+                ToggleRowProps {
+                    title: t("space:channels.permissions.private").into(),
+                    description: Some(description.into()),
+                    checked: self.is_private || is_in_private_category,
+                    disabled: self.creating || is_in_private_category,
+                    before_switch: None,
+                    description_danger: None,
+                },
+                move |is_private, _window, cx| {
+                    let _ = modal.update(cx, |modal, cx| {
+                        modal.is_private = is_private;
+                        cx.notify();
+                    });
+                },
+                cx,
+            )
+            .into_any_element(),
+        )
+    }
+
+    fn create(&mut self, cx: &mut Context<Self>) {
         let name = self.name.read(cx).text().to_owned();
         if name.trim().is_empty() {
             self.name_error = Some(t("space:channels.nameEmpty").to_owned());
@@ -166,51 +195,35 @@ impl ChannelCreateModal {
         if self.creating {
             return;
         }
-        let cropper = self.cropper.read(cx);
-        let area = cropper.cropped_area(size);
-        let rotation = cropper.rotation;
-        let file = cropper
-            .file
-            .as_ref()
-            .map(|file| (file.bytes.clone(), file.filename.clone(), file.content_type));
+        let icon = self.icon_field.read(cx).pending(cx);
         let request = CreateChannelRequest {
             space_id: self.space_id.clone(),
             name,
             channel_type: self.channel_type,
             parent_id: self.parent_id.clone(),
             icon: None,
-            crop: None,
-            rounded: self.rounded,
+            is_private: self.is_private
+                && self.can_make_private(cx)
+                && !self.is_in_private_category(cx),
         };
+        self.icon_error = None;
+        self.icon_field
+            .update(cx, |field, cx| field.set_disabled(true, cx));
         self.creating = true;
         cx.notify();
         let rest = self.rest.clone();
         let task = Tokio::spawn_result(cx, async move {
-            let mut request = request;
-            if let Some((bytes, filename, content_type)) = file {
-                let is_gif = content_type == GIF_CONTENT_TYPE;
-                request.icon = Some(match area {
-                    Some(area) if !is_gif => AvatarFile {
-                        bytes: crop_avatar_image(&bytes, &area, rotation)?,
-                        filename,
-                        content_type: PNG_CONTENT_TYPE.to_owned(),
-                    },
-                    _ => AvatarFile {
-                        bytes: bytes.as_ref().clone(),
-                        filename,
-                        content_type: content_type.to_owned(),
-                    },
-                });
-                if is_gif {
-                    request.crop = area;
-                }
-            }
-            rest.create_channel(request).await
+            let icon = icon.map(PendingChannelIcon::into_update).transpose()?;
+            rest.create_channel(CreateChannelRequest { icon, ..request })
+                .await
         });
         cx.spawn(async move |modal, cx| {
             let result = task.await;
             let _ = modal.update(cx, |modal, cx| {
                 modal.creating = false;
+                modal
+                    .icon_field
+                    .update(cx, |field, cx| field.set_disabled(false, cx));
                 match result {
                     Ok(channel) => {
                         if let Some(space_id) = channel.space_id.clone() {
@@ -225,10 +238,11 @@ impl ChannelCreateModal {
                         }
                     }
                     Err(error) => {
-                        for field_error in rest_error(&error)
+                        let field_errors = rest_error(&error)
                             .map(|rest_error| rest_error.errors.clone())
-                            .unwrap_or_default()
-                        {
+                            .unwrap_or_default();
+                        modal.icon_error = channel_icon_error(&field_errors);
+                        for field_error in field_errors {
                             match field_error.path.as_str() {
                                 "name" => modal.name_error = Some(field_error.message),
                                 "type" => modal.type_error = Some(field_error.message),
@@ -251,93 +265,28 @@ impl ChannelCreateModal {
         description: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme().clone();
-        let selected = self.channel_type == channel_type;
-        let disabled = self.creating;
-        let border_color = if selected {
-            theme.colors.primary
-        } else {
-            with_alpha(theme.colors.neutral, TYPE_CARD_BORDER_ALPHA)
-        };
-        let background =
-            selected.then(|| with_alpha(theme.colors.primary, TYPE_CARD_SELECTED_ALPHA));
-        let hover_background = if selected {
-            with_alpha(theme.colors.primary, TYPE_CARD_SELECTED_HOVER_ALPHA)
-        } else {
-            with_alpha(theme.colors.neutral, TYPE_CARD_HOVER_ALPHA)
-        };
-        div()
-            .id(("channel-create-type", channel_type as usize))
-            .role(gpui::accesskit::Role::RadioButton)
-            .aria_label(label.clone())
-            .aria_toggled(if selected {
-                gpui::accesskit::Toggled::True
-            } else {
-                gpui::accesskit::Toggled::False
-            })
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(theme_spacing(2.5))
-            .w_full()
-            .p(theme_spacing(2.5))
-            .rounded(px(TYPE_CARD_RADIUS))
-            .border_1()
-            .border_color(border_color)
-            .when_some(background, |card, background| card.bg(background))
-            .text_color(theme.typography.colors.primary)
-            .transition_properties(
-                &[
-                    gpui::TransitionProperty::Background,
-                    gpui::TransitionProperty::BorderColor,
-                ],
-                TYPE_CARD_TRANSITION,
-                gpui::css_ease,
-            )
-            .when(disabled, |card| card.cursor_not_allowed().opacity(0.6))
-            .when(!disabled, |card| {
-                card.cursor_pointer()
-                    .hover(move |style| style.bg(hover_background))
-                    .on_click(cx.listener(move |modal, _event, _window, cx| {
-                        modal.channel_type = channel_type;
-                        cx.notify();
-                    }))
-            })
-            .child(icon.size(px(TYPE_CARD_ICON_SIZE)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(theme_spacing(0.5))
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodyMd)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .typography(TypographyLevel::BodyXs)
-                            .text_color(theme.typography.colors.muted)
-                            .child(description),
-                    ),
-            )
-            .child(Radio::new(
-                ("channel-create-type-radio", channel_type as usize),
-                RadioProps {
-                    variant: Variant::Outlined,
-                    color: ColorValue::Theme(if selected {
-                        Color::Primary
-                    } else {
-                        Color::Neutral
-                    }),
-                    checked: selected,
-                    ..RadioProps::default()
-                },
-            ))
-            .into_any_element()
+        let modal = cx.weak_entity();
+        radio_card(
+            format!("channel-create-type-{channel_type}"),
+            RadioCardProps {
+                selected: self.channel_type == channel_type,
+                disabled: self.creating,
+                icon: Some(icon),
+                title: label,
+                description: Some(description),
+            },
+            move |_window, cx| {
+                let _ = modal.update(cx, |modal, cx| {
+                    modal.channel_type = channel_type;
+                    modal.icon_field.update(cx, |field, cx| {
+                        field.set_channel_type(ChannelType::from(channel_type), cx)
+                    });
+                    cx.notify();
+                });
+            },
+            cx,
+        )
+        .into_any_element()
     }
 }
 
@@ -363,125 +312,8 @@ impl Render for ChannelCreateModal {
         let viewport = window.viewport_size();
         let creating = self.creating;
         let danger = theme.colors.danger;
+        let private_row = self.private_row(cx);
         let muted = theme.typography.colors.muted;
-        let cropper_props = ImageCropperProps {
-            id: "channel-create-cropper".into(),
-            size: CROPPER_SIZE,
-            shape: if self.rounded {
-                CropShape::Round
-            } else {
-                CropShape::Rect
-            },
-            disabled: creating,
-            zoom_label: true,
-            container_radius: Some(CROPPER_RADIUS),
-            slider_size: Size::Md,
-            rotate_icon_size: None,
-        };
-        let has_file = self.cropper.read(cx).file.is_some();
-        let cropper_area = image_cropper(&self.cropper, &cropper_props, cx).map(|cropper| {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(theme_spacing(2.0))
-                .child(
-                    div()
-                        .when(creating, |cropper| cropper.filter_blur(px(CREATING_BLUR)))
-                        .child(cropper),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .w_full()
-                        .gap(theme_spacing(2.5))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(theme_spacing(2.0))
-                                .child(magnifier())
-                                .child(div().flex_1().child(zoom_slider(
-                                    &self.cropper,
-                                    &cropper_props,
-                                    cx,
-                                ))),
-                        )
-                        .child(mutualzz_ui::divider(
-                            DividerProps {
-                                orientation: DividerOrientation::Vertical,
-                                ..DividerProps::default()
-                            },
-                            cx,
-                        ))
-                        .child(
-                            Tooltip::new(
-                                "channel-create-rotate-tooltip",
-                                crate::components::tooltip::props(t(
-                                    "space:channels.create.rotate",
-                                )),
-                            )
-                            .child(rotate_button(
-                                &self.cropper,
-                                &cropper_props,
-                                cx,
-                            )),
-                        )
-                        .child(
-                            Checkbox::new(
-                                "channel-create-rounded",
-                                CheckboxProps {
-                                    checked: self.rounded,
-                                    disabled: creating,
-                                    ..CheckboxProps::default()
-                                },
-                            )
-                            .label(t("space:channels.create.rounded"))
-                            .on_change({
-                                let modal = cx.weak_entity();
-                                move |checked, _window, cx| {
-                                    let _ = modal.update(cx, |modal, cx| {
-                                        modal.rounded = checked;
-                                        cx.notify();
-                                    });
-                                }
-                            }),
-                        ),
-                )
-        });
-        let icon_button = if has_file {
-            Button::new(
-                "channel-create-remove-icon",
-                t("space:channels.removeIcon"),
-                ButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    color: Color::Danger.into(),
-                    variant: Variant::Soft,
-                    disabled: creating,
-                    ..ButtonProps::default()
-                },
-            )
-            .on_click(cx.listener(|modal, _event, _window, cx| modal.clear_icon(cx)))
-        } else {
-            Button::new(
-                "channel-create-upload",
-                t("space:channels.create.upload"),
-                ButtonProps {
-                    size: SizeValue::Size(Size::Sm),
-                    color: Color::Neutral.into(),
-                    variant: Variant::Soft,
-                    disabled: creating,
-                    ..ButtonProps::default()
-                },
-            )
-            .start_decorator(Icon::new(IconName::UploadSimple).weight(Weight::Bold))
-            .on_click(cx.listener(|modal, _event, _window, cx| modal.pick_icon(cx)))
-        };
         let type_cards = vec![
             self.type_card(
                 CHANNEL_TYPE_TEXT,
@@ -550,7 +382,7 @@ impl Render for ChannelCreateModal {
         .on_key_down(
             cx.listener(move |modal, event: &gpui::KeyDownEvent, _window, cx| {
                 if event.keystroke.key == "enter" {
-                    modal.create(CROPPER_SIZE, cx);
+                    modal.create(cx);
                 }
             }),
         )
@@ -612,31 +444,10 @@ impl Render for ChannelCreateModal {
                 .flex()
                 .flex_col()
                 .gap(theme_spacing(1.25))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(theme_spacing(2.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(theme_spacing(0.5))
-                                .child(section_label(t("space:channels.create.icon").to_owned()))
-                                .child(
-                                    div()
-                                        .typography(TypographyLevel::BodyXs)
-                                        .text_color(muted)
-                                        .child(t("space:channels.create.iconHint")),
-                                ),
-                        )
-                        .child(icon_button),
-                )
-                .children(cropper_area),
+                .child(self.icon_field.clone())
+                .children(field_error(self.icon_error.clone(), danger)),
         )
+        .children(private_row)
         .child(
             div()
                 .flex()
@@ -671,11 +482,7 @@ impl Render for ChannelCreateModal {
                             ..ButtonProps::default()
                         },
                     )
-                    .on_click(
-                        cx.listener(move |modal, _event, _window, cx| {
-                            modal.create(CROPPER_SIZE, cx)
-                        }),
-                    ),
+                    .on_click(cx.listener(move |modal, _event, _window, cx| modal.create(cx))),
                 ),
         )
         .children(self.name_addons.overlays())
