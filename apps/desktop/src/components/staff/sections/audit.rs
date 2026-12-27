@@ -131,6 +131,7 @@ impl Render for StaffAuditSection {
             } else if self.show_skeleton {
                 list_skeleton(
                     "staff-audit-skeleton",
+                    mutualzz_i18n::t("staff:home.loading"),
                     SKELETON_COUNT,
                     ListRowSkeletonProps::default(),
                     cx,
