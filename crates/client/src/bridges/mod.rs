@@ -269,6 +269,10 @@ pub enum BridgeChatEvent {
     Removed {
         bridge_id: String,
     },
+    Acked {
+        bridge_id: String,
+        last_acked_id: String,
+    },
 }
 
 pub fn minecraft_avatar_url(uuid: &str) -> String {
@@ -298,6 +302,14 @@ impl BridgeChatEvent {
             }
             "BRIDGE_MEMBER_REMOVE" => {
                 return Ok(bridge_id_of(data).map(|bridge_id| Self::Removed { bridge_id }));
+            }
+            "BRIDGE_ACK" => {
+                return Ok(bridge_id_of(data)
+                    .zip(data.get("lastAckedId").and_then(Value::as_str))
+                    .map(|(bridge_id, last_acked_id)| Self::Acked {
+                        bridge_id,
+                        last_acked_id: last_acked_id.to_owned(),
+                    }));
             }
             _ => return Ok(None),
         };

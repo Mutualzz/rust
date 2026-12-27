@@ -82,7 +82,7 @@ pub fn bridge_server_label(detail: Option<&BridgeDetail>, server_id: &str) -> St
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgePlayerRow {
     OnlineHeading(usize),
-    Empty { searching: bool },
+    Empty,
     Online(BridgeOnlinePlayer),
     OfflineHeading(usize),
     Offline(BridgeKnownPlayer),
@@ -102,10 +102,8 @@ pub fn build_player_rows(
         .collect();
 
     let mut rows = vec![BridgePlayerRow::OnlineHeading(visible.len())];
-    if visible.is_empty() {
-        rows.push(BridgePlayerRow::Empty {
-            searching: !search.is_empty(),
-        });
+    if visible.is_empty() && !search.is_empty() {
+        rows.push(BridgePlayerRow::Empty);
     }
     rows.extend(
         visible
@@ -188,7 +186,12 @@ mod tests {
         );
 
         let rows = build_player_rows(&players, None, "nobody");
-        assert_eq!(rows[1], BridgePlayerRow::Empty { searching: true });
+        assert_eq!(rows[1], BridgePlayerRow::Empty);
+
+        assert_eq!(
+            build_player_rows(&[], None, ""),
+            vec![BridgePlayerRow::OnlineHeading(0)]
+        );
     }
 
     #[test]

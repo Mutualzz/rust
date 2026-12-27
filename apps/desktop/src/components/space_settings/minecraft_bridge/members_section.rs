@@ -152,6 +152,7 @@ impl MinecraftBridgeSettings {
     pub(super) fn members_section(
         &mut self,
         bridge_id: String,
+        can_ban: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.ensure_members(cx);
@@ -165,6 +166,7 @@ impl MinecraftBridgeSettings {
         let list: AnyElement = if state.is_loading() {
             list_skeleton(
                 "bridge-members",
+                mutualzz_i18n::t("chat:loading"),
                 4,
                 ListRowSkeletonProps {
                     leading: ListRowSkeletonLeading::Avatar,
@@ -233,7 +235,8 @@ impl MinecraftBridgeSettings {
                             member
                                 .minecraft_uuid
                                 .clone()
-                                .zip(member.minecraft_name.clone()),
+                                .zip(member.minecraft_name.clone())
+                                .filter(|_player| can_ban),
                             |row, (uuid, name)| {
                                 let ban_bridge_id = bridge_id.clone();
                                 row.child(

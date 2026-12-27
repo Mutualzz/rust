@@ -261,7 +261,7 @@ fn event_text(label: &str, name: &str, accent: Hsla, primary: Hsla) -> Vec<AnyEl
     elements
 }
 
-fn system_base(cx: &App) -> gpui::Div {
+fn system_base(header: bool, cx: &App) -> gpui::Div {
     let layout = message_layout(cx);
     div()
         .flex()
@@ -269,6 +269,7 @@ fn system_base(cx: &App) -> gpui::Div {
         .flex_none()
         .max_w_full()
         .overflow_hidden()
+        .when(header, |base| base.mt(px(layout.header_margin_top)))
         .py(px(layout.padding_y))
 }
 
@@ -282,10 +283,10 @@ fn message_info() -> gpui::Div {
         .pt(px(MESSAGE_INFO_PADDING_TOP))
 }
 
-fn event_row(entry: &BridgeFeedEntry, cx: &App) -> AnyElement {
+fn event_row(entry: &BridgeFeedEntry, header: bool, cx: &App) -> AnyElement {
     let text_colors = cx.theme().typography.colors;
     let (icon, color) = event_style(entry, cx);
-    system_base(cx)
+    system_base(header, cx)
         .items_center()
         .child(
             message_info().pt_0().child(
@@ -338,6 +339,7 @@ fn event_row(entry: &BridgeFeedEntry, cx: &App) -> AnyElement {
 
 fn advancement_card(
     entry: &BridgeFeedEntry,
+    header: bool,
     details: &BridgeAdvancementDetails,
     cx: &mut App,
 ) -> AnyElement {
@@ -360,7 +362,7 @@ fn advancement_card(
             "settings:minecraftBridge.advancementFrameTask",
         ),
     };
-    system_base(cx)
+    system_base(header, cx)
         .child(
             message_info().child(
                 Icon::new(IconName::Trophy)
@@ -475,10 +477,10 @@ pub fn bridge_message(
     if entry.kind == BridgeFeedKind::Advancement
         && let Some(details) = entry.advancement.as_ref()
     {
-        return advancement_card(entry, details, cx);
+        return advancement_card(entry, header, details, cx);
     }
     if entry.kind != BridgeFeedKind::Chat {
-        return event_row(entry, cx);
+        return event_row(entry, header, cx);
     }
 
     let layout = message_layout(cx);
@@ -617,7 +619,8 @@ pub fn bridge_activity_group(
     if entries.len() < ACTIVITY_COLLAPSE_THRESHOLD {
         let rows: Vec<AnyElement> = entries
             .iter()
-            .map(|entry| bridge_message(entry, false, context, window, cx))
+            .enumerate()
+            .map(|(index, entry)| bridge_message(entry, index == 0, context, window, cx))
             .collect();
         return div().flex().flex_col().children(rows).into_any_element();
     }
@@ -679,7 +682,7 @@ pub fn bridge_activity_group(
         .flex()
         .flex_col()
         .child(
-            system_base(cx)
+            system_base(true, cx)
                 .id(SharedString::from(format!("bridge-{key}")))
                 .items_center()
                 .cursor_pointer()

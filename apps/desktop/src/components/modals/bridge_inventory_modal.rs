@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use gpui::{Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Entity, EventEmitter, FontWeight, Subscription, Window, div, prelude::*,
+};
 use gpui_tokio::Tokio;
 use mutualzz_client::bridges::{BridgeDetail, BridgeInventory, MinecraftLink, bridge_server_label};
 use mutualzz_client::query::{QueryKey, QueryOptions};
@@ -12,6 +14,9 @@ use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_s
 use crate::components::button;
 use crate::components::minecraft::inventory::server_inventory;
 use crate::components::modals::modal_form::modal_card;
+use crate::components::space_settings::minecraft_bridge::link_account::{
+    LinkAccountEvent, LinkAccountModal,
+};
 use crate::stores::bridge_queries::{bridge_key, inventory_key};
 use crate::stores::{gateway_requests, query_client};
 
@@ -35,6 +40,7 @@ pub struct BridgeInventoryModal {
     target: BridgeInventoryTarget,
     client_state: Entity<ClientState>,
     subscribed_uuid: Option<String>,
+    link_account: Option<(Entity<LinkAccountModal>, Subscription)>,
     confirming: bool,
     deleting: bool,
     pub(super) editing: super::bridge_inventory_editing::InventoryEditingState,
@@ -80,6 +86,7 @@ impl BridgeInventoryModal {
             target,
             client_state,
             subscribed_uuid: None,
+            link_account: None,
             confirming: false,
             deleting: false,
             editing: Default::default(),
@@ -176,6 +183,71 @@ impl BridgeInventoryModal {
         }
     }
 
+    fn open_link_account(&mut self, space_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let rest = self.rest.clone();
+        let bridge_id = self.bridge_id.clone();
+        let modal = cx.new(|cx| LinkAccountModal::new(rest, space_id, bridge_id, window, cx));
+        let subscription =
+            cx.subscribe(
+                &modal,
+                |owner, _modal, event: &LinkAccountEvent, cx| match event {
+                    LinkAccountEvent::Close => {
+                        owner.link_account = None;
+                        cx.notify();
+                    }
+                },
+            );
+        self.link_account = Some((modal, subscription));
+        cx.notify();
+    }
+
+    fn link_account_action(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let summary = &query_client::data::<BridgeDetail>(&bridge_key(&self.bridge_id), cx)?.bridge;
+        if summary.space_id.is_empty() {
+            return None;
+        }
+        let hub_connected = summary.hub_connected;
+        let space_id = summary.space_id.clone();
+        let muted = cx.theme().typography.colors.muted;
+        let row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(theme_spacing(2.0))
+            .child(
+                Button::new(
+                    "inventory-link-account",
+                    t("settings:minecraftBridge.linkAccount"),
+                    ButtonProps {
+                        size: SizeValue::Size(Size::Sm),
+                        disabled: !hub_connected,
+                        ..button::default_props()
+                    },
+                )
+                .on_click(cx.listener(move |modal, _event, window, cx| {
+                    modal.open_link_account(space_id.clone(), window, cx)
+                })),
+            )
+            .when(!hub_connected, |row| {
+                row.child(
+                    div()
+                        .typography(TypographyLevel::BodyXs)
+                        .text_color(muted)
+                        .child(t("settings:minecraftBridge.hubDisconnected")),
+                )
+            });
+        Some(
+            div()
+                .child(row)
+                .children(
+                    self.link_account
+                        .as_ref()
+                        .map(|(modal, _subscription)| modal.clone()),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn delete_snapshot(&mut self, cx: &mut Context<Self>) {
         let BridgeInventoryTarget::Player {
             space_id,
@@ -234,6 +306,10 @@ impl Render for BridgeInventoryModal {
             }
             BridgeInventoryTarget::Player { .. } => (None, false),
         };
+        if link.is_some() {
+            self.link_account = None;
+        }
+        let needs_link = matches!(self.target, BridgeInventoryTarget::Mine) && link.is_none();
         let (name, minecraft_uuid) = match &self.target {
             BridgeInventoryTarget::Mine => (
                 link.as_ref()
@@ -329,6 +405,10 @@ impl Render for BridgeInventoryModal {
                 )
             })
             .collect();
+        let link_action = (needs_link && !is_loading)
+            .then(|| self.link_account_action(cx))
+            .flatten();
+        let has_content = !inventories.is_empty() || minecraft_uuid.is_some();
         let delete_action = matches!(self.target, BridgeInventoryTarget::Player { .. })
             && !live
             && !inventories.is_empty();
@@ -346,10 +426,14 @@ impl Render for BridgeInventoryModal {
                     div()
                         .typography(TypographyLevel::H5)
                         .font_weight(FontWeight::BOLD)
-                        .child(t_args(
-                            "settings:minecraftBridge.inventoryTitle",
-                            &[("name", &name)],
-                        )),
+                        .child(if name.is_empty() {
+                            t("settings:minecraftBridge.inventoryButton")
+                        } else {
+                            t_args(
+                                "settings:minecraftBridge.inventoryTitle",
+                                &[("name", &name)],
+                            )
+                        }),
                 )
                 .when(delete_action, |card| {
                     card.child(
@@ -397,21 +481,24 @@ impl Render for BridgeInventoryModal {
                         )
                     },
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_start()
-                        .gap(theme_spacing(5.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(theme_spacing(4.0))
-                                .children(snapshots),
-                        )
-                        .children(model),
-                ),
+                .children(link_action)
+                .when(has_content, |card| {
+                    card.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .gap(theme_spacing(5.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(theme_spacing(4.0))
+                                    .children(snapshots),
+                            )
+                            .children(model),
+                    )
+                }),
         )
     }
 }

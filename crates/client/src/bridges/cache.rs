@@ -7,6 +7,7 @@ use super::{BridgeDetail, BridgeServerStatus, BridgeSummary, bridge_id_of};
 pub enum BridgeCachePatch {
     HubConnected {
         bridge_id: String,
+        connected: bool,
     },
     MemberAdded {
         bridge_id: String,
@@ -62,16 +63,31 @@ pub fn bridge_cache_patches(name: &str, data: &Value) -> Vec<BridgeCachePatch> {
     match name {
         "BRIDGE_CHAT" | "BRIDGE_JOIN" | "BRIDGE_VOICE_JOIN" | "BRIDGE_VOICE_LEAVE"
         | "BRIDGE_GAME_EVENT" => bridge_id
-            .map(|bridge_id| vec![BridgeCachePatch::HubConnected { bridge_id }])
+            .map(|bridge_id| {
+                vec![BridgeCachePatch::HubConnected {
+                    bridge_id,
+                    connected: true,
+                }]
+            })
             .unwrap_or_default(),
         "BRIDGE_LEAVE" => bridge_id
             .map(|bridge_id| {
                 vec![
                     BridgeCachePatch::HubConnected {
                         bridge_id: bridge_id.clone(),
+                        connected: true,
                     },
                     BridgeCachePatch::PlayerLeft { bridge_id },
                 ]
+            })
+            .unwrap_or_default(),
+        "BRIDGE_SERVERS_UPDATE" => bridge_id
+            .zip(data.get("hubConnected").and_then(Value::as_bool))
+            .map(|(bridge_id, connected)| {
+                vec![BridgeCachePatch::HubConnected {
+                    bridge_id,
+                    connected,
+                }]
             })
             .unwrap_or_default(),
         "BRIDGE_MEMBER_ADD" => bridge_id
@@ -122,7 +138,7 @@ pub fn bridge_cache_patches(name: &str, data: &Value) -> Vec<BridgeCachePatch> {
 impl BridgeCachePatch {
     pub fn bridge_id(&self) -> &str {
         match self {
-            Self::HubConnected { bridge_id }
+            Self::HubConnected { bridge_id, .. }
             | Self::MemberAdded { bridge_id, .. }
             | Self::MemberRemoved { bridge_id }
             | Self::PlayerLeft { bridge_id }
@@ -169,7 +185,7 @@ impl BridgeCachePatch {
 
     fn apply_to_bridge(&self, bridge: &mut BridgeSummary, in_list: bool) {
         match self {
-            Self::HubConnected { .. } => bridge.hub_connected = true,
+            Self::HubConnected { connected, .. } => bridge.hub_connected = *connected,
             Self::Updated { name, status, .. } => {
                 bridge.name = name.clone();
                 bridge.status = *status;
@@ -232,6 +248,26 @@ mod tests {
         }
         assert!(bridges[0].hub_connected);
         assert!(!bridges[1].hub_connected);
+    }
+
+    #[test]
+    fn servers_update_sets_the_hub_state_in_list_and_detail() {
+        let mut bridges = vec![summary("1")];
+        let mut bridge_detail = detail("1");
+        for connected in [true, false] {
+            for patch in bridge_cache_patches(
+                "BRIDGE_SERVERS_UPDATE",
+                &json!({ "bridgeId": "1", "spaceId": "space", "hubConnected": connected }),
+            ) {
+                patch.apply_to_list(&mut bridges);
+                patch.apply_to_detail(&mut bridge_detail);
+            }
+            assert_eq!(bridges[0].hub_connected, connected);
+            assert_eq!(bridge_detail.bridge.hub_connected, connected);
+        }
+        assert!(
+            bridge_cache_patches("BRIDGE_SERVERS_UPDATE", &json!({ "bridgeId": "1" })).is_empty()
+        );
     }
 
     #[test]

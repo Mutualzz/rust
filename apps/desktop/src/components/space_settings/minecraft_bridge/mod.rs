@@ -1,7 +1,7 @@
 mod bans_section;
 mod bridge_header;
 mod discord_binding_modal;
-mod link_account;
+pub mod link_account;
 mod members_section;
 mod modals;
 mod parts;
@@ -23,6 +23,10 @@ use gpui_tokio::Tokio;
 use mutualzz_client::bridges::{
     BridgeDiscordBinding, BridgeVoiceBinding, DEFAULT_VOICE_ROOM, MinecraftLink, PluginConfig,
     SpaceBridgeDetail, sanitize_server_id,
+};
+use mutualzz_client::permissions::{
+    PERMISSION_BAN_MINECRAFT_PLAYERS, PERMISSION_MANAGE_MINECRAFT_BRIDGE, PERMISSION_MANAGE_SPACE,
+    has_minecraft_permission, has_permission,
 };
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::{ClientState, RestClient};
@@ -46,7 +50,6 @@ const MEMBERS_SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
 pub(super) enum CopiedSetting {
     Config,
     Template,
-    Code,
     Command,
 }
 
@@ -60,9 +63,6 @@ pub(super) enum BridgeSettingsModal {
     Unlink {
         name: String,
         uuid: String,
-    },
-    LinkAccount {
-        bridge_id: String,
     },
     SetupServer {
         bridge_id: String,
@@ -121,10 +121,7 @@ pub struct MinecraftBridgeSettings {
     room_input: Entity<InputState>,
     voice_space_id: String,
     voice_channel_id: String,
-    generated_code: Option<String>,
-    redeem_input: Entity<InputState>,
-    generating_code: bool,
-    redeeming_code: bool,
+    link_account: Option<(Entity<link_account::LinkAccountModal>, Subscription)>,
     setup_code: Option<String>,
     setup_redeem_input: Entity<InputState>,
     generating_setup_code: bool,
@@ -200,9 +197,6 @@ impl MinecraftBridgeSettings {
         let channel_input = cx.new(|cx| {
             InputState::new(cx).with_placeholder(t("settings:minecraftBridge.channelIdPlaceholder"))
         });
-        let redeem_input = cx.new(|cx| {
-            InputState::new(cx).with_placeholder(t("settings:minecraftBridge.redeemPlaceholder"))
-        });
         let setup_redeem_input = cx.new(|cx| {
             InputState::new(cx).with_placeholder(t("settings:minecraftBridge.redeemPlaceholder"))
         });
@@ -248,7 +242,6 @@ impl MinecraftBridgeSettings {
             cx.subscribe_in(&channel_input, window, strip_spaces),
             cx.subscribe_in(&room_input, window, sanitize),
             cx.subscribe_in(&create_server_id, window, sanitize),
-            cx.subscribe_in(&redeem_input, window, uppercase),
             cx.subscribe_in(&setup_redeem_input, window, uppercase),
             cx.subscribe(
                 &create_name,
@@ -309,10 +302,7 @@ impl MinecraftBridgeSettings {
             room_input,
             voice_space_id: String::new(),
             voice_channel_id: String::new(),
-            generated_code: None,
-            redeem_input,
-            generating_code: false,
-            redeeming_code: false,
+            link_account: None,
             setup_code: None,
             setup_redeem_input,
             generating_setup_code: false,
@@ -362,6 +352,12 @@ impl MinecraftBridgeSettings {
         query_client::data::<Option<MinecraftLink>>(&link_key(), cx)
             .cloned()
             .flatten()
+    }
+
+    fn own_permissions(&self, cx: &App) -> u64 {
+        self.client_state
+            .read(cx)
+            .own_space_permissions(&self.space_id)
     }
 
     fn show_servers(&self, cx: &mut Context<Self>) {
@@ -472,6 +468,17 @@ impl MinecraftBridgeSettings {
     }
 
     fn get_started(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !has_permission(self.own_permissions(cx), PERMISSION_MANAGE_SPACE) {
+            return notice_card(
+                vec![
+                    div()
+                        .typography(TypographyLevel::BodyMd)
+                        .child(t("settings:minecraftBridge.noBridgesMember"))
+                        .into_any_element(),
+                ],
+                cx,
+            );
+        }
         notice_card(
             vec![
                 div()
@@ -506,23 +513,29 @@ impl MinecraftBridgeSettings {
     ) -> Vec<AnyElement> {
         let has_plugin_config = self.fresh_config.is_some() || !bridge.tokens.is_empty();
         let setup_incomplete = !has_plugin_config || link.is_none();
-        let mut children = vec![self.bridge_header(bridge, link, window, cx)];
-        if setup_incomplete {
+        let permissions = self.own_permissions(cx);
+        let can_manage = has_minecraft_permission(permissions, PERMISSION_MANAGE_MINECRAFT_BRIDGE);
+        let can_ban = has_minecraft_permission(permissions, PERMISSION_BAN_MINECRAFT_PLAYERS);
+        let mut children = vec![self.bridge_header(bridge, link, can_manage, window, cx)];
+        if can_manage && setup_incomplete {
             children.push(self.checklist(bridge, has_plugin_config, link.is_some(), cx));
         }
-        if let Some(config) = self.fresh_config.clone() {
+        if let Some(config) = self.fresh_config.clone().filter(|_config| can_manage) {
             children.push(self.fresh_config_card(&bridge.bridge.id, &config, cx));
         }
         let tab_body = if self.shows_players(cx) {
-            vec![
-                self.members_section(bridge.bridge.id.clone(), cx),
-                self.bans_section(cx),
-            ]
-        } else {
+            let mut sections = vec![self.members_section(bridge.bridge.id.clone(), can_ban, cx)];
+            if can_ban {
+                sections.push(self.bans_section(cx));
+            }
+            sections
+        } else if can_manage {
             vec![
                 self.servers_section(bridge, window, cx),
                 self.plugin_setup_section(bridge, cx),
             ]
+        } else {
+            Vec::new()
         };
         children.push(
             div()
@@ -548,8 +561,8 @@ impl Render for MinecraftBridgeSettings {
             self.fresh_config = None;
         }
         self.had_bridge = bridge.is_some();
-        if link.is_some() && matches!(self.modal, Some(BridgeSettingsModal::LinkAccount { .. })) {
-            self.modal = None;
+        if link.is_some() {
+            self.link_account = None;
         }
         if let Some(BridgeSettingsModal::SetupServer { bridge_id }) = &self.modal
             && crate::stores::bridge_queries::last_pairing(cx).is_some_and(|pairing| {
@@ -581,6 +594,11 @@ impl Render for MinecraftBridgeSettings {
             })
             .children(body)
             .children(modal)
+            .children(
+                self.link_account
+                    .as_ref()
+                    .map(|(modal, _subscription)| modal.clone()),
+            )
             .children(
                 self.moderation
                     .as_ref()

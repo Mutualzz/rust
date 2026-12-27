@@ -165,7 +165,12 @@ impl MinecraftBridgeSettings {
             .into_any_element()
     }
 
-    fn title_row(&self, bridge: &SpaceBridgeDetail, cx: &mut Context<Self>) -> AnyElement {
+    fn title_row(
+        &self,
+        bridge: &SpaceBridgeDetail,
+        can_manage: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let muted = cx.theme().typography.colors.muted;
         let summary = &bridge.bridge;
         let status_label = if !summary.hub_connected {
@@ -211,56 +216,58 @@ impl MinecraftBridgeSettings {
                             .child(status_label),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_shrink_0()
-                    .gap(theme_spacing(1.0))
-                    .child(
-                        small_button(
-                            "bridge-rename-start",
-                            t("settings:minecraftBridge.rename"),
-                            soft_props(Color::Neutral),
+            .when(can_manage, |row| {
+                row.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_shrink_0()
+                        .gap(theme_spacing(1.0))
+                        .child(
+                            small_button(
+                                "bridge-rename-start",
+                                t("settings:minecraftBridge.rename"),
+                                soft_props(Color::Neutral),
+                            )
+                            .on_click(cx.listener(
+                                move |settings, _event, window, cx| {
+                                    settings.start_bridge_rename(rename_name.clone(), window, cx)
+                                },
+                            )),
                         )
-                        .on_click(cx.listener(
-                            move |settings, _event, window, cx| {
-                                settings.start_bridge_rename(rename_name.clone(), window, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        small_button(
-                            "bridge-archive",
-                            if status == 1 {
-                                t("settings:minecraftBridge.restore")
-                            } else {
-                                t("settings:minecraftBridge.archive")
-                            },
-                            ButtonProps {
-                                disabled: self.archiving,
-                                ..soft_props(Color::Warning)
-                            },
+                        .child(
+                            small_button(
+                                "bridge-archive",
+                                if status == 1 {
+                                    t("settings:minecraftBridge.restore")
+                                } else {
+                                    t("settings:minecraftBridge.archive")
+                                },
+                                ButtonProps {
+                                    disabled: self.archiving,
+                                    ..soft_props(Color::Warning)
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |settings, _event, _window, cx| {
+                                    settings.toggle_archive(status, cx)
+                                },
+                            )),
                         )
-                        .on_click(cx.listener(
-                            move |settings, _event, _window, cx| {
-                                settings.toggle_archive(status, cx)
-                            },
-                        )),
-                    )
-                    .child(
-                        small_button(
-                            "bridge-delete",
-                            t("settings:minecraftBridge.delete"),
-                            soft_props(Color::Danger),
-                        )
-                        .on_click(cx.listener(
-                            move |settings, _event, window, cx| {
-                                settings.open_modal(delete_modal.clone(), window, cx)
-                            },
-                        )),
-                    ),
-            )
+                        .child(
+                            small_button(
+                                "bridge-delete",
+                                t("settings:minecraftBridge.delete"),
+                                soft_props(Color::Danger),
+                            )
+                            .on_click(cx.listener(
+                                move |settings, _event, window, cx| {
+                                    settings.open_modal(delete_modal.clone(), window, cx)
+                                },
+                            )),
+                        ),
+                )
+            })
             .into_any_element()
     }
 
@@ -268,13 +275,14 @@ impl MinecraftBridgeSettings {
         &mut self,
         bridge: &SpaceBridgeDetail,
         link: Option<&MinecraftLink>,
+        can_manage: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let top = if self.bridge_renaming {
+        let top = if can_manage && self.bridge_renaming {
             self.rename_row(bridge, window, cx)
         } else {
-            self.title_row(bridge, cx)
+            self.title_row(bridge, can_manage, cx)
         };
         let account = self.account_link_row(bridge, link, cx);
         bridge_card(

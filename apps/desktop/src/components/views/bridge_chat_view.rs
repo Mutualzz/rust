@@ -15,10 +15,10 @@ use mutualzz_client::query::QueryOptions;
 use mutualzz_client::{ClientState, RestClient};
 use mutualzz_i18n::{t, t_args};
 use mutualzz_protocol::User;
-use mutualzz_ui::{
-    ActiveTheme, Input, InputProps, InputState, PaperProps, PaperVariant, StyledTypography,
+use mutualzz_ui::{ActiveTheme, Input, InputProps, InputState, PaperProps, StyledTypography};
+use mutualzz_ui_core::{
+    SurfaceRole, TypographyLevel, Variant, WallpaperSurfaceRole, theme_spacing,
 };
-use mutualzz_ui_core::{Color, ColorValue, TypographyLevel, Variant, theme_spacing};
 
 use crate::components::paper::{self, paper};
 use crate::components::views::bridge_chat_header::{BridgeChatHeaderProps, bridge_chat_header};
@@ -26,19 +26,19 @@ use crate::components::views::bridge_date_separator::bridge_date_separator;
 use crate::components::views::bridge_message::{
     BridgeActivityGroupProps, BridgeMessageContext, bridge_activity_group, bridge_message,
 };
+use crate::components::views::text_channel_view::{
+    WALLPAPER_CONTENT_PADDING_BOTTOM, WALLPAPER_CONTENT_PADDING_LEFT,
+    WALLPAPER_CONTENT_PADDING_RIGHT, composer_surface,
+};
 use crate::routes::authenticated::ChatView;
-use crate::stores::bridge_queries::{BRIDGE_LIST_REFETCH_INTERVAL, bridge_key, bridges_key};
+use crate::stores::bridge_queries::{bridge_key, bridges_key};
 use crate::stores::{client_state_store, query_client};
 
 const DETAIL_STALE_TIME: Duration = Duration::from_secs(30);
 const ACK_DELAY: Duration = Duration::from_millis(750);
 const LOAD_OLDER_THRESHOLD: usize = 3;
 const LIST_HEADER_HEIGHT: f32 = 12.0;
-const BANNER_RADIUS: f32 = 8.0;
 const COMPOSER_RADIUS: f32 = 6.0;
-const COMPOSER_ELEVATION: i8 = 1;
-const COMPOSER_ELEVATION_EMBOSSED: i8 = 5;
-const VIEW_ELEVATION_EMBOSSED: i8 = 3;
 
 pub struct BridgeChatView {
     bridge_id: String,
@@ -61,7 +61,6 @@ pub struct BridgeChatView {
         Subscription,
     )>,
     _subscriptions: Vec<Subscription>,
-    _detail_poll: Task<()>,
 }
 
 pub(crate) fn ensure_detail(rest: &RestClient, bridge_id: &str, cx: &mut gpui::App) {
@@ -69,7 +68,10 @@ pub(crate) fn ensure_detail(rest: &RestClient, bridge_id: &str, cx: &mut gpui::A
     let fetch_id = bridge_id.to_owned();
     query_client::ensure_finished(
         &bridge_key(bridge_id),
-        QueryOptions::stale_after(DETAIL_STALE_TIME),
+        QueryOptions {
+            gc_time: Duration::MAX,
+            ..QueryOptions::stale_after(DETAIL_STALE_TIME)
+        },
         move || {
             let rest = rest.clone();
             let bridge_id = fetch_id.clone();
@@ -143,25 +145,6 @@ impl BridgeChatView {
 
         ensure_detail(&rest, &bridge_id, cx);
         ensure_history(&rest, &bridge_id, cx);
-        let poll_rest = rest.clone();
-        let poll_id = bridge_id.clone();
-        let detail_poll = cx.spawn(async move |view, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(BRIDGE_LIST_REFETCH_INTERVAL)
-                    .await;
-                if view
-                    .update(cx, |_view, cx| {
-                        if !crate::main_process::windows::is_main_window_hidden(cx) {
-                            ensure_detail(&poll_rest, &poll_id, cx)
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
 
         let member_list = {
             let bridge_id = bridge_id.clone();
@@ -194,7 +177,6 @@ impl BridgeChatView {
             member_list,
             inventory: None,
             _subscriptions: subscriptions,
-            _detail_poll: detail_poll,
         };
         view.sync(cx);
         view
@@ -564,21 +546,14 @@ impl Render for BridgeChatView {
         self.sync_hub(hub_connected, cx);
 
         let text_colors = cx.theme().typography.colors;
-        let container = paper(
-            PaperProps {
-                elevation: paper::embossed(VIEW_ELEVATION_EMBOSSED, 0),
-                ..paper::default_props()
-            },
-            cx,
-        )
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_hidden()
-        .border_l_0()
-        .border_r_0()
-        .border_b_0();
+        let has_wallpaper = mutualzz_ui::has_wallpaper();
+        let container = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden();
 
         let detail_state = query_client::state(&bridge_key(&self.bridge_id), cx);
         if detail.is_none() && detail_state.is_settled() {
@@ -636,27 +611,6 @@ impl Render for BridgeChatView {
             cx,
         );
 
-        let banner = (!hub_connected).then(|| {
-            paper(
-                PaperProps {
-                    variant: PaperVariant::Soft,
-                    color: ColorValue::Theme(Color::Warning),
-                    ..paper::default_props()
-                },
-                cx,
-            )
-            .mx(theme_spacing(1.5))
-            .mt(theme_spacing(1.0))
-            .px(theme_spacing(1.5))
-            .py(theme_spacing(1.0))
-            .rounded(px(BANNER_RADIUS))
-            .child(
-                div()
-                    .typography(TypographyLevel::BodySm)
-                    .child(t("settings:minecraftBridge.hubWaitingBanner")),
-            )
-        });
-
         let feed: AnyElement = if self.rows.is_empty() {
             div()
                 .flex()
@@ -695,7 +649,13 @@ impl Render for BridgeChatView {
             .flex()
             .flex_none()
             .min_w_0()
-            .p(theme_spacing(1.25))
+            .pt(theme_spacing(1.25))
+            .when(!has_wallpaper, |composer| {
+                composer
+                    .ml(theme_spacing(1.25))
+                    .mr(theme_spacing(1.75))
+                    .mb(theme_spacing(3.5))
+            })
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _window, cx| {
                 if event.keystroke.key == "enter" && !event.keystroke.modifiers.shift {
                     cx.stop_propagation();
@@ -703,31 +663,24 @@ impl Render for BridgeChatView {
                 }
             }))
             .child(
-                paper(
-                    PaperProps {
-                        elevation: paper::embossed(COMPOSER_ELEVATION_EMBOSSED, COMPOSER_ELEVATION),
-                        ..paper::default_props()
-                    },
-                    cx,
-                )
-                .flex_row()
-                .items_center()
-                .gap(theme_spacing(1.0))
-                .w_full()
-                .min_w_0()
-                .px(theme_spacing(1.5))
-                .py(theme_spacing(0.75))
-                .rounded(px(COMPOSER_RADIUS))
-                .child(div().flex_1().min_w_0().child(Input::new(
-                    "bridge-composer",
-                    &self.input,
-                    InputProps {
-                        variant: Variant::Plain,
-                        full_width: true,
-                        disabled: self.sending,
-                        ..InputProps::default()
-                    },
-                ))),
+                paper(composer_surface(WallpaperSurfaceRole::Composer), cx)
+                    .flex_row()
+                    .items_center()
+                    .gap(theme_spacing(1.0))
+                    .w_full()
+                    .min_w_0()
+                    .p(theme_spacing(1.75))
+                    .rounded(px(COMPOSER_RADIUS))
+                    .child(div().flex_1().min_w_0().child(Input::new(
+                        "bridge-composer",
+                        &self.input,
+                        InputProps {
+                            variant: Variant::Plain,
+                            full_width: true,
+                            disabled: self.sending,
+                            ..InputProps::default()
+                        },
+                    ))),
             );
 
         container
@@ -741,16 +694,32 @@ impl Render for BridgeChatView {
                     .min_w_0()
                     .overflow_hidden()
                     .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .children(banner)
-                            .child(feed)
-                            .child(composer),
+                        paper(
+                            PaperProps {
+                                surface_role: has_wallpaper.then_some(SurfaceRole::Wallpaper(
+                                    WallpaperSurfaceRole::Content,
+                                )),
+                                ..paper::default_props()
+                            },
+                            cx,
+                        )
+                        .relative()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .border_l_0()
+                        .border_r_0()
+                        .border_b_0()
+                        .rounded_none()
+                        .when(has_wallpaper, |pane| {
+                            pane.pl(theme_spacing(WALLPAPER_CONTENT_PADDING_LEFT))
+                                .pr(theme_spacing(WALLPAPER_CONTENT_PADDING_RIGHT))
+                                .pb(theme_spacing(WALLPAPER_CONTENT_PADDING_BOTTOM))
+                        })
+                        .child(feed)
+                        .child(composer),
                     )
                     .when(member_list_visible, |row| {
                         row.child(self.member_list.clone())

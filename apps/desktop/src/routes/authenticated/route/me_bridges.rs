@@ -57,6 +57,7 @@ impl ChatView {
                 .child(self.me_bridges_title())
                 .child(list_skeleton(
                     "me-bridges",
+                    mutualzz_i18n::t("chat:loading"),
                     3,
                     ListRowSkeletonProps {
                         leading: ListRowSkeletonLeading::Icon,

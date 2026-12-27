@@ -3,7 +3,7 @@ use gpui_phosphor::{Icon, IconName, Weight};
 use mutualzz_client::bridges::BridgeRole;
 use mutualzz_i18n::{t, t_count};
 use mutualzz_ui::{ActiveTheme, ButtonColor, PaperProps, StyledTypography};
-use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing};
+use mutualzz_ui_core::{Color, TypographyLevel, theme_spacing, wallpaper_divider};
 
 use crate::components::dm_channel::dm_channel_header::{
     DM_HEADER_HEIGHT, DmHeaderAction, header_action,
@@ -59,6 +59,12 @@ pub fn bridge_chat_header(props: BridgeChatHeaderProps, cx: &App) -> AnyElement 
     .border_l_0()
     .border_r_0()
     .border_t_0()
+    .when(mutualzz_ui::has_wallpaper(), |header| {
+        header
+            .bg(gpui::transparent_black())
+            .border_b_1()
+            .border_color(wallpaper_divider(cx.theme()))
+    })
     .flex_row()
     .flex_none()
     .items_center()

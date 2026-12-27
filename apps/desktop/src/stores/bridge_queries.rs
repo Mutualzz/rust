@@ -14,9 +14,6 @@ use mutualzz_protocol::Opcode;
 
 use crate::stores::{client_state_store, query_client};
 
-pub const BRIDGE_LIST_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
-const BRIDGE_LIST_STALE_TIME: Duration = Duration::from_secs(30);
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BridgePairing {
     pub bridge_id: String,
@@ -53,7 +50,11 @@ pub fn ensure_bridges(rest: &RestClient, cx: &mut App) {
     let rest = rest.clone();
     query_client::ensure_finished(
         &bridges_key(),
-        QueryOptions::stale_after(BRIDGE_LIST_STALE_TIME),
+        QueryOptions {
+            stale_time: Duration::MAX,
+            gc_time: Duration::MAX,
+            ..QueryOptions::default()
+        },
         move || {
             let rest = rest.clone();
             async move { rest.my_bridges().await }
@@ -69,6 +70,24 @@ pub fn ensure_bridges(rest: &RestClient, cx: &mut App) {
         },
         cx,
     );
+}
+
+pub fn refetch_after_dispatch(name: &str, cx: &mut App) {
+    let reconnected = matches!(name, "READY" | "RESUME");
+    if !reconnected && !matches!(name, "SPACE_CREATE" | "SPACE_DELETE") {
+        return;
+    }
+    query_client::refetch(&bridges_key(), cx);
+    if reconnected {
+        let detail_ids: Vec<String> =
+            query_client::data_with_prefix::<BridgeDetail>(&["me", "bridges"], cx)
+                .into_iter()
+                .map(|detail| detail.bridge.id.clone())
+                .collect();
+        for bridge_id in detail_ids {
+            query_client::refetch(&bridge_key(&bridge_id), cx);
+        }
+    }
 }
 
 pub fn bridges(cx: &App) -> &[BridgeSummary] {

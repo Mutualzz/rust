@@ -27,11 +27,6 @@ impl MinecraftBridgeSettings {
         cx: &mut Context<Self>,
     ) {
         match &modal {
-            BridgeSettingsModal::LinkAccount { .. } => {
-                self.generated_code = None;
-                self.redeem_input
-                    .update(cx, |input, cx| input.clear_content(cx));
-            }
             BridgeSettingsModal::SetupServer { .. } => {
                 self.setup_code = None;
                 self.paired_server_id = None;
@@ -505,9 +500,6 @@ impl MinecraftBridgeSettings {
             }
             BridgeSettingsModal::Unlink { name, uuid } => {
                 self.unlink_modal(&name, &uuid, window, cx)
-            }
-            BridgeSettingsModal::LinkAccount { bridge_id } => {
-                self.link_account_modal(bridge_id, window, cx)
             }
             BridgeSettingsModal::SetupServer { bridge_id } => {
                 self.setup_server_modal(bridge_id, window, cx)

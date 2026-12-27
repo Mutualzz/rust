@@ -7,8 +7,12 @@ use gpui::{
 use gpui_phosphor::{Icon, IconName};
 use gpui_tokio::Tokio;
 use mutualzz_client::bridges::{
-    BridgeDetail, BridgeKnownPlayers, BridgeOnlinePlayer, BridgePlayerRow, BridgeRole,
-    BridgeServerStatus, PlayerModerationAction, build_player_rows, local_time, row_splice,
+    BridgeDetail, BridgeKnownPlayers, BridgeOnlinePlayer, BridgePlayerRow, BridgeServerStatus,
+    PlayerModerationAction, build_player_rows, local_time, row_splice,
+};
+use mutualzz_client::permissions::{
+    PERMISSION_BAN_MINECRAFT_PLAYERS, PERMISSION_KICK_MINECRAFT_PLAYERS,
+    PERMISSION_MANAGE_MINECRAFT_INVENTORIES, has_minecraft_permission,
 };
 use mutualzz_client::query::{QueryKey, QueryOptions};
 use mutualzz_client::{ClientState, RestClient};
@@ -18,7 +22,10 @@ use mutualzz_ui::{
     ActiveTheme, Button, ButtonProps, Input, InputProps, InputState, InputStateEvent, PaperProps,
     PaperVariant, Popover, PopoverPlacement, PopoverProps, StyledTypography,
 };
-use mutualzz_ui_core::{Color, Size, SizeValue, TypographyLevel, Variant, theme_spacing};
+use mutualzz_ui_core::{
+    Color, Size, SizeValue, SurfaceRole, TypographyLevel, Variant, WallpaperSurfaceRole,
+    theme_spacing,
+};
 
 use crate::components::button;
 use crate::components::minecraft::minecraft_avatar::minecraft_avatar;
@@ -32,7 +39,6 @@ use crate::stores::bridge_queries::bridge_key;
 use crate::stores::query_client;
 
 const LIST_WIDTH: f32 = 240.0;
-const SEARCH_MARGIN_BOTTOM: f32 = 8.0;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(300);
 const COPIED_RESET: Duration = Duration::from_millis(1500);
 const ROW_PADDING_BOTTOM: f32 = 2.0;
@@ -44,7 +50,6 @@ const POPOUT_MIN_WIDTH: f32 = 220.0;
 const POPOUT_MAX_WIDTH: f32 = 280.0;
 const POPOUT_ELEVATION: i8 = 2;
 const POPOUT_ELEVATION_EMBOSSED: i8 = 5;
-const LIST_ELEVATION_EMBOSSED: i8 = 5;
 const DIMMED_OPACITY: f32 = 0.5;
 const LOAD_MORE_THRESHOLD: usize = 3;
 const LAST_SEEN_FORMAT: &str = "M/D/YYYY, h:mm:ss A";
@@ -142,10 +147,38 @@ impl BridgeMemberList {
         }));
     }
 
-    fn known_space_id(&self, cx: &App) -> Option<String> {
+    fn space_id(&self, cx: &App) -> Option<String> {
         let detail = query_client::data::<BridgeDetail>(&bridge_key(&self.bridge_id), cx)?;
-        (detail.bridge.role == Some(BridgeRole::Admin) && !detail.bridge.space_id.is_empty())
-            .then(|| detail.bridge.space_id.clone())
+        (!detail.bridge.space_id.is_empty()).then(|| detail.bridge.space_id.clone())
+    }
+
+    fn space_id_with_any(&self, permissions: &[u64], cx: &App) -> Option<String> {
+        self.space_id(cx).filter(|space_id| {
+            let own_permissions = self.client_state.read(cx).own_space_permissions(space_id);
+            permissions
+                .iter()
+                .any(|permission| has_minecraft_permission(own_permissions, *permission))
+        })
+    }
+
+    fn known_space_id(&self, cx: &App) -> Option<String> {
+        self.space_id_with_any(
+            &[
+                PERMISSION_MANAGE_MINECRAFT_INVENTORIES,
+                PERMISSION_BAN_MINECRAFT_PLAYERS,
+            ],
+            cx,
+        )
+    }
+
+    fn can_act_on(&self, player: &BridgeOnlinePlayer, permission: u64, cx: &App) -> bool {
+        self.space_id(cx).is_some_and(|space_id| {
+            self.client_state.read(cx).can_act_on_minecraft_player(
+                &space_id,
+                permission,
+                player.linked_user.as_ref().map(|user| user.id.as_str()),
+            )
+        })
     }
 
     fn ensure_known(&self, cx: &mut Context<Self>) {
@@ -254,7 +287,7 @@ impl BridgeMemberList {
         minecraft_name: String,
         cx: &mut Context<Self>,
     ) {
-        let Some(space_id) = self.known_space_id(cx) else {
+        let Some(space_id) = self.space_id(cx) else {
             return;
         };
         let rest = self.rest.clone();
@@ -311,10 +344,14 @@ impl BridgeMemberList {
         online: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.known_space_id(cx)?;
+        let can_ban = self.can_act_on(player, PERMISSION_BAN_MINECRAFT_PLAYERS, cx);
         let can_kick = online
+            && self.can_act_on(player, PERMISSION_KICK_MINECRAFT_PLAYERS, cx)
             && query_client::data::<BridgeDetail>(&bridge_key(&self.bridge_id), cx)
                 .is_some_and(|detail| detail.moderation_servers.contains(&player.server_id));
+        if !can_kick && !can_ban {
+            return None;
+        }
         let button = |id: String, label: String, color: Color| {
             Button::new(
                 SharedString::from(id),
@@ -355,23 +392,25 @@ impl BridgeMemberList {
                         )),
                     )
                 })
-                .child(
-                    button(
-                        format!("bridge-ban-{}", player.uuid),
-                        t("settings:minecraftBridge.ban"),
-                        Color::Danger,
+                .when(can_ban, |row| {
+                    row.child(
+                        button(
+                            format!("bridge-ban-{}", player.uuid),
+                            t("settings:minecraftBridge.ban"),
+                            Color::Danger,
+                        )
+                        .on_click(cx.listener(
+                            move |member_list, _event, _window, cx| {
+                                member_list.open_moderation(
+                                    PlayerModerationAction::Ban,
+                                    ban_uuid.clone(),
+                                    ban_name.clone(),
+                                    cx,
+                                )
+                            },
+                        )),
                     )
-                    .on_click(cx.listener(
-                        move |member_list, _event, _window, cx| {
-                            member_list.open_moderation(
-                                PlayerModerationAction::Ban,
-                                ban_uuid.clone(),
-                                ban_name.clone(),
-                                cx,
-                            )
-                        },
-                    )),
-                )
+                })
                 .into_any_element(),
         )
     }
@@ -383,7 +422,9 @@ impl BridgeMemberList {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let actions = self.moderation_actions(player, last_seen_at.is_none(), cx);
-        let inventory_button = self.known_space_id(cx).map(|space_id| {
+        let inventory_space_id =
+            self.space_id_with_any(&[PERMISSION_MANAGE_MINECRAFT_INVENTORIES], cx);
+        let inventory_button = inventory_space_id.map(|space_id| {
             let target =
                 crate::components::modals::bridge_inventory_modal::BridgeInventoryTarget::Player {
                     space_id,
@@ -613,8 +654,9 @@ impl BridgeMemberList {
                     .unwrap_or_else(|| div().into_any_element());
             }
             ListRow::Player(BridgePlayerRow::OnlineHeading(count)) => div()
-                .typography(TypographyLevel::BodyMd)
-                .text_color(muted)
+                .px(theme_spacing(1.0))
+                .mb(theme_spacing(1.0))
+                .typography(TypographyLevel::LabelXs)
                 .child(t_count(
                     "settings:minecraftBridge.onlineCount",
                     *count as i64,
@@ -622,24 +664,21 @@ impl BridgeMemberList {
                 ))
                 .into_any_element(),
             ListRow::Player(BridgePlayerRow::OfflineHeading(count)) => div()
-                .mt(theme_spacing(2.0))
-                .typography(TypographyLevel::BodyMd)
-                .text_color(muted)
+                .px(theme_spacing(1.0))
+                .mt(theme_spacing(6.0))
+                .mb(theme_spacing(1.0))
+                .typography(TypographyLevel::LabelXs)
                 .child(t_count(
                     "settings:minecraftBridge.offlineCount",
                     *count as i64,
                     &[],
                 ))
                 .into_any_element(),
-            ListRow::Player(BridgePlayerRow::Empty { searching }) => div()
-                .mt(theme_spacing(1.0))
+            ListRow::Player(BridgePlayerRow::Empty) => div()
+                .px(theme_spacing(1.0))
                 .typography(TypographyLevel::BodySm)
                 .text_color(muted)
-                .child(if *searching {
-                    t("settings:minecraftBridge.playersNoResults")
-                } else {
-                    t("settings:minecraftBridge.onlineNone")
-                })
+                .child(t("settings:minecraftBridge.playersNoResults"))
                 .into_any_element(),
             ListRow::Player(BridgePlayerRow::Online(player)) => {
                 self.player_row(player, false, None, cx)
@@ -696,7 +735,7 @@ impl Render for BridgeMemberList {
         self.sync_rows(cx);
         paper(
             PaperProps {
-                elevation: paper::embossed(LIST_ELEVATION_EMBOSSED, 0),
+                surface_role: Some(SurfaceRole::Wallpaper(WallpaperSurfaceRole::Chrome)),
                 ..paper::default_props()
             },
             cx,
@@ -709,10 +748,10 @@ impl Render for BridgeMemberList {
         .border_t_0()
         .border_r_0()
         .border_b_0()
-        .px(theme_spacing(1.75))
-        .py(theme_spacing(1.25))
+        .px(theme_spacing(2.0))
+        .py(theme_spacing(2.0))
         .child(
-            div().mb(px(SEARCH_MARGIN_BOTTOM)).child(
+            div().mb(theme_spacing(3.0)).child(
                 Input::new(
                     "bridge-player-search",
                     &self.search_input,

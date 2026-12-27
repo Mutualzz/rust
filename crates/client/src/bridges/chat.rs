@@ -232,6 +232,17 @@ impl BridgeChat {
         );
     }
 
+    pub fn apply_remote_ack(&mut self, bridge_id: &str, last_acked_id: &str) {
+        let has_newer_message = self
+            .unread_by_bridge
+            .get(bridge_id)
+            .and_then(|state| state.last_message_id.as_deref())
+            .is_some_and(|last_message_id| last_message_id != last_acked_id);
+        if !has_newer_message {
+            self.mark_acked(bridge_id, last_acked_id);
+        }
+    }
+
     pub fn touch_last_message(&mut self, bridge_id: &str, message_id: &str) {
         let last_acked_id = self
             .unread_by_bridge
@@ -426,6 +437,17 @@ mod tests {
         );
         chat.add(entry("b", &minute(2)));
         assert!(chat.unread_for("bridge").unwrap().unread);
+    }
+
+    #[test]
+    fn remote_ack_clears_unread_only_for_the_newest_message() {
+        let mut chat = BridgeChat::default();
+        chat.add(entry("a", &minute(1)));
+        chat.add(entry("b", &minute(2)));
+        chat.apply_remote_ack("bridge", "a");
+        assert!(chat.has_any_unread());
+        chat.apply_remote_ack("bridge", "b");
+        assert!(!chat.has_any_unread());
     }
 
     #[test]
