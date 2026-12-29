@@ -335,7 +335,7 @@ impl RenderOnce for Button {
                         .child(crate::CircularProgress::new(
                             "button-loading",
                             crate::CircularProgressProps {
-                                size: SizeValue::Size(Size::Sm),
+                                size: SizeValue::Pixels(font_size),
                                 variant: if matches!(props.variant, Variant::Solid | Variant::Soft)
                                 {
                                     Variant::Plain

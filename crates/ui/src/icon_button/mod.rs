@@ -8,7 +8,7 @@ use gpui::{
     prelude::*, px, relative,
 };
 use gpui_phosphor::Icon;
-use mutualzz_ui_core::{ColorValue, Size, SizeValue, Variant, resolve_shape_value, resolve_size};
+use mutualzz_ui_core::{ColorValue, SizeValue, Variant, resolve_shape_value, resolve_size};
 
 pub use helpers::{IconButtonContainerStyles, resolve_icon_button_container_styles};
 pub use types::IconButtonProps;
@@ -238,7 +238,7 @@ impl RenderOnce for IconButton {
                         .child(crate::CircularProgress::new(
                             "icon-button-loading",
                             crate::CircularProgressProps {
-                                size: SizeValue::Size(Size::Sm),
+                                size: SizeValue::Pixels(icon_size),
                                 variant: if matches!(props.variant, Variant::Solid | Variant::Soft)
                                 {
                                     Variant::Plain
