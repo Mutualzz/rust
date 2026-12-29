@@ -590,9 +590,6 @@ impl MessagePane {
         let composer_emojis = emoji_autocomplete(&composer_input, cx);
         let edit_emojis = emoji_autocomplete(&edit_input, cx);
         let context_menu = ContextMenu::entity(cx);
-        if !is_forum {
-            window.focus(&composer_input.focus_handle(cx), cx);
-        }
         let hover_toolbar = {
             let input = composer_input.clone();
             cx.new(|cx| HoverToolbar::new(input, cx))
@@ -1145,7 +1142,7 @@ impl MessagePane {
                                     input.insert_text(&shortcode, window, cx);
                                 });
                             }
-                            window.focus(&pane.composer_input.focus_handle(cx), cx);
+                            pane.focus_composer(window, cx);
                         }
                     }
                     pane.close_emoji_picker(cx);
@@ -1170,7 +1167,7 @@ impl MessagePane {
                             pane.composer_input.update(cx, |input, cx| {
                                 input.insert_text(&token, window, cx);
                             });
-                            window.focus(&pane.composer_input.focus_handle(cx), cx);
+                            pane.focus_composer(window, cx);
                         }
                     }
                     pane.close_emoji_picker(cx);
@@ -1380,7 +1377,7 @@ impl MessagePane {
 
 impl Render for MessagePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.sync_send_denial(cx);
+        self.sync_send_denial(window, cx);
         self.sync_blocked_users(cx);
         if self.waiting_for_nsfw && !self.is_nsfw_locked(cx) {
             self.waiting_for_nsfw = false;
@@ -1389,7 +1386,7 @@ impl Render for MessagePane {
         self.advance_send_flights(window);
         if self.focus_composer_next_frame {
             self.focus_composer_next_frame = false;
-            window.focus(&self.composer_input.focus_handle(cx), cx);
+            self.focus_composer(window, cx);
         }
         let viewer_pane = cx.weak_entity();
         let image_viewer_modal = self.image_viewer.as_ref().map(|attachment| {

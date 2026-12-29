@@ -127,7 +127,7 @@ impl MessagePane {
         self.composer_input.update(cx, |input, cx| {
             input.set_content(content, window, cx);
         });
-        window.focus(&self.composer_input.focus_handle(cx), cx);
+        self.focus_composer(window, cx);
         if self.can_attach_files(cx) {
             self.pending_files = draft
                 .attachments
@@ -1294,7 +1294,7 @@ impl MessagePane {
 
     pub(super) fn stop_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editing_message_id = None;
-        window.focus(&self.composer_input.focus_handle(cx), cx);
+        self.focus_composer(window, cx);
         cx.notify();
     }
 
@@ -1542,7 +1542,13 @@ impl MessagePane {
         Some(t("chat:composer.placeholder.noPermission"))
     }
 
-    pub(super) fn sync_send_denial(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn focus_composer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.send_denial(cx).is_none() {
+            window.focus(&self.composer_input.focus_handle(cx), cx);
+        }
+    }
+
+    pub(super) fn sync_send_denial(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let denial = self.send_denial(cx);
         if denial == self.composer_denial {
             return;
@@ -1557,6 +1563,13 @@ impl MessagePane {
             input.set_placeholder(Some(placeholder), cx);
             input.set_read_only(denied, cx);
         });
+        if denied {
+            if self.composer_input.read(cx).is_focused(window) {
+                window.blur(cx);
+            }
+        } else if self.forum.is_none() && self.editing_message_id.is_none() {
+            self.focus_composer_next_frame = true;
+        }
     }
 
     pub(super) fn can_attach_files(&self, cx: &App) -> bool {
