@@ -9,7 +9,6 @@ use gpui::{
     AnyElement, App, Entity, ListAlignment, ListScrollEvent, ListState, SharedString, Task, Window,
     div, list, prelude::*, px,
 };
-use mutualzz_client::typing_emojis::ResolvedTypingEmojis;
 use mutualzz_client::{
     MemberListRow, MemberListSegments, RestClient, SpaceMemberWindow, VisibleMemberRow,
     build_member_list_segments, member_list_group_name,
@@ -50,7 +49,6 @@ pub struct MemberListData {
     pub member_roles: HashMap<String, MemberRoles>,
     pub pending_rules: HashSet<String>,
     pub summaries: HashMap<String, crate::components::presence::ActivitySummary>,
-    pub typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     pub on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
     pub rest: RestClient,
     pub subscribe: SubscribeMemberChunks,
@@ -113,7 +111,6 @@ struct RenderData {
     member_roles: HashMap<String, MemberRoles>,
     pending_rules: HashSet<String>,
     summaries: HashMap<String, crate::components::presence::ActivitySummary>,
-    typing: HashMap<String, Option<ResolvedTypingEmojis>>,
     on_open_profile: Option<crate::routes::authenticated::ProfilePopoutOpener>,
     rest: RestClient,
     hovered_id: Option<String>,
@@ -195,7 +192,6 @@ fn render_row(
                             .get(&member.user_id)
                             .cloned()
                             .unwrap_or_default(),
-                        typing: data.typing.get(&member.user_id).cloned(),
                         member: *member,
                     };
                     member_list_item(
@@ -253,7 +249,6 @@ impl RenderOnce for MemberList {
             member_roles: data.member_roles,
             pending_rules: data.pending_rules,
             summaries: data.summaries,
-            typing: data.typing,
             on_open_profile: data.on_open_profile,
             rest: data.rest,
             hovered_id: hover_state.read(cx).clone(),

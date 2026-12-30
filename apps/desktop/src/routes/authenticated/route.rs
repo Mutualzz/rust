@@ -1477,27 +1477,6 @@ impl ChatView {
             .filter(|channel| channel.is_thread())
             .and_then(|channel| channel.parent_id.clone())
             .unwrap_or(selected_channel_id);
-        let typing = state
-            .typing_user_ids(&channel_id, std::time::Instant::now())
-            .into_iter()
-            .map(|user_id| {
-                let row_user = || {
-                    window.rows.iter().flatten().find_map(|row| match row {
-                        MemberListRow::Member(member) if member.user_id == user_id => {
-                            member.user.as_ref()
-                        }
-                        _ => None,
-                    })
-                };
-                let resolved = crate::utils::typing_emojis::resolve_user_typing_emojis(
-                    state,
-                    state.users.get(&user_id).or_else(row_user),
-                    Some(space_id),
-                    cx,
-                );
-                (user_id, resolved)
-            })
-            .collect();
         let gateway_commands = self.gateway_commands.clone();
         let subscribe_space_id = space_id.clone();
         let subscribe_channel_id = channel_id.clone();
@@ -1511,7 +1490,6 @@ impl ChatView {
             member_roles,
             pending_rules,
             summaries,
-            typing,
             on_open_profile: None,
             rest: self.rest.clone(),
             subscribe: std::rc::Rc::new(move |chunks, _cx| {
