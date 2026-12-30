@@ -28,7 +28,6 @@ use mutualzz_protocol::{INVITE_TYPE_FRIEND, InviteDetails};
 use mutualzz_ui::{ActiveTheme, StyledTypography};
 use mutualzz_ui_core::TypographyLevel;
 use reqwest_client::ReqwestClient;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::components::window_title_bar::WindowTitleBar;
@@ -70,7 +69,6 @@ struct AppRoot {
     api_url: String,
     cdn_url: String,
     screen: Screen,
-    handled_deep_links: HashSet<String>,
     pending_invite: Option<String>,
     joining_space: Option<JoiningSpace>,
     reset: Option<(Entity<ResetView>, Subscription)>,
@@ -123,7 +121,6 @@ impl AppRoot {
             api_url,
             cdn_url,
             screen,
-            handled_deep_links: HashSet::new(),
             pending_invite: None,
             joining_space: None,
             reset: None,
@@ -491,9 +488,6 @@ impl AppRoot {
     }
 
     fn handle_deep_link(&mut self, link: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.handled_deep_links.insert(link.clone()) {
-            return;
-        }
         match protocols::parse_deep_link(&link) {
             Some(DeepLink::Invite(code)) => match &self.screen {
                 Screen::Chat(chat_view) => {

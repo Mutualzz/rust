@@ -524,7 +524,7 @@ impl InvitePage {
                             if is_in_space {
                                 t("auth:invite.goToSpace")
                             } else {
-                                t("auth:invite.acceptInBrowser")
+                                t("auth:invite.acceptInvite")
                             },
                             ButtonProps {
                                 expand: true,

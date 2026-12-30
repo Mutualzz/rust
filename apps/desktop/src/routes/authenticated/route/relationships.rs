@@ -1,4 +1,5 @@
 use super::*;
+use crate::stores::query_client;
 use mutualzz_i18n::t;
 
 impl ChatView {
@@ -218,6 +219,7 @@ impl ChatView {
     }
 
     pub(crate) fn open_invite_from_link(&mut self, code: String, cx: &mut Context<Self>) {
+        query_client::remove(&["invite", &code], cx);
         self.show_invite(code, true, cx);
     }
 
